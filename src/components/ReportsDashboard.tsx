@@ -247,7 +247,7 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#CBD5E1] bg-white text-[#0F172A] text-sm font-medium hover:bg-[#F8F9FA] hover:border-[#94A3B8] transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
           >
             <FolderArchive className="w-4 h-4 text-[#0F5C4D]" />
-            <span>استيراد من التطبيق القديم</span>
+            <span>استيراد تقرير (ZIP)</span>
           </button>
           <button
             type="button"
@@ -666,7 +666,7 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
                 <Loader2 className="w-5 h-5 animate-spin" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-base font-display font-bold text-[#0F172A]">استيراد فحص من التطبيق القديم</h2>
+                <h2 className="text-base font-display font-bold text-[#0F172A]">استيراد تقرير من ملف ZIP</h2>
                 <p className="text-xs text-[#64748B] mt-0.5">يرجى إبقاء الصفحة مفتوحة حتى اكتمال الاستيراد</p>
               </div>
             </div>
