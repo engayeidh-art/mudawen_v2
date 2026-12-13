@@ -11,7 +11,7 @@
   },
   "vars": {
     // <project-id>.firebaseapp.com of the Firebase project in firebase-applet-config.json
-    "FIREBASE_AUTH_HOST": "steam-sun-kdrm3.firebaseapp.com"
+    "FIREBASE_AUTH_HOST": "mudawen-f8185.firebaseapp.com"
   },
   "services": [{ "binding": "OLD", "service": "home-inspector-v3" }]
 }
