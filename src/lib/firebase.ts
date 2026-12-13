@@ -10,7 +10,15 @@ import {
 import { getStorage } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+// Google sign-in runs through /__/auth on the same site (proxied by the
+// Cloudflare worker to <project>.firebaseapp.com), so the Google screen shows
+// our own domain instead of firebaseapp.com. Local dev keeps the default.
+const host = typeof window !== 'undefined' ? window.location.host : '';
+const useOwnAuthDomain = Boolean(host) && !/^(localhost|127\.0\.0\.1)(:|$)/.test(host);
+const app = initializeApp({
+  ...firebaseConfig,
+  authDomain: useOwnAuthDomain ? host : firebaseConfig.authDomain,
+});
 
 export const db = initializeFirestore(
   app,
@@ -19,7 +27,7 @@ export const db = initializeFirestore(
       tabManager: persistentMultipleTabManager(),
     }),
   },
-  firebaseConfig.firestoreDatabaseId
+  (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId || '(default)'
 );
 
 export const auth = getAuth(app);

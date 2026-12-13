@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mudawen-app",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/", "/__/*", "/.well-known/*", "/api", "/api/*", "/r/*"]
+  },
+  "vars": {
+    // <project-id>.firebaseapp.com of the Firebase project in firebase-applet-config.json
+    "FIREBASE_AUTH_HOST": "steam-sun-kdrm3.firebaseapp.com"
+  },
+  "services": [{ "binding": "OLD", "service": "home-inspector-v3" }]
+}
