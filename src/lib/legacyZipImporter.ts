@@ -27,7 +27,7 @@ import {
 } from './mudawwinService';
 import { saveAndUploadPhotoSynced } from './photoVault';
 
-export const INVALID_LEGACY_ZIP_MESSAGE = 'هذا الملف ليس تصديراً من تطبيق مدوّن القديم';
+export const INVALID_LEGACY_ZIP_MESSAGE = 'هذا الملف ليس تصديراً من مدوّن (القديم أو حزمة مدوّن)';
 
 export class LegacyZipValidationError extends Error {
   constructor(message = INVALID_LEGACY_ZIP_MESSAGE) {
@@ -346,6 +346,21 @@ function findZipStructure(zip: JSZip): {
     throw new LegacyZipValidationError(INVALID_LEGACY_ZIP_MESSAGE);
   }
 
+  // A package exported from the new Mudawen itself (حزمة مدوّن):
+  // تقرير_الملاحظات.xlsx + الصور/<...>/<n>.<k>.jpg
+  const packageXlsx = xlsxCandidates.find(({ normPath }) => {
+    const fileName = normalizeText(normPath.split('/').pop() || '');
+    return fileName === 'تقرير_الملاحظات.xlsx';
+  });
+  if (packageXlsx) {
+    const slash = packageXlsx.normPath.lastIndexOf('/');
+    return {
+      excelEntry: packageXlsx.entry,
+      rootPrefix: slash >= 0 ? packageXlsx.normPath.slice(0, slash + 1) : '',
+      allFileEntries,
+    };
+  }
+
   // Prefer تقرير-شخصي.xlsx if present
   const preferred =
     xlsxCandidates.find(({ normPath }) => {
@@ -428,6 +443,30 @@ function collectPhotosForDefect(
   return sortPhotoEntries(matched).slice(0, MAX_DEFECT_PHOTOS);
 }
 
+function collectPhotosByExplicitPaths(
+  rawPaths: string,
+  rootPrefix: string,
+  allFileEntries: { normPath: string; entry: JSZip.JSZipObject }[]
+): { entry: JSZip.JSZipObject; fileName: string }[] {
+  const byPath = new Map<string, JSZip.JSZipObject>();
+  for (const item of allFileEntries) byPath.set(item.normPath, item.entry);
+  const out: { entry: JSZip.JSZipObject; fileName: string }[] = [];
+  for (const raw of rawPaths.split('|')) {
+    const rel = normalizePath(raw.trim());
+    if (!rel) continue;
+    const entry = byPath.get(`${rootPrefix}${rel}`) || byPath.get(rel);
+    if (entry && isImageFileName(rel)) {
+      out.push({ entry, fileName: rel.split('/').pop() || rel });
+    }
+  }
+  return out.slice(0, MAX_DEFECT_PHOTOS);
+}
+
+function metaValue(v: string | undefined): string {
+  const s = normalizeText(v);
+  return s === '—' || s === '-' ? '' : s;
+}
+
 /**
  * Validates and imports a legacy Mudawwin ZIP archive into a brand-new draft report.
  * Does NOT deduct credits, does NOT modify Notes Library v5, and uses the exact same
@@ -467,26 +506,31 @@ export async function importLegacyMudawwinZip(
   }
 
   // Must contain "حسب الفراغ" sheet (explicitly ignore "حسب التخصص")
-  const byRoomSheet = findSheetByName(workbook, 'حسب الفراغ');
+  const packageSheet = findSheetByName(workbook, 'الملاحظات');
+  const isPackage = !findSheetByName(workbook, 'حسب الفراغ') && Boolean(packageSheet);
+  const byRoomSheet = findSheetByName(workbook, 'حسب الفراغ') || packageSheet;
   if (!byRoomSheet) {
     throw new LegacyZipValidationError(INVALID_LEGACY_ZIP_MESSAGE);
   }
 
   // 2. Parse metadata from "بيانات الفحص"
-  const metaSheet = findSheetByName(workbook, 'بيانات الفحص');
+  const metaSheet = findSheetByName(workbook, 'بيانات الفحص') || findSheetByName(workbook, 'بيانات التقرير');
   const meta = parseMetadataSheet(metaSheet);
 
-  const clientName = meta['العميل'] || meta['اسم العميل'] || '';
-  const propertyType = meta['نوع العقار'] || '';
-  const rawLocation = meta['الموقع'] || meta['العنوان'] || '';
+  const clientName = metaValue(meta['العميل'] || meta['اسم العميل']);
+  const propertyType = metaValue(meta['نوع العقار']);
+  const rawLocation = metaValue(meta['الموقع'] || meta['العنوان']);
   const inspectionDate = parseExcelDateToIso(meta['تاريخ التصدير'] || meta['تاريخ الفحص']);
-  const { city, district } = parseCityAndDistrict(rawLocation);
+  const parsedLocation = parseCityAndDistrict(rawLocation);
+  const city = isPackage ? metaValue(meta['المدينة']) : parsedLocation.city;
+  const district = isPackage ? metaValue(meta['الحي']) : parsedLocation.district;
 
   const titleParts = [clientName, propertyType, rawLocation].filter(Boolean);
   const reportTitle =
-    titleParts.length > 0
+    (isPackage && metaValue(meta['عنوان التقرير'])) ||
+    (titleParts.length > 0
       ? titleParts.join(' — ')
-      : file.name.replace(/\.zip$/i, '').trim() || 'فحص مستورد';
+      : file.name.replace(/\.zip$/i, '').trim() || 'فحص مستورد');
 
   // 3. Parse all rows from "حسب الفراغ"
   const rawRows = XLSX.utils.sheet_to_json<unknown[]>(byRoomSheet, { header: 1, defval: '' });
@@ -508,15 +552,17 @@ export async function importLegacyMudawwinZip(
   const idxSpecialty = colIndex(['التخصص']);
   const idxItem = colIndex(['البند', 'العنوان']);
   const idxSbc = colIndex(['المرجع (SBC)', 'المرجع', 'كود البناء']);
-  const idxNote = colIndex(['نص الملاحظة', 'الوصف', 'الملاحظة']);
-  const idxType = colIndex(['النوع']);
+  const idxNote = colIndex(['نص الملاحظة', 'الوصف', 'الملاحظة', 'الوصف الفني']);
+  const idxType = colIndex(['النوع', 'نوع الملاحظة']);
   const idxSeverity = colIndex(['الخطورة']);
   const idxActionKind = colIndex(['نوع الإجراء', 'نوع الاجراء']);
-  const idxRecommendation = colIndex(['التوصية', 'توصية المعالجة']);
+  const idxRecommendation = colIndex(['التوصية', 'توصية المعالجة', 'التوصية والمعالجة']);
   const idxSection = colIndex(['القسم']);
   const idxReadings = colIndex(['القراءات']);
-  const idxReinspection = colIndex(['حالة إعادة الفحص', 'حالة اعادة الفحص']);
+  const idxReinspection = colIndex(['حالة إعادة الفحص', 'حالة اعادة الفحص', 'حالة المتابعة']);
   const idxPhotoFolder = colIndex(['مجلد الصور']);
+  const idxPhotoFiles = colIndex(['ملفات الصور']);
+  const idxComponent = colIndex(['المكوّن', 'المكون']);
 
   const cell = (row: unknown[], idx: number): string => {
     if (idx < 0 || idx >= row.length) return '';
@@ -545,7 +591,7 @@ export async function importLegacyMudawwinZip(
     const rawLoc = cell(row, idxLocation);
     const rawTitle = cell(row, idxItem);
     const rawNote = cell(row, idxNote);
-    const rawPhotoFolder = cell(row, idxPhotoFolder);
+    const rawPhotoFolder = cell(row, idxPhotoFolder) || cell(row, idxPhotoFiles);
 
     // Skip completely empty trailing/spacer rows
     if (!rawFloor && !rawLoc && !rawTitle && !rawNote && !rawPhotoFolder) {
@@ -612,9 +658,14 @@ export async function importLegacyMudawwinZip(
 
     // Exact match against v5 library (read-only; never mutates library)
     const matchedComponent =
-      libraryMatcher.get(normalizeText(title)) || libraryMatcher.get(normalizeMatchKey(title));
+      cell(row, idxComponent) ||
+      libraryMatcher.get(normalizeText(title)) ||
+      libraryMatcher.get(normalizeMatchKey(title));
 
-    const photoEntries = collectPhotosForDefect(rawPhotoFolder, legacyNo, rootPrefix, allFileEntries);
+    const photoEntries =
+      idxPhotoFiles >= 0
+        ? collectPhotosByExplicitPaths(cell(row, idxPhotoFiles), rootPrefix, allFileEntries)
+        : collectPhotosForDefect(rawPhotoFolder, legacyNo, rootPrefix, allFileEntries);
 
     parsedDefects.push({
       legacyNo,
@@ -651,9 +702,9 @@ export async function importLegacyMudawwinZip(
     propertyType: propertyType || 'عقار سكني',
     city,
     district,
-    deedNumber: meta['رقم الفحص'] || '',
-    buildingAgeYears: 0,
-    areaSqm: 0,
+    deedNumber: isPackage ? metaValue(meta['رقم الصك']) : meta['رقم الفحص'] || '',
+    buildingAgeYears: isPackage ? Number.parseInt(metaValue(meta['عمر المبنى (سنوات)']), 10) || 0 : 0,
+    areaSqm: isPackage ? Number.parseFloat(metaValue(meta['المساحة (م²)'])) || 0 : 0,
     clientName,
     clientPhone: '',
     inspectionDate,
