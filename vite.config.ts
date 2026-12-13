@@ -65,6 +65,9 @@ export default defineConfig(() => {
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,webp,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          // Google sign-in helper pages (/__/auth/...) and old-app paths are
+          // served by the Cloudflare worker, never by the app shell.
+          navigateFallbackDenylist: [/^\/__\//, /^\/\.well-known\//, /^\/api(\/|$)/, /^\/r\//],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
