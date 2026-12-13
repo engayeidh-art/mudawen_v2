@@ -1,0 +1,412 @@
+import { Timestamp } from 'firebase/firestore';
+
+export type WorkspaceRole = 'owner' | 'inspector' | 'reviewer';
+export type WorkspaceType = 'solo' | 'office';
+export type ReportStatus = 'draft' | 'in_review' | 'changes_requested' | 'approved' | 'published';
+export type GroupingMode = 'room' | 'category';
+export type DefectSeverity = 'critical' | 'medium' | 'note';
+export type ResolutionStatus = 'open' | 'resolved' | 'partial' | 'rejected';
+export type PhotoSyncState = 'local' | 'uploading' | 'synced' | 'fallback_synced' | 'error';
+
+export type SpaceType =
+  | 'الموقع العام'
+  | 'السطح'
+  | 'الغرف الجافة'
+  | 'المدخل والممرات والدرج'
+  | 'دورات المياه'
+  | 'المطبخ والغسيل';
+
+export type SectionName =
+  | 'إنشاء'
+  | 'تشطيبات'
+  | 'كهرباء'
+  | 'سباكة';
+
+export type ActionType = 'طارئ' | 'لازم' | 'تكميلي';
+export type FindingType = 'عيب' | 'خلل' | 'نقص';
+
+// Kept flexible to seamlessly read legacy 4-section & 7-axis IDs while writing canonical 4 SectionName values
+export type InspectionCategoryId =
+  | SectionName
+  | 'الإنشاء والعزل'
+  | 'معماري / تشطيبات'
+  | 'الكهرباء والسلامة'
+  | 'السباكة والتكييف'
+  | 'structural'
+  | 'envelope'
+  | 'electrical'
+  | 'plumbing'
+  | 'hvac'
+  | 'finishes'
+  | 'stairs_roof';
+
+export interface LibraryFindingItem {
+  title: string;
+  section: SectionName;
+  actionType: ActionType;
+  findingType: FindingType;
+  description: string;
+  recommendation: string;
+  reference?: string;
+}
+
+export interface LibraryComponentEntry {
+  component: string;
+  findings: LibraryFindingItem[];
+}
+
+export interface LibrarySpaceTypeEntry {
+  type: SpaceType;
+  components: string[];
+}
+
+export interface NotesLibraryData {
+  about: string;
+  version: string;
+  spaceTypes: LibrarySpaceTypeEntry[];
+  components: LibraryComponentEntry[];
+  updatedAt?: Timestamp | null;
+  updatedBy?: string;
+}
+
+export interface ReportTextDefaults {
+  defaultTitle: string;
+  introduction: string;
+  closingNote: string;
+  termsAndScope: string;
+}
+
+export type FollowUpItemStatus = 'done' | 'not_done' | 'partial';
+
+export interface FollowUpDefectRecord {
+  status: FollowUpItemStatus;
+  reason?: string;
+  note?: string;
+  afterPhotoId?: string;
+  afterPhotoUrl?: string;
+  afterPhotoStoragePath?: string;
+  afterPhotoSyncState?: PhotoSyncState;
+  afterPhotos?: DefectPhoto[];
+  reviewed?: boolean;
+  updatedAt?: string;
+}
+
+export interface FollowUpVisit {
+  id: string;
+  visitNumber: 1 | 2 | 3;
+  date: string;
+  summaryNote?: string;
+  records: Record<string, FollowUpDefectRecord>; // keyed by defectId
+  createdAt: string;
+}
+
+export interface UserProfile {
+  uid: string;
+  email: string;
+  fullName: string;
+  sceNumber: string;
+  phone: string;
+  identityLocked: boolean;
+  specialty?: string;
+  officeName?: string;
+  stampDataUrl?: string;
+  activeWorkspaceId?: string;
+  reportTextDefaults?: ReportTextDefaults;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface ProfileChangeRequest {
+  id: string;
+  userId: string;
+  userEmail: string;
+  currentFullName?: string;
+  currentSceNumber?: string;
+  currentPhone?: string;
+  requestedFullName: string;
+  requestedSceNumber: string;
+  requestedPhone: string;
+  reason?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  adminNote?: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface Workspace {
+  id: string;
+  name: string;
+  type: WorkspaceType;
+  ownerId: string;
+  memberIds: string[];
+  memberRoles: Record<string, WorkspaceRole>;
+  invitedEmails?: string[];
+  invitedRoles?: Record<string, WorkspaceRole>;
+  planId: string;
+  planName: string;
+  reportCredits: number;
+  maxMembers: number;
+  subscriptionExpiresAt?: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface EngineerSnapshot {
+  fullName: string;
+  sceNumber: string;
+  phone: string;
+  specialty?: string;
+  officeName?: string;
+}
+
+export interface InspectionReport {
+  id: string;
+  workspaceId: string;
+  createdByUid: string;
+  assignedReviewerUid?: string;
+  title: string;
+  propertyType?: string;
+  city?: string;
+  district?: string;
+  deedNumber?: string;
+  buildingAgeYears?: number;
+  areaSqm?: number;
+  clientId?: string;
+  clientName?: string;
+  clientPhone?: string;
+  inspectionDate?: string;
+  followUpDate?: string;
+  status: ReportStatus;
+  groupingMode: GroupingMode;
+  customFloors?: string[]; // Custom engineer-added floors
+  customRooms?: string[]; // Stored as "floor::room"
+  hiddenFloors?: string[]; // Default floors explicitly removed by engineer (when empty)
+  hiddenRooms?: string[]; // Default rooms explicitly removed by engineer ("floor::room", when empty)
+  roomSpaceTypes?: Record<string, SpaceType>; // Stored as "floor::room" -> SpaceType
+  inspectedCleanRooms?: string[]; // Stored as "floor::room" for rooms inspected with no defects
+  summaryNote?: string;
+  reviewerNote?: string;
+  verifyCode?: string;
+  creditConsumed: boolean;
+  revisionNumber: number;
+  firstIssuedAt?: string;
+  lastReissuedAt?: string;
+  defectCount?: number;
+  criticalCount?: number;
+  resolvedCount?: number;
+  engineerSnapshot?: EngineerSnapshot;
+  reportTextDefaults?: ReportTextDefaults;
+  followUpVisits?: FollowUpVisit[];
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export type AnnotationShapeType = 'arrow' | 'circle' | 'rect' | 'pin' | 'text';
+
+export interface PhotoAnnotation {
+  id: string;
+  type: AnnotationShapeType;
+  x1: number; // Normalized 0..1
+  y1: number; // Normalized 0..1
+  x2: number; // Normalized 0..1
+  y2: number; // Normalized 0..1
+  color: string;
+  strokeWidth: number;
+  label?: string;
+  pinNumber?: number;
+}
+
+export interface DefectPhoto {
+  id: string;
+  url: string;
+  storagePath?: string;
+  syncState: PhotoSyncState;
+  createdAt?: number;
+}
+
+export interface DefectItem {
+  id: string;
+  reportId: string;
+  workspaceId: string;
+  floor: string;
+  room: string;
+  component?: string;
+  category: InspectionCategoryId;
+  section?: SectionName;
+  actionType?: ActionType;
+  findingType?: FindingType;
+  title: string;
+  description?: string;
+  sbcCode?: string;
+  severity?: DefectSeverity;
+  recommendation?: string;
+  resolutionStatus: ResolutionStatus;
+  reviewComment?: string;
+  legacyNo?: string | number;
+  legacyAction?: string;
+  photoId?: string;
+  photoUrl?: string;
+  photoStoragePath?: string;
+  photoSyncState?: PhotoSyncState;
+  photos?: DefectPhoto[]; // Multi-photo gallery for a single defect (photos[0] mirrors photoId/photoUrl)
+  afterPhotoId?: string;
+  afterPhotoUrl?: string;
+  afterPhotoStoragePath?: string;
+  afterPhotoSyncState?: PhotoSyncState;
+  annotations?: PhotoAnnotation[];
+  approved?: boolean;
+  approvedAt?: string;
+  isCustom?: boolean;
+  orderIndex: number;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface PublicReport {
+  verifyCode: string;
+  reportId: string;
+  workspaceId: string;
+  title: string;
+  propertyType?: string;
+  city?: string;
+  district?: string;
+  deedNumber?: string;
+  buildingAgeYears?: number;
+  areaSqm?: number;
+  clientName?: string;
+  inspectionDate?: string;
+  followUpDate?: string;
+  groupingMode?: GroupingMode;
+  inspectedCleanRooms?: string[];
+  summaryNote?: string;
+  revisionNumber: number;
+  firstIssuedAt?: string;
+  lastReissuedAt?: string;
+  engineerName: string;
+  engineerSceNumber: string;
+  engineerPhone?: string;
+  engineerSpecialty?: string;
+  officeName?: string;
+  defectCount?: number;
+  criticalCount?: number;
+  resolvedCount?: number;
+  reportTextDefaults?: ReportTextDefaults;
+  followUpVisits?: FollowUpVisit[];
+  isValid: boolean;
+  updatedAt?: Timestamp | null;
+}
+
+export interface PublicVerification {
+  verifyCode: string;
+  workspaceId: string;
+  reportId: string;
+  engineerName: string;
+  firstIssuedAt: string;
+  isValid: boolean;
+  updatedAt?: Timestamp | null;
+}
+
+export interface ClientRecord {
+  id: string;
+  workspaceId: string;
+  name: string;
+  phone?: string;
+  email?: string;
+  city?: string;
+  notes?: string;
+  nextFollowUpDate?: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface PhrasebookTemplate {
+  id: string;
+  workspaceId?: string;
+  component?: string;
+  category: InspectionCategoryId;
+  section?: SectionName;
+  actionType?: ActionType;
+  findingType?: FindingType;
+  title: string;
+  description: string;
+  sbcCode: string;
+  severity: DefectSeverity;
+  recommendation: string;
+  isBuiltIn?: boolean;
+  isCustom?: boolean;
+  createdAt?: Timestamp | null;
+}
+
+export interface SubscriptionPlan {
+  id: string;
+  name: string;
+  audience?: string;
+  priceSar: number;
+  billingPeriod: 'monthly' | 'pack';
+  creditsIncluded: number;
+  maxMembers: number;
+  features?: string[];
+  active: boolean;
+  sortOrder: number;
+  updatedAt?: Timestamp | null;
+}
+
+export interface PromoOffer {
+  id: string;
+  code: string;
+  title: string;
+  discountType: 'percent' | 'fixed' | 'bonus_credits';
+  value: number;
+  maxUses: number;
+  usedCount: number;
+  expiresAt?: string;
+  planIds?: string[];
+  active: boolean;
+  updatedAt?: Timestamp | null;
+}
+
+export interface PaymentRequest {
+  id: string;
+  workspaceId: string;
+  workspaceName?: string;
+  userId: string;
+  userName?: string;
+  planId: string;
+  planName: string;
+  creditsToAdd: number;
+  maxMembersToSet?: number;
+  basePriceSar?: number;
+  discountSar?: number;
+  finalPriceSar: number;
+  offerCode?: string;
+  method: 'bank_transfer' | 'online_gateway';
+  transferReference: string;
+  senderBank?: string;
+  senderName?: string;
+  receiptNote?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  adminNote?: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface CreditLedgerEntry {
+  id: string;
+  workspaceId: string;
+  reportId?: string;
+  type: 'initial_publish' | 'reissue_free' | 'purchase_approved' | 'admin_adjustment' | 'trial_grant';
+  delta: number;
+  description: string;
+  actorUid: string;
+  createdAt?: Timestamp | null;
+}
+
+export interface PlatformBillingSettings {
+  bankName: string;
+  accountHolder: string;
+  iban: string;
+  accountNumber?: string;
+  transferInstructions?: string;
+  onlineGatewayEnabled?: boolean;
+  updatedAt?: Timestamp | null;
+}

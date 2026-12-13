@@ -1,0 +1,1700 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { collection, onSnapshot, orderBy, query } from 'firebase/firestore';
+import {
+  ArrowRight,
+  Camera,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  Cloud,
+  CloudOff,
+  Columns2,
+  Moon,
+  Pencil,
+  Plus,
+  RotateCcw,
+  SlidersHorizontal,
+  Sun,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
+import {
+  DefectItem,
+  DefectPhoto,
+  InspectionReport,
+  LibraryFindingItem,
+  NotesLibraryData,
+  PhrasebookTemplate,
+  SectionName,
+  SpaceType,
+  Workspace,
+} from '../../types/mudawwin';
+import { RESOLUTION_META } from '../../data/sbcCatalog';
+import {
+  ACTION_TYPE_META,
+  SECTIONS,
+  SPACE_TYPES,
+  actionTypeToLegacySeverity,
+  buildFloorRoomTree,
+  getComponentsForSpaceType,
+  getDefaultFloorsForPropertyType,
+  getDefectActionType,
+  getDefectFindingType,
+  getDefectSection,
+  getFindingsForComponent,
+  inferSpaceTypeFromRoom,
+  isApartmentPropertyType,
+  isSingleSpaceFloor,
+  normalizeActionType,
+  normalizeFindingType,
+  normalizeSection,
+} from '../../data/notesLibraryV5';
+import {
+  MAX_DEFECT_PHOTOS,
+  addCustomPhrasebookTemplate,
+  addDefectToReport,
+  deleteDefectItem,
+  getDefectPhotos,
+  toggleInspectedCleanRoom,
+  updateDefectItem,
+  updateReportFields,
+} from '../../lib/mudawwinService';
+import { bindQueuedPhotoToDefect } from '../../lib/photoVault';
+import { AnnotatedImage } from '../AnnotatedImage';
+import { LightboxPhotoItem, PhotoLightboxModal } from '../PhotoLightboxModal';
+import { CapturedFieldPhoto, ContinuousCameraView } from './ContinuousCameraView';
+import { FieldDetailedEntryPanel } from './FieldDetailedEntryPanel';
+import { FieldQuickDefectSheet } from './FieldQuickDefectSheet';
+import { FieldQuickEntryPanel } from './FieldQuickEntryPanel';
+
+interface FieldTourViewProps {
+  workspace: Workspace;
+  report: InspectionReport;
+  notesLibrary: NotesLibraryData;
+  customPhrasebook: PhrasebookTemplate[];
+  shutterSoundEnabled: boolean;
+  isOnline: boolean;
+  pendingPhotosCount: number;
+  darkMode: boolean;
+  onToggleDarkMode: () => void;
+  onOpenSyncTab: () => void;
+  onBack: () => void;
+  onToast: (msg: string) => void;
+}
+
+function normalizeArabicKey(text: string): string {
+  return (text || '')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .toLowerCase()
+    .trim();
+}
+
+interface QuickSavedUndoState {
+  defectId: string;
+  title: string;
+  floor: string;
+  room: string;
+}
+
+/**
+ * Field-only Tour View (Mobile #field):
+ * Opens directly on Quick Entry with top Floor & Room chips (NO dropdowns, NO AI, NO desktop search).
+ * Max 3 taps to save a preset finding when room is selected (Section -> Component -> Note),
+ * and 2 taps for subsequent notes in the same section (Component -> Note).
+ */
+export const FieldTourView: React.FC<FieldTourViewProps> = ({
+  workspace,
+  report,
+  notesLibrary,
+  customPhrasebook,
+  shutterSoundEnabled,
+  isOnline,
+  pendingPhotosCount,
+  darkMode,
+  onToggleDarkMode,
+  onOpenSyncTab,
+  onBack,
+  onToast,
+}) => {
+  const [defects, setDefects] = useState<DefectItem[]>([]);
+
+  // Initial floor & room immediately active (no blocking rooms list screen)
+  const initialDefaults = useMemo(
+    () => getDefaultFloorsForPropertyType(report.propertyType),
+    [report.propertyType]
+  );
+
+  const [selectedFloor, setSelectedFloor] = useState<string>(() => {
+    if (isApartmentPropertyType(report.propertyType)) return 'الشقة';
+    const ground = initialDefaults.find((f) => f.floor === 'الدور الأرضي');
+    return ground ? ground.floor : initialDefaults[0]?.floor || 'الدور الأرضي';
+  });
+
+  const [selectedRoom, setSelectedRoom] = useState<string>(() => {
+    const startFloor = isApartmentPropertyType(report.propertyType)
+      ? initialDefaults[0]
+      : initialDefaults.find((f) => f.floor === 'الدور الأرضي') || initialDefaults[0];
+    if (!startFloor) return 'الصالة';
+    return startFloor.isSingleSpace ? startFloor.floor : startFloor.rooms[0] || startFloor.floor;
+  });
+
+  const [selectedComponent, setSelectedComponent] = useState<string | null>(null);
+
+  // Quick Entry is ALWAYS default; Detailed Entry is hidden behind a small side button
+  const [entryMode, setEntryMode] = useState<'quick' | 'detailed'>('quick');
+  const [selectedQuickSection, setSelectedQuickSection] = useState<SectionName | null>(null);
+
+  // Add custom floor inline
+  const [addingFloor, setAddingFloor] = useState(false);
+  const [newFloorName, setNewFloorName] = useState('');
+
+  // Add custom room inline (with SpaceType tap chips — no dropdown)
+  const [addingRoom, setAddingRoom] = useState(false);
+  const [newRoomName, setNewRoomName] = useState('');
+  const [newRoomSpaceType, setNewRoomSpaceType] = useState<SpaceType>('الغرف الجافة');
+
+  // Revisit / Follow-up visit detection (after-repair photo ONLY shows in revisit)
+  const isRevisit = Boolean(
+    report.creditConsumed ||
+      report.status === 'published' ||
+      (report.followUpDate && report.followUpDate.trim() !== '')
+  );
+
+  // Continuous camera + modal states (Camera-First: opens immediately on entering inspection!)
+  const [cameraOpen, setCameraOpen] = useState(true);
+  const [cameraPurpose, setCameraPurpose] = useState<'new' | 'append' | 'after' | 'sheet'>('new');
+  const [cameraQuickSection, setCameraQuickSection] = useState<SectionName>('تشطيبات');
+  const [cameraQuickComponent, setCameraQuickComponent] = useState<string>('');
+  const [targetDefectId, setTargetDefectId] = useState<string | null>(null);
+  const [snappedPhotos, setSnappedPhotos] = useState<CapturedFieldPhoto[]>([]);
+  const [defectSheetOpen, setDefectSheetOpen] = useState(false);
+  const [editingDefectId, setEditingDefectId] = useState<string | null>(null);
+  const [prefillComponent, setPrefillComponent] = useState<string | undefined>(undefined);
+
+  // One-tap preset save feedback + undo bar
+  const [justSavedKey, setJustSavedKey] = useState<string | null>(null);
+  const [savingPresetKey, setSavingPresetKey] = useState<string | null>(null);
+  const [undoBanner, setUndoBanner] = useState<QuickSavedUndoState | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+
+  // Lightbox state
+  const [lightboxState, setLightboxState] = useState<{
+    photos: LightboxPhotoItem[];
+    initialIndex: number;
+  } | null>(null);
+
+  const targetDefect = useMemo(
+    () => (targetDefectId ? defects.find((d) => d.id === targetDefectId) || null : null),
+    [defects, targetDefectId]
+  );
+
+  const editingDefect = useMemo(
+    () => (editingDefectId ? defects.find((d) => d.id === editingDefectId) || null : null),
+    [defects, editingDefectId]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    };
+  }, []);
+
+  const openDefectLightbox = (defect: DefectItem, initialIndex = 0) => {
+    const beforePhotos = getDefectPhotos(defect);
+    const items: LightboxPhotoItem[] = beforePhotos.map((ph, idx) => ({
+      id: ph.id,
+      url: ph.url,
+      alt: `${defect.title} — صورة ${idx + 1}`,
+      caption: `${defect.floor} · ${defect.room} — ${defect.title} (${idx + 1})`,
+      annotations: idx === 0 ? defect.annotations : undefined,
+    }));
+    if (isRevisit && (defect.afterPhotoUrl || defect.afterPhotoId)) {
+      items.push({
+        id: defect.afterPhotoId || undefined,
+        url: defect.afterPhotoUrl || undefined,
+        alt: `${defect.title} — بعد الإصلاح`,
+        caption: `${defect.floor} · ${defect.room} — ${defect.title} (بعد الإصلاح)`,
+      });
+    }
+    if (items.length === 0) return;
+    setLightboxState({ photos: items, initialIndex: Math.min(initialIndex, items.length - 1) });
+  };
+
+  // Live subscribe to report defects (works offline via persistentLocalCache)
+  useEffect(() => {
+    const path = `workspaces/${workspace.id}/reports/${report.id}/defects`;
+    const q = query(collection(db, path), orderBy('orderIndex', 'asc'));
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        setDefects(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DefectItem, 'id'>) })));
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, path)
+    );
+    return unsub;
+  }, [workspace.id, report.id]);
+
+  // Keep report defect counters synced automatically
+  useEffect(() => {
+    const defectCount = defects.length;
+    const criticalCount = defects.filter((d) => getDefectActionType(d) === 'طارئ').length;
+    const resolvedCount = defects.filter((d) => d.resolutionStatus === 'resolved').length;
+    if (
+      defectCount !== (report.defectCount || 0) ||
+      criticalCount !== (report.criticalCount || 0) ||
+      resolvedCount !== (report.resolvedCount || 0)
+    ) {
+      const timer = setTimeout(() => {
+        updateReportFields(workspace.id, report.id, {
+          defectCount,
+          criticalCount,
+          resolvedCount,
+        }).catch(() => {});
+      }, 900);
+      return () => clearTimeout(timer);
+    }
+  }, [
+    defects,
+    report.defectCount,
+    report.criticalCount,
+    report.resolvedCount,
+    workspace.id,
+    report.id,
+  ]);
+
+  // Shared Floor -> Rooms tree based on propertyType template + custom/hidden + preserved defect rooms
+  const floorRoomTree = useMemo(
+    () => buildFloorRoomTree(report, defects),
+    [
+      report.propertyType,
+      report.customFloors,
+      report.customRooms,
+      report.hiddenFloors,
+      report.hiddenRooms,
+      report.inspectedCleanRooms,
+      defects,
+    ]
+  );
+
+  // Keep selectedFloor & selectedRoom valid whenever floorRoomTree changes
+  useEffect(() => {
+    if (floorRoomTree.length === 0) return;
+    const matchFloor = floorRoomTree.find((g) => g.floor === selectedFloor);
+    if (!matchFloor) {
+      const preferred =
+        floorRoomTree.find((g) => g.floor === 'الدور الأرضي') || floorRoomTree[0];
+      setSelectedFloor(preferred.floor);
+      setSelectedRoom(preferred.isSingleSpace ? preferred.floor : preferred.rooms[0] || preferred.floor);
+      setSelectedComponent(null);
+      return;
+    }
+    if (matchFloor.isSingleSpace) {
+      if (selectedRoom !== matchFloor.floor) {
+        setSelectedRoom(matchFloor.floor);
+        setSelectedComponent(null);
+      }
+    } else if (!selectedRoom || !matchFloor.rooms.includes(selectedRoom)) {
+      setSelectedRoom(matchFloor.rooms[0] || matchFloor.floor);
+      setSelectedComponent(null);
+    }
+  }, [floorRoomTree, selectedFloor, selectedRoom]);
+
+  const activeFloorObj = useMemo(
+    () => floorRoomTree.find((g) => g.floor === selectedFloor) || floorRoomTree[0],
+    [floorRoomTree, selectedFloor]
+  );
+
+  const activeRoomName = activeFloorObj?.isSingleSpace
+    ? activeFloorObj.floor
+    : selectedRoom || activeFloorObj?.rooms[0] || activeFloorObj?.floor || 'الصالة';
+  const activeRoomKey = `${selectedFloor}::${activeRoomName}`;
+  const cleanRoomSet = useMemo(
+    () => new Set(report.inspectedCleanRooms || []),
+    [report.inspectedCleanRooms]
+  );
+
+  const getRoomSpaceType = (floor: string, room: string): SpaceType => {
+    const saved = report.roomSpaceTypes?.[`${floor}::${room}`];
+    if (saved && SPACE_TYPES.includes(saved)) return saved;
+    return inferSpaceTypeFromRoom(floor, room);
+  };
+
+  const activeRoomSpaceType = getRoomSpaceType(selectedFloor, activeRoomName);
+
+  // Helper: check if a room's spaceType has any components for a given section
+  const spaceTypeHasSection = (spaceType: SpaceType, sec: SectionName): boolean => {
+    const comps = getComponentsForSpaceType(notesLibrary, spaceType);
+    return comps.some((c) =>
+      getFindingsForComponent(notesLibrary, c).some((f) => normalizeSection(f.section) === sec)
+    );
+  };
+
+  // Switch floor -> auto-select its first room (or itself if single-space)
+  const handleSelectFloor = (floorName: string) => {
+    const group = floorRoomTree.find((g) => g.floor === floorName);
+    const nextRoom = group
+      ? group.isSingleSpace
+        ? group.floor
+        : group.rooms[0] || group.floor
+      : floorName;
+    const nextSt = getRoomSpaceType(floorName, nextRoom);
+    setSelectedFloor(floorName);
+    setSelectedRoom(nextRoom);
+    setSelectedComponent(null);
+    setAddingRoom(false);
+    if (selectedQuickSection && !spaceTypeHasSection(nextSt, selectedQuickSection)) {
+      setSelectedQuickSection(null);
+    }
+    if (!spaceTypeHasSection(nextSt, cameraQuickSection)) {
+      const fallback = SECTIONS.find((s) => spaceTypeHasSection(nextSt, s)) || 'تشطيبات';
+      setCameraQuickSection(fallback);
+    }
+    setCameraQuickComponent('');
+  };
+
+  // Switch room (1 single tap) -> preserve section if supported in new room
+  const handleSelectRoom = (roomName: string) => {
+    const nextSt = getRoomSpaceType(selectedFloor, roomName);
+    setSelectedRoom(roomName);
+    setSelectedComponent(null);
+    if (selectedQuickSection && !spaceTypeHasSection(nextSt, selectedQuickSection)) {
+      setSelectedQuickSection(null);
+    }
+    if (!spaceTypeHasSection(nextSt, cameraQuickSection)) {
+      const fallback = SECTIONS.find((s) => spaceTypeHasSection(nextSt, s)) || 'تشطيبات';
+      setCameraQuickSection(fallback);
+    }
+    setCameraQuickComponent('');
+  };
+
+  const activeRoomDefects = useMemo(
+    () => defects.filter((d) => d.floor === selectedFloor && d.room === activeRoomName),
+    [defects, selectedFloor, activeRoomName]
+  );
+
+  const floorDefectCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const d of defects) {
+      if (d.floor) counts[d.floor] = (counts[d.floor] || 0) + 1;
+    }
+    return counts;
+  }, [defects]);
+
+  const roomDefectCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const d of defects) {
+      if (d.floor && d.room) {
+        const key = `${d.floor}::${d.room}`;
+        counts[key] = (counts[key] || 0) + 1;
+      }
+    }
+    return counts;
+  }, [defects]);
+
+  const handleChangeRoomSpaceType = async (nextType: SpaceType) => {
+    const nextMap = { ...(report.roomSpaceTypes || {}), [activeRoomKey]: nextType };
+    setSelectedComponent(null);
+    await updateReportFields(workspace.id, report.id, { roomSpaceTypes: nextMap });
+    onToast(`تم تحديث نوع فراغ «${activeRoomName}» إلى ${nextType}`);
+  };
+
+  const handleToggleRoomClean = async (floor: string, room: string) => {
+    const roomDefectsCount = defects.filter((d) => d.floor === floor && d.room === room).length;
+    if (roomDefectsCount > 0) {
+      onToast('هذه الغرفة تحتوي على ملاحظات مسجلة بالفعل');
+      return;
+    }
+    const key = `${floor}::${room}`;
+    const nextState = !cleanRoomSet.has(key);
+    await toggleInspectedCleanRoom(workspace.id, report, floor, room, nextState);
+    onToast(nextState ? `تم تسجيل «${room}» كفراغ سليم بدون ملاحظات` : `تم إلغاء تعليم «${room}»`);
+  };
+
+  const handleAddCustomFloor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newFloorName.trim();
+    if (!clean) return;
+    const existing = report.customFloors || [];
+    const defaults = getDefaultFloorsForPropertyType(report.propertyType);
+    const nextHiddenFloors = (report.hiddenFloors || []).filter((f) => f !== clean);
+    const nextCustomFloors =
+      !existing.includes(clean) && !defaults.some((f) => f.floor === clean)
+        ? [...existing, clean]
+        : existing;
+
+    await updateReportFields(workspace.id, report.id, {
+      customFloors: nextCustomFloors,
+      hiddenFloors: nextHiddenFloors,
+    });
+    setSelectedFloor(clean);
+    setSelectedRoom(clean);
+    setSelectedQuickSection(null);
+    setSelectedComponent(null);
+    setNewFloorName('');
+    setAddingFloor(false);
+    onToast(`تمت إضافة دور «${clean}»`);
+  };
+
+  const handleDeleteFloor = async (floor: string) => {
+    const floorDefectCount = defects.filter((d) => d.floor === floor).length;
+    if (floorDefectCount > 0) {
+      onToast(`لا يمكن حذف «${floor}» لوجود ${floorDefectCount} ملاحظة مسجلة فيه`);
+      return;
+    }
+    const defaults = getDefaultFloorsForPropertyType(report.propertyType);
+    const isDefault = defaults.some((f) => f.floor === floor);
+    const nextCustomFloors = (report.customFloors || []).filter((f) => f !== floor);
+    const nextCustomRooms = (report.customRooms || []).filter(
+      (entry) => !entry.startsWith(`${floor}::`)
+    );
+    const nextHiddenFloors = isDefault
+      ? Array.from(new Set([...(report.hiddenFloors || []), floor]))
+      : report.hiddenFloors || [];
+
+    await updateReportFields(workspace.id, report.id, {
+      customFloors: nextCustomFloors,
+      customRooms: nextCustomRooms,
+      hiddenFloors: nextHiddenFloors,
+    });
+    onToast(`تم حذف «${floor}»`);
+  };
+
+  const handleAddCustomRoom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newRoomName.trim();
+    if (!clean) return;
+    const key = `${selectedFloor}::${clean}`;
+    const existing = report.customRooms || [];
+    const nextCustomRooms = existing.includes(key) ? existing : [...existing, key];
+    const nextHiddenRooms = (report.hiddenRooms || []).filter((k) => k !== key);
+    const nextSpaceTypes = { ...(report.roomSpaceTypes || {}), [key]: newRoomSpaceType };
+    await updateReportFields(workspace.id, report.id, {
+      customRooms: nextCustomRooms,
+      hiddenRooms: nextHiddenRooms,
+      roomSpaceTypes: nextSpaceTypes,
+    });
+    setSelectedRoom(clean);
+    setSelectedComponent(null);
+    setNewRoomName('');
+    setAddingRoom(false);
+    onToast(`تمت إضافة «${clean}» (${newRoomSpaceType})`);
+  };
+
+  const handleDeleteRoom = async (floor: string, room: string) => {
+    const roomDefectCount = defects.filter((d) => d.floor === floor && d.room === room).length;
+    if (roomDefectCount > 0) {
+      onToast(`لا يمكن حذف «${room}» لوجود ${roomDefectCount} ملاحظة مسجلة فيها`);
+      return;
+    }
+    const key = `${floor}::${room}`;
+    const defaults = getDefaultFloorsForPropertyType(report.propertyType);
+    const isDefaultRoom = defaults.some((f) => f.floor === floor && f.rooms.includes(room));
+    const nextCustomRooms = (report.customRooms || []).filter((entry) => entry !== key);
+    const nextHiddenRooms = isDefaultRoom
+      ? Array.from(new Set([...(report.hiddenRooms || []), key]))
+      : report.hiddenRooms || [];
+
+    await updateReportFields(workspace.id, report.id, {
+      customRooms: nextCustomRooms,
+      hiddenRooms: nextHiddenRooms,
+    });
+    onToast(`تم حذف «${room}»`);
+  };
+
+  const handleNextRoom = () => {
+    if (!activeFloorObj) return;
+    const rooms = activeFloorObj.rooms;
+    const idx = rooms.indexOf(activeRoomName);
+    setSelectedComponent(null);
+    if (!activeFloorObj.isSingleSpace && idx >= 0 && idx < rooms.length - 1) {
+      handleSelectRoom(rooms[idx + 1]);
+      return;
+    }
+    const floorIdx = floorRoomTree.findIndex((f) => f.floor === selectedFloor);
+    const nextFloor = floorRoomTree[(floorIdx + 1) % floorRoomTree.length];
+    if (nextFloor) {
+      handleSelectFloor(nextFloor.floor);
+    }
+  };
+
+  // Open camera for a new defect
+  const handleOpenQuickCamera = () => {
+    setTargetDefectId(null);
+    setEditingDefectId(null);
+    setPrefillComponent(selectedComponent || undefined);
+    setSnappedPhotos([]);
+    setCameraPurpose('new');
+    setCameraOpen(true);
+  };
+
+  // Open modal directly to create a custom note (Title required, rest optional)
+  const handleOpenNewNoteModal = () => {
+    setTargetDefectId(null);
+    setEditingDefectId(null);
+    setPrefillComponent(selectedComponent || undefined);
+    setSnappedPhotos([]);
+    setDefectSheetOpen(true);
+  };
+
+  // Open modal to edit an existing saved defect (with Delete button)
+  const handleOpenEditDefect = (defect: DefectItem) => {
+    setTargetDefectId(null);
+    setEditingDefectId(defect.id);
+    setSnappedPhotos([]);
+    setDefectSheetOpen(true);
+  };
+
+  // Open in-app camera to append 1+ photos to an already-saved defect
+  const handleOpenAppendPhotos = (defect: DefectItem) => {
+    const existingCount = getDefectPhotos(defect).length;
+    if (existingCount >= MAX_DEFECT_PHOTOS) {
+      onToast(`الحد الأقصى ${MAX_DEFECT_PHOTOS} صورة للملاحظة الواحدة`);
+      return;
+    }
+    setTargetDefectId(defect.id);
+    setSnappedPhotos([]);
+    setCameraPurpose('append');
+    setCameraOpen(true);
+  };
+
+  // One-tap instant save for preset library findings (keeps Floor, Room & Section selected!)
+  const handleInstantSavePresetFinding = async (
+    comp: string,
+    finding: LibraryFindingItem,
+    key: string
+  ) => {
+    if (savingPresetKey) return;
+    setSavingPresetKey(key);
+    try {
+      const section = normalizeSection(finding.section);
+      const actionType = normalizeActionType(finding.actionType);
+      const findingType = normalizeFindingType(finding.findingType);
+
+      const newDefectId = await addDefectToReport(workspace.id, report.id, {
+        floor: selectedFloor,
+        room: activeRoomName,
+        component: comp,
+        category: section,
+        section,
+        actionType,
+        findingType,
+        title: finding.title.slice(0, 180),
+        description: (finding.description || '').slice(0, 2000),
+        sbcCode: (finding.reference || '').slice(0, 60),
+        severity: actionTypeToLegacySeverity(actionType),
+        recommendation: (finding.recommendation || '').slice(0, 1500),
+        resolutionStatus: 'open',
+        reviewComment: '',
+        photoId: '',
+        photoUrl: '',
+        photoStoragePath: '',
+        photoSyncState: 'synced',
+        photos: [],
+        afterPhotoId: '',
+        afterPhotoUrl: '',
+        afterPhotoStoragePath: '',
+        afterPhotoSyncState: 'synced',
+        annotations: [],
+        orderIndex: defects.length,
+      });
+
+      const cleanKey = `${selectedFloor}::${activeRoomName}`;
+      if (cleanRoomSet.has(cleanKey)) {
+        await toggleInspectedCleanRoom(
+          workspace.id,
+          report,
+          selectedFloor,
+          activeRoomName,
+          false
+        ).catch(() => {});
+      }
+
+      setJustSavedKey(key);
+      window.setTimeout(() => {
+        setJustSavedKey((curr) => (curr === key ? null : curr));
+      }, 1800);
+
+      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+      setUndoBanner({
+        defectId: newDefectId,
+        title: finding.title,
+        floor: selectedFloor,
+        room: activeRoomName,
+      });
+      undoTimerRef.current = window.setTimeout(() => {
+        setUndoBanner(null);
+      }, 6500);
+    } finally {
+      setSavingPresetKey(null);
+    }
+  };
+
+  const handleUndoQuickSave = async () => {
+    if (!undoBanner) return;
+    const toDelete = undoBanner;
+    setUndoBanner(null);
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    await deleteDefectItem(workspace.id, report.id, toDelete.defectId);
+    onToast('تم التراجع وحذف الملاحظة');
+  };
+
+  // Camera-First instant save for preset library finding (keeps camera open + remembers section & component!)
+  const handleCameraQuickSavePreset = async (
+    comp: string,
+    finding: LibraryFindingItem,
+    capturedPhotos: CapturedFieldPhoto[]
+  ) => {
+    const section = normalizeSection(finding.section);
+    const actionType = normalizeActionType(finding.actionType);
+    const findingType = normalizeFindingType(finding.findingType);
+    const defectPhotos: DefectPhoto[] = capturedPhotos.slice(0, MAX_DEFECT_PHOTOS).map((p) => ({
+      id: p.id,
+      url: p.downloadUrl || `local://${p.id}`,
+      storagePath: p.storagePath || '',
+      syncState: p.syncState,
+      createdAt: p.createdAt,
+    }));
+    const primary = defectPhotos[0];
+
+    const newDefectId = await addDefectToReport(workspace.id, report.id, {
+      floor: selectedFloor,
+      room: activeRoomName,
+      component: comp,
+      category: section,
+      section,
+      actionType,
+      findingType,
+      title: finding.title.slice(0, 180),
+      description: (finding.description || '').slice(0, 2000),
+      sbcCode: (finding.reference || '').slice(0, 60),
+      severity: actionTypeToLegacySeverity(actionType),
+      recommendation: (finding.recommendation || '').slice(0, 1500),
+      resolutionStatus: 'open',
+      reviewComment: '',
+      photoId: primary?.id || '',
+      photoUrl: primary?.url || '',
+      photoStoragePath: primary?.storagePath || '',
+      photoSyncState: primary?.syncState || 'synced',
+      photos: defectPhotos,
+      afterPhotoId: '',
+      afterPhotoUrl: '',
+      afterPhotoStoragePath: '',
+      afterPhotoSyncState: 'synced',
+      annotations: [],
+      orderIndex: defects.length,
+    });
+
+    await Promise.all(
+      defectPhotos.map((p, index) =>
+        bindQueuedPhotoToDefect(p.id, newDefectId, index === 0 ? 'before' : 'gallery')
+      )
+    );
+
+    const cleanKey = `${selectedFloor}::${activeRoomName}`;
+    if (cleanRoomSet.has(cleanKey)) {
+      await toggleInspectedCleanRoom(workspace.id, report, selectedFloor, activeRoomName, false).catch(
+        () => {}
+      );
+    }
+
+    // Remember section & component for the next photo in this room
+    setCameraQuickSection(section);
+    setCameraQuickComponent(comp);
+
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    setUndoBanner({
+      defectId: newDefectId,
+      title: finding.title,
+      floor: selectedFloor,
+      room: activeRoomName,
+    });
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoBanner(null);
+    }, 5500);
+  };
+
+  // Camera-First instant save for personal phrasebook template (preserves isCustom if still uncompleted)
+  const handleCameraQuickSavePhrasebookTemplate = async (
+    template: PhrasebookTemplate,
+    capturedPhotos: CapturedFieldPhoto[]
+  ) => {
+    const section = normalizeSection(template.section || template.category);
+    const actionType = normalizeActionType(template.actionType, template.severity);
+    const findingType = normalizeFindingType(template.findingType);
+    const comp = template.component || cameraQuickComponent || '';
+
+    const defectPhotos: DefectPhoto[] = capturedPhotos.slice(0, MAX_DEFECT_PHOTOS).map((p) => ({
+      id: p.id,
+      url: p.downloadUrl || `local://${p.id}`,
+      storagePath: p.storagePath || '',
+      syncState: p.syncState,
+      createdAt: p.createdAt,
+    }));
+    const primary = defectPhotos[0];
+
+    const newDefectId = await addDefectToReport(workspace.id, report.id, {
+      floor: selectedFloor,
+      room: activeRoomName,
+      component: comp,
+      category: section,
+      section,
+      actionType,
+      findingType,
+      title: template.title.slice(0, 180),
+      description: (template.description || '').slice(0, 2000),
+      sbcCode: (template.sbcCode || '').slice(0, 60),
+      severity: actionTypeToLegacySeverity(actionType),
+      recommendation: (template.recommendation || '').slice(0, 1500),
+      resolutionStatus: 'open',
+      reviewComment: '',
+      photoId: primary?.id || '',
+      photoUrl: primary?.url || '',
+      photoStoragePath: primary?.storagePath || '',
+      photoSyncState: primary?.syncState || 'synced',
+      photos: defectPhotos,
+      afterPhotoId: '',
+      afterPhotoUrl: '',
+      afterPhotoStoragePath: '',
+      afterPhotoSyncState: 'synced',
+      annotations: [],
+      orderIndex: defects.length,
+      ...(template.isCustom ? { isCustom: true } : {}),
+    });
+
+    await Promise.all(
+      defectPhotos.map((p, index) =>
+        bindQueuedPhotoToDefect(p.id, newDefectId, index === 0 ? 'before' : 'gallery')
+      )
+    );
+
+    const cleanKey = `${selectedFloor}::${activeRoomName}`;
+    if (cleanRoomSet.has(cleanKey)) {
+      await toggleInspectedCleanRoom(workspace.id, report, selectedFloor, activeRoomName, false).catch(
+        () => {}
+      );
+    }
+
+    setCameraQuickSection(section);
+    if (comp) setCameraQuickComponent(comp);
+
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    setUndoBanner({
+      defectId: newDefectId,
+      title: template.title,
+      floor: selectedFloor,
+      room: activeRoomName,
+    });
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoBanner(null);
+    }, 5500);
+  };
+
+  // Camera-First instant save for custom typed title (marks isCustom: true + adds to personal phrasebook if new!)
+  const handleCameraQuickSaveCustom = async (
+    rawTitle: string,
+    section: SectionName,
+    comp: string,
+    capturedPhotos: CapturedFieldPhoto[]
+  ) => {
+    const cleanTitle = rawTitle.trim();
+    if (!cleanTitle) return;
+
+    const defectPhotos: DefectPhoto[] = capturedPhotos.slice(0, MAX_DEFECT_PHOTOS).map((p) => ({
+      id: p.id,
+      url: p.downloadUrl || `local://${p.id}`,
+      storagePath: p.storagePath || '',
+      syncState: p.syncState,
+      createdAt: p.createdAt,
+    }));
+    const primary = defectPhotos[0];
+
+    const newDefectId = await addDefectToReport(workspace.id, report.id, {
+      floor: selectedFloor,
+      room: activeRoomName,
+      component: comp || '',
+      category: section,
+      section,
+      actionType: 'لازم',
+      findingType: 'عيب',
+      title: cleanTitle.slice(0, 180),
+      description: '',
+      sbcCode: '',
+      severity: actionTypeToLegacySeverity('لازم'),
+      recommendation: '',
+      resolutionStatus: 'open',
+      reviewComment: '',
+      photoId: primary?.id || '',
+      photoUrl: primary?.url || '',
+      photoStoragePath: primary?.storagePath || '',
+      photoSyncState: primary?.syncState || 'synced',
+      photos: defectPhotos,
+      afterPhotoId: '',
+      afterPhotoUrl: '',
+      afterPhotoStoragePath: '',
+      afterPhotoSyncState: 'synced',
+      annotations: [],
+      orderIndex: defects.length,
+      isCustom: true,
+    });
+
+    // Add to personal workspace phrasebook with isCustom: true if not already present
+    const targetNormTitle = normalizeArabicKey(cleanTitle);
+    const targetComp = (comp || '').trim();
+    const alreadyExistsInPhrasebook = customPhrasebook.some(
+      (t) =>
+        normalizeArabicKey(t.title) === targetNormTitle &&
+        normalizeSection(t.section || t.category) === section &&
+        (t.component || '').trim() === targetComp
+    );
+    if (!alreadyExistsInPhrasebook) {
+      addCustomPhrasebookTemplate(workspace.id, {
+        title: cleanTitle,
+        section,
+        component: targetComp,
+        actionType: 'لازم',
+        findingType: 'عيب',
+        description: '',
+        recommendation: '',
+        sbcCode: '',
+        isCustom: true,
+      }).catch(() => {});
+    }
+
+    await Promise.all(
+      defectPhotos.map((p, index) =>
+        bindQueuedPhotoToDefect(p.id, newDefectId, index === 0 ? 'before' : 'gallery')
+      )
+    );
+
+    const cleanKey = `${selectedFloor}::${activeRoomName}`;
+    if (cleanRoomSet.has(cleanKey)) {
+      await toggleInspectedCleanRoom(workspace.id, report, selectedFloor, activeRoomName, false).catch(
+        () => {}
+      );
+    }
+
+    setCameraQuickSection(section);
+    if (comp) setCameraQuickComponent(comp);
+
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    setUndoBanner({
+      defectId: newDefectId,
+      title: cleanTitle,
+      floor: selectedFloor,
+      room: activeRoomName,
+    });
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoBanner(null);
+    }, 5500);
+  };
+
+  const handleCameraDone = async (captured: CapturedFieldPhoto[]) => {
+    setCameraOpen(false);
+
+    // 1. Follow-up "after repair" photo (revisit only)
+    if (cameraPurpose === 'after' && targetDefect) {
+      const shot = captured[0];
+      if (shot) {
+        await updateDefectItem(workspace.id, report.id, targetDefect.id, {
+          afterPhotoId: shot.id,
+          afterPhotoUrl: shot.downloadUrl || `local://${shot.id}`,
+          afterPhotoStoragePath: shot.storagePath || '',
+          afterPhotoSyncState: shot.syncState,
+          resolutionStatus: 'resolved',
+        });
+        await bindQueuedPhotoToDefect(shot.id, targetDefect.id, 'after');
+        onToast('تم حفظ صورة بعد الإصلاح وتحديث حالة المتابعة');
+      }
+      setTargetDefectId(null);
+      return;
+    }
+
+    // 2. Append 1+ photos to an already-saved defect
+    if (cameraPurpose === 'append' && targetDefect) {
+      if (captured.length > 0) {
+        const existing = getDefectPhotos(targetDefect);
+        const remaining = Math.max(0, MAX_DEFECT_PHOTOS - existing.length);
+        const added: DefectPhoto[] = captured.slice(0, remaining).map((p) => ({
+          id: p.id,
+          url: p.downloadUrl || `local://${p.id}`,
+          storagePath: p.storagePath || '',
+          syncState: p.syncState,
+          createdAt: p.createdAt,
+        }));
+        const merged = [...existing, ...added].slice(0, MAX_DEFECT_PHOTOS);
+        const primary = merged[0];
+
+        await updateDefectItem(workspace.id, report.id, targetDefect.id, {
+          photos: merged,
+          photoId: primary?.id || '',
+          photoUrl: primary?.url || '',
+          photoStoragePath: primary?.storagePath || '',
+          photoSyncState: primary?.syncState || 'synced',
+        });
+
+        await Promise.all(
+          added.map((p, idx) =>
+            bindQueuedPhotoToDefect(
+              p.id,
+              targetDefect.id,
+              existing.length === 0 && idx === 0 ? 'before' : 'gallery'
+            )
+          )
+        );
+        onToast(`تمت إضافة ${added.length} صورة للملاحظة`);
+      }
+      setTargetDefectId(null);
+      return;
+    }
+
+    // 3. Returned from adding photos inside Create/Edit modal
+    if (cameraPurpose === 'sheet') {
+      setSnappedPhotos(captured);
+      setDefectSheetOpen(true);
+      return;
+    }
+
+    // 4. New defect camera flow -> open Create modal with captured photos
+    setSnappedPhotos(captured);
+    setEditingDefectId(null);
+    setDefectSheetOpen(true);
+  };
+
+  const handleDefectSaved = (action: 'camera' | 'room', mode: 'create' | 'edit') => {
+    setDefectSheetOpen(false);
+    setSnappedPhotos([]);
+    setEditingDefectId(null);
+    onToast(mode === 'edit' ? 'تم حفظ تعديلات الملاحظة' : 'تم حفظ الملاحظة بنجاح');
+    if (action === 'camera') {
+      setCameraPurpose('new');
+      setCameraOpen(true);
+    }
+  };
+
+  const cameraMaxPhotos = useMemo(() => {
+    if (cameraPurpose === 'append' && targetDefect) {
+      return Math.max(1, MAX_DEFECT_PHOTOS - getDefectPhotos(targetDefect).length);
+    }
+    if (cameraPurpose === 'sheet' && editingDefect) {
+      return Math.max(1, MAX_DEFECT_PHOTOS - getDefectPhotos(editingDefect).length);
+    }
+    return MAX_DEFECT_PHOTOS;
+  }, [cameraPurpose, targetDefect, editingDefect]);
+
+  return (
+    <div className="min-h-screen bg-[#F8F9FA] dark:bg-[#0B1117] text-[#0F172A] dark:text-[#F1F5F9] flex flex-col">
+      {/* Compact Sticky Top App Bar */}
+      <header className="sticky top-0 z-30 pt-safe bg-white/95 dark:bg-[#131C24]/95 backdrop-blur-md border-b border-[#E2E8F0] dark:border-[#243240]">
+        <div className="max-w-3xl mx-auto px-3 h-[50px] flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={onBack}
+            className="min-w-[42px] min-h-[42px] rounded-xl flex items-center justify-center text-[#334155] dark:text-[#CBD5E1] active:bg-[#F1F4F6] dark:active:bg-[#1E293B]"
+            aria-label="العودة للزيارات"
+          >
+            <ArrowRight className="w-5 h-5" />
+          </button>
+
+          <div className="flex-1 min-w-0 text-center">
+            <div className="text-sm font-display font-bold truncate">{report.title}</div>
+            <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8] truncate">
+              {defects.length} ملاحظة · {cleanRoomSet.size} فراغ سليم
+              {isRevisit ? ' · زيارة مراجعة' : ''}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenSyncTab}
+              className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center gap-1 text-xs font-mono"
+              aria-label="حالة المزامنة"
+            >
+              {isOnline ? (
+                <Cloud
+                  className={`w-4 h-4 ${
+                    pendingPhotosCount > 0
+                      ? 'text-[#D97706]'
+                      : 'text-[#0F5C4D] dark:text-[#34D399]'
+                  }`}
+                />
+              ) : (
+                <CloudOff className="w-4 h-4 text-[#D97706]" />
+              )}
+              {pendingPhotosCount > 0 && (
+                <span className="text-[11px] font-bold text-[#D97706] tabular-nums">
+                  {pendingPhotosCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={onToggleDarkMode}
+              className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-[#334155] dark:text-[#FCD34D] active:bg-[#F1F4F6] dark:active:bg-[#1E293B]"
+              aria-label={darkMode ? 'تبديل للوضع النهاري' : 'تبديل للوضع الداكن للأقبية'}
+            >
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Row 1: Floor Chips (Always visible) */}
+        <div className="border-t border-[#F1F4F6] dark:border-[#1E293B]">
+          <div className="max-w-3xl mx-auto px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {floorRoomTree.map((group) => {
+              const floorDefects = defects.filter((d) => d.floor === group.floor).length;
+              const floorClean = group.rooms.filter((rm) =>
+                cleanRoomSet.has(`${group.floor}::${rm}`)
+              ).length;
+              const isActive = selectedFloor === group.floor;
+              return (
+                <button
+                  key={group.floor}
+                  type="button"
+                  onClick={() => handleSelectFloor(group.floor)}
+                  className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 ${
+                    isActive
+                      ? 'bg-[#0F5C4D] text-white'
+                      : 'bg-[#F1F4F6] dark:bg-[#1E293B] text-[#334155] dark:text-[#CBD5E1]'
+                  }`}
+                >
+                  <span>{group.floor}</span>
+                  {(floorDefects > 0 || floorClean > 0) && (
+                    <span
+                      className={`font-mono text-[10px] tabular-nums ${
+                        isActive ? 'text-white/85' : 'text-[#64748B] dark:text-[#94A3B8]'
+                      }`}
+                    >
+                      {floorDefects > 0 ? floorDefects : `✓${floorClean}`}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => {
+                setAddingFloor((v) => !v);
+                setAddingRoom(false);
+              }}
+              className="min-h-[36px] px-2.5 rounded-xl border border-dashed border-[#0F5C4D]/50 text-[#0F5C4D] dark:text-[#34D399] text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>دور</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Row 2: Room Chips for Selected Floor ONLY (hidden on single-space floors الموقع العام & السطح) */}
+        {activeFloorObj && !activeFloorObj.isSingleSpace && (
+          <div className="border-t border-[#F1F4F6] dark:border-[#1E293B] bg-[#F8F9FA]/70 dark:bg-[#0B1117]/60">
+            <div className="max-w-3xl mx-auto px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {activeFloorObj.rooms.map((rm) => {
+                const isAct = rm === activeRoomName;
+                const cnt = defects.filter((d) => d.floor === selectedFloor && d.room === rm).length;
+                const isClean = cleanRoomSet.has(`${selectedFloor}::${rm}`);
+                return (
+                  <button
+                    key={rm}
+                    type="button"
+                    onClick={() => handleSelectRoom(rm)}
+                    className={`min-h-[34px] px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors flex items-center gap-1 ${
+                      isAct
+                        ? 'bg-[#0F172A] dark:bg-[#F1F5F9] text-white dark:text-[#0F172A]'
+                        : 'bg-white dark:bg-[#131C24] text-[#475569] dark:text-[#CBD5E1] border border-[#E2E8F0] dark:border-[#243240]'
+                    }`}
+                  >
+                    <span>{rm}</span>
+                    {cnt > 0 ? (
+                      <span className="font-mono text-[10px] opacity-80">({cnt})</span>
+                    ) : isClean ? (
+                      <span className="text-[10px] text-[#16A34A] dark:text-[#4ADE80]">✓</span>
+                    ) : null}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => {
+                  setAddingRoom((v) => !v);
+                  setAddingFloor(false);
+                  setNewRoomName('');
+                  setNewRoomSpaceType(inferSpaceTypeFromRoom(selectedFloor, ''));
+                }}
+                className="min-h-[34px] px-2.5 rounded-lg border border-dashed border-[#0F5C4D]/50 text-[#0F5C4D] dark:text-[#34D399] text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>فراغ</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Inline Add Floor Form */}
+        {addingFloor && (
+          <form
+            onSubmit={handleAddCustomFloor}
+            className="max-w-3xl mx-auto px-3 py-2 border-t border-[#E2E8F0] dark:border-[#243240] flex items-center gap-2"
+          >
+            <input
+              autoFocus
+              type="text"
+              value={newFloorName}
+              onChange={(e) => setNewFloorName(e.target.value)}
+              placeholder="اسم الدور الجديد (مثال: القبو، الدور الثاني...)"
+              className="flex-1 min-h-[38px] px-3 rounded-xl border border-[#0F5C4D] bg-white dark:bg-[#0B1117] text-xs focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="min-h-[38px] px-3.5 rounded-xl bg-[#0F5C4D] text-white text-xs font-semibold shrink-0"
+            >
+              إضافة
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddingFloor(false)}
+              className="min-w-[36px] min-h-[38px] rounded-xl text-[#64748B] flex items-center justify-center"
+              aria-label="إلغاء"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </form>
+        )}
+
+        {/* Inline Add Room Form (with SpaceType Tap Chips — NO <select>) */}
+        {addingRoom && !activeFloorObj?.isSingleSpace && (
+          <form
+            onSubmit={handleAddCustomRoom}
+            className="max-w-3xl mx-auto px-3 py-2.5 border-t border-[#E2E8F0] dark:border-[#243240] space-y-2 bg-white dark:bg-[#131C24]"
+          >
+            <div className="flex items-center gap-2">
+              <input
+                autoFocus
+                type="text"
+                value={newRoomName}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setNewRoomName(val);
+                  setNewRoomSpaceType(inferSpaceTypeFromRoom(selectedFloor, val));
+                }}
+                placeholder="اسم الفراغ (مثال: غرفة خادمة، مستودع...)"
+                className="flex-1 min-h-[38px] px-3 rounded-xl border border-[#0F5C4D] bg-[#F8F9FA] dark:bg-[#0B1117] text-xs focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="min-h-[38px] px-3.5 rounded-xl bg-[#0F5C4D] text-white text-xs font-semibold shrink-0"
+              >
+                حفظ
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddingRoom(false)}
+                className="min-w-[36px] min-h-[38px] rounded-xl text-[#64748B] flex items-center justify-center"
+                aria-label="إلغاء"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {SPACE_TYPES.map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setNewRoomSpaceType(st)}
+                  className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-medium transition-colors ${
+                    newRoomSpaceType === st
+                      ? 'bg-[#0F5C4D] text-white'
+                      : 'bg-[#F1F4F6] dark:bg-[#1E293B] text-[#475569] dark:text-[#CBD5E1]'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+          </form>
+        )}
+      </header>
+
+      {/* Main Mobile Workspace — Opens Directly on Quick Entry */}
+      <main className="flex-1 w-full max-w-3xl mx-auto px-3.5 pt-3.5 pb-28 space-y-3.5">
+        {/* Active Room Card + Quick Entry (default) or Detailed Entry (side button) */}
+        <section className="bg-white dark:bg-[#131C24] border border-[#E2E8F0] dark:border-[#243240] rounded-2xl p-3.5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h2 className="text-base font-display font-bold text-[#0F172A] dark:text-[#F1F5F9]">
+                  {activeRoomName}
+                </h2>
+                <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                  · {activeRoomSpaceType}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Small side button: Detailed Entry hidden behind toggle */}
+              <button
+                type="button"
+                onClick={() => {
+                  const nextMode = entryMode === 'quick' ? 'detailed' : 'quick';
+                  setEntryMode(nextMode);
+                  setSelectedComponent(null);
+                  if (nextMode === 'quick') setSelectedQuickSection(null);
+                }}
+                className={`min-h-[34px] px-2.5 rounded-xl border text-[11px] font-semibold flex items-center gap-1 transition-colors ${
+                  entryMode === 'detailed'
+                    ? 'border-[#0F5C4D] bg-[#0F5C4D]/10 text-[#0F5C4D] dark:text-[#34D399]'
+                    : 'border-[#CBD5E1] dark:border-[#334155] bg-[#F8F9FA] dark:bg-[#0B1117] text-[#475569] dark:text-[#CBD5E1]'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>{entryMode === 'quick' ? 'التعبئة المتخصصة' : 'التعبئة السريعة'}</span>
+              </button>
+
+              {activeRoomDefects.length === 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleToggleRoomClean(selectedFloor, activeRoomName)}
+                  className={`min-h-[34px] px-2.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors ${
+                    cleanRoomSet.has(activeRoomKey)
+                      ? 'bg-[#16A34A] text-white'
+                      : 'border border-[#CBD5E1] dark:border-[#334155] text-[#334155] dark:text-[#CBD5E1]'
+                  }`}
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>{cleanRoomSet.has(activeRoomKey) ? 'سليم ✓' : 'سليم'}</span>
+                </button>
+              )}
+
+              {/* Discreet Delete button for empty room or empty single-space floor */}
+              {activeRoomDefects.length === 0 &&
+                (activeFloorObj?.isSingleSpace
+                  ? floorRoomTree.length > 1
+                  : (activeFloorObj?.rooms.length || 0) > 1) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      activeFloorObj?.isSingleSpace
+                        ? handleDeleteFloor(selectedFloor)
+                        : handleDeleteRoom(selectedFloor, activeRoomName)
+                    }
+                    className="min-w-[34px] min-h-[34px] rounded-xl border border-[#E2E8F0] dark:border-[#334155] text-[#94A3B8] hover:text-[#DC2626] flex items-center justify-center"
+                    title={`حذف ${activeRoomName}`}
+                    aria-label={`حذف ${activeRoomName}`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+            </div>
+          </div>
+
+          {entryMode === 'quick' ? (
+            <FieldQuickEntryPanel
+              notesLibrary={notesLibrary}
+              roomSpaceType={activeRoomSpaceType}
+              selectedSection={selectedQuickSection}
+              selectedComponent={selectedComponent}
+              justSavedKey={justSavedKey}
+              savingPresetKey={savingPresetKey}
+              onSelectSection={setSelectedQuickSection}
+              onSelectComponent={setSelectedComponent}
+              onInstantSaveFinding={handleInstantSavePresetFinding}
+            />
+          ) : (
+            <FieldDetailedEntryPanel
+              notesLibrary={notesLibrary}
+              roomSpaceType={activeRoomSpaceType}
+              selectedComponent={selectedComponent}
+              justSavedKey={justSavedKey}
+              savingPresetKey={savingPresetKey}
+              onChangeRoomSpaceType={handleChangeRoomSpaceType}
+              onSelectComponent={setSelectedComponent}
+              onInstantSaveFinding={handleInstantSavePresetFinding}
+            />
+          )}
+        </section>
+
+        {/* Standalone Button: Register New Custom Note (Opens Modal) */}
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-display font-bold text-[#475569] dark:text-[#94A3B8]">
+            ملاحظات {activeRoomName} ({activeRoomDefects.length})
+          </h3>
+          <button
+            type="button"
+            onClick={handleOpenNewNoteModal}
+            className="min-h-[40px] px-3.5 rounded-xl bg-[#0F5C4D] text-white text-xs font-semibold flex items-center gap-1.5 hover:bg-[#0B463B] active:scale-[0.98] transition-transform shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            <span>تسجيل ملاحظة جديدة</span>
+          </button>
+        </div>
+
+        {/* Recorded Room Defects (Tap card to Edit/Delete; small Camera button to add photos) */}
+        {activeRoomDefects.length === 0 ? (
+          <div className="bg-white dark:bg-[#131C24] border border-[#E2E8F0] dark:border-[#243240] rounded-2xl p-6 text-center space-y-1.5">
+            <div className="text-xs font-semibold text-[#0F172A] dark:text-[#F1F5F9]">
+              لا توجد ملاحظات مسجلة في {activeRoomName} بعد
+            </div>
+            <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+              اختر القسم والبند أعلاه للتسجيل الفوري، أو اضغط «تسجيل ملاحظة جديدة».
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {activeRoomDefects.map((defect, index) => {
+              const photos = getDefectPhotos(defect);
+              const act = getDefectActionType(defect);
+              const actMeta = ACTION_TYPE_META[act];
+              const findType = getDefectFindingType(defect);
+              const sec = getDefectSection(defect);
+              const hasAfter = isRevisit && Boolean(defect.afterPhotoUrl || defect.afterPhotoId);
+              return (
+                <article
+                  key={defect.id}
+                  className={`bg-white dark:bg-[#131C24] rounded-2xl p-3.5 space-y-2.5 transition-colors ${
+                    defect.isCustom
+                      ? 'border-2 border-[#9333EA]'
+                      : 'border border-[#E2E8F0] dark:border-[#243240] hover:border-[#0F5C4D]/50'
+                  }`}
+                >
+                  {/* Clickable Main Body -> Opens Edit Modal (with Delete) */}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => handleOpenEditDefect(defect)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        handleOpenEditDefect(defect);
+                      }
+                    }}
+                    className="cursor-pointer space-y-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-1">
+                        <div className="text-[11px] flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                          <span className="font-mono text-[#64748B] dark:text-[#94A3B8]">
+                            #{index + 1}
+                          </span>
+                          <span className={`font-semibold ${actMeta.textClass}`}>{act}</span>
+                          <span className="text-[#CBD5E1]" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className="text-[#334155] dark:text-[#CBD5E1] font-medium">
+                            {findType}
+                          </span>
+                          {defect.component && (
+                            <>
+                              <span className="text-[#CBD5E1]" aria-hidden="true">
+                                ·
+                              </span>
+                              <span className="text-[#0F172A] dark:text-[#F1F5F9] font-medium">
+                                {defect.component}
+                              </span>
+                            </>
+                          )}
+                          <span className="text-[#CBD5E1]" aria-hidden="true">
+                            ·
+                          </span>
+                          <span className="text-[#64748B] dark:text-[#94A3B8]">{sec}</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <h3 className="text-sm font-semibold text-[#0F172A] dark:text-[#F1F5F9] leading-snug">
+                            {defect.title}
+                          </h3>
+                          {defect.isCustom && (
+                            <span className="px-1.5 py-0.5 rounded bg-[#F3E8FF] border border-[#D8B4FE] text-[#7E22CE] text-[10px] font-bold shrink-0">
+                              جديدة
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenAppendPhotos(defect);
+                          }}
+                          className="min-w-[36px] min-h-[36px] rounded-xl bg-[#0F5C4D]/10 dark:bg-[#0F5C4D]/25 text-[#0F5C4D] dark:text-[#34D399] flex items-center justify-center active:scale-95 transition-transform"
+                          aria-label={`إضافة صورة لملاحظة ${defect.title}`}
+                          title="إضافة صور من الكاميرا"
+                        >
+                          <Camera className="w-4 h-4" />
+                        </button>
+                        <span
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-[#64748B] dark:text-[#94A3B8]"
+                          aria-hidden="true"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </span>
+                      </div>
+                    </div>
+
+                    {defect.description && (
+                      <p className="text-xs text-[#475569] dark:text-[#CBD5E1] leading-relaxed whitespace-pre-line line-clamp-2">
+                        {defect.description}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Photos Strip (Tap any photo -> Lightbox) */}
+                  {(photos.length > 0 || hasAfter) && (
+                    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-0.5">
+                      {photos.map((ph, pIdx) => (
+                        <div
+                          key={ph.id}
+                          className="w-20 h-16 rounded-xl overflow-hidden shrink-0 border border-[#E2E8F0] dark:border-[#243240]"
+                        >
+                          <AnnotatedImage
+                            photoUrl={ph.url}
+                            photoId={ph.id}
+                            annotations={pIdx === 0 ? defect.annotations : undefined}
+                            alt={`${defect.title} - ${pIdx + 1}`}
+                            workspaceId={workspace.id}
+                            reportId={report.id}
+                            onClick={() => openDefectLightbox(defect, pIdx)}
+                            className="w-full h-full cursor-zoom-in"
+                          />
+                        </div>
+                      ))}
+                      {hasAfter && (
+                        <div className="relative w-20 h-16 rounded-xl overflow-hidden shrink-0 border border-[#16A34A]/50">
+                          <AnnotatedImage
+                            photoUrl={defect.afterPhotoUrl}
+                            photoId={defect.afterPhotoId}
+                            alt={`${defect.title} - بعد الإصلاح`}
+                            workspaceId={workspace.id}
+                            reportId={report.id}
+                            onClick={() => openDefectLightbox(defect, photos.length)}
+                            className="w-full h-full cursor-zoom-in"
+                          />
+                          <span className="pointer-events-none absolute bottom-1 right-1 px-1 py-0.5 rounded bg-[#16A34A]/90 text-[9px] text-white font-semibold">
+                            بعد الإصلاح
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Compact Footer: Photo count + Add Photos (+ After-Repair ONLY on Revisit) */}
+                  <div className="pt-2 border-t border-[#F1F4F6] dark:border-[#1E293B] flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                      {photos.length} صور
+                      {isRevisit && (
+                        <>
+                          {' '}
+                          ·{' '}
+                          <span className={RESOLUTION_META[defect.resolutionStatus].textClass}>
+                            {RESOLUTION_META[defect.resolutionStatus].label}
+                          </span>
+                        </>
+                      )}
+                    </span>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenAppendPhotos(defect)}
+                        className="min-h-[34px] px-2.5 rounded-lg border border-[#0F5C4D]/35 bg-[#0F5C4D]/5 dark:bg-[#0F5C4D]/20 text-[#0F5C4D] dark:text-[#34D399] text-[11px] font-semibold flex items-center gap-1 active:scale-95 transition-transform"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>إضافة صور</span>
+                      </button>
+
+                      {isRevisit && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTargetDefectId(defect.id);
+                            setSnappedPhotos([]);
+                            setCameraPurpose('after');
+                            setCameraOpen(true);
+                          }}
+                          className="min-h-[34px] px-2.5 rounded-lg border border-[#CBD5E1] dark:border-[#334155] text-[#0F172A] dark:text-[#F1F5F9] text-[11px] font-medium flex items-center gap-1"
+                        >
+                          <Columns2 className="w-3.5 h-3.5 text-[#0F5C4D] dark:text-[#34D399]" />
+                          <span>{hasAfter ? 'تحديث بعد الإصلاح' : 'تصوير بعد الإصلاح'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </main>
+
+      {/* Compact Floating Confirmation + Photo + Undo Toast for One-Tap Preset Notes */}
+      {undoBanner && (
+        <div className="fixed bottom-[74px] inset-x-0 z-40 px-3.5 pointer-events-none">
+          <div className="max-w-lg mx-auto pointer-events-auto rounded-2xl bg-[#0F172A] dark:bg-[#1E293B] text-white border border-white/10 shadow-lg px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-5 h-5 rounded-full bg-[#16A34A] text-white flex items-center justify-center shrink-0">
+                <Check className="w-3.5 h-3.5 stroke-[3]" />
+              </span>
+              <span className="text-xs font-medium truncate">
+                حُفظت «{undoBanner.title}»
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const saved = defects.find((d) => d.id === undoBanner.defectId);
+                  setUndoBanner(null);
+                  if (saved) handleOpenAppendPhotos(saved);
+                }}
+                className="min-h-[34px] px-2.5 rounded-lg bg-[#0F5C4D] text-white text-xs font-semibold flex items-center gap-1"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>صورة</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleUndoQuickSave}
+                className="min-h-[34px] px-2.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold flex items-center gap-1"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>تراجع</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Sticky Bottom Thumb Action Bar */}
+      <div className="fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-[#131C24]/95 backdrop-blur-md border-t border-[#E2E8F0] dark:border-[#243240] px-3.5 pt-2.5 pb-safe-3">
+        <div className="max-w-3xl mx-auto flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleNextRoom}
+            className="min-h-[46px] px-3.5 rounded-xl border border-[#CBD5E1] dark:border-[#334155] bg-white dark:bg-[#0B1117] text-[#0F172A] dark:text-[#F1F5F9] text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap shrink-0 active:scale-[0.98] transition-transform"
+          >
+            <span>الفراغ التالي</span>
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenQuickCamera}
+            className="flex-1 min-h-[46px] px-4 rounded-xl bg-[#0F5C4D] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 hover:bg-[#0B463B] active:scale-[0.98] transition-transform"
+          >
+            <Camera className="w-5 h-5 shrink-0" />
+            <span className="truncate">تصوير وملاحظة في {activeRoomName}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Field-only Create / Edit Defect Modal */}
+      {defectSheetOpen && (
+        <FieldQuickDefectSheet
+          key={editingDefect?.id || 'create-defect'}
+          workspaceId={workspace.id}
+          report={report}
+          floor={editingDefect?.floor || selectedFloor}
+          room={editingDefect?.room || activeRoomName}
+          roomSpaceType={
+            editingDefect
+              ? getRoomSpaceType(editingDefect.floor, editingDefect.room)
+              : activeRoomSpaceType
+          }
+          notesLibrary={notesLibrary}
+          initialSection={selectedQuickSection}
+          initialComponent={prefillComponent}
+          editingDefect={editingDefect}
+          currentDefectCount={defects.length}
+          photos={snappedPhotos}
+          onRemovePhoto={(id) => setSnappedPhotos((prev) => prev.filter((p) => p.id !== id))}
+          onAddMorePhotos={() => {
+            setCameraPurpose('sheet');
+            setCameraOpen(true);
+          }}
+          onSaved={handleDefectSaved}
+          onDeleted={() => {
+            setDefectSheetOpen(false);
+            setEditingDefectId(null);
+            setSnappedPhotos([]);
+            onToast('تم حذف الملاحظة');
+          }}
+          onClose={() => {
+            setDefectSheetOpen(false);
+            setEditingDefectId(null);
+            setSnappedPhotos([]);
+          }}
+        />
+      )}
+
+      {/* Persistent In-App Continuous Camera Viewfinder (Camera-First + 3:4 Frame + Tap Capture + Batch Strip) */}
+      {cameraOpen && (
+        <ContinuousCameraView
+          workspaceId={workspace.id}
+          reportId={report.id}
+          floor={selectedFloor}
+          room={activeRoomName}
+          mode={cameraPurpose === 'after' ? 'after' : cameraPurpose === 'append' ? 'append' : 'defect'}
+          targetLabel={targetDefect?.title || editingDefect?.title}
+          initialPhotos={
+            cameraPurpose === 'after' || cameraPurpose === 'append' ? [] : snappedPhotos
+          }
+          maxPhotos={cameraMaxPhotos}
+          shutterSoundEnabled={shutterSoundEnabled}
+          quickAdd={
+            cameraPurpose === 'new'
+              ? {
+                  floorRoomTree,
+                  roomSpaceType: activeRoomSpaceType,
+                  notesLibrary,
+                  customPhrasebook,
+                  selectedSection: cameraQuickSection,
+                  selectedComponent: cameraQuickComponent,
+                  totalDefectsCount: defects.length,
+                  floorDefectCounts,
+                  roomDefectCounts,
+                  undoToast: undoBanner
+                    ? { defectId: undoBanner.defectId, title: undoBanner.title }
+                    : null,
+                  onSelectFloor: handleSelectFloor,
+                  onSelectRoom: handleSelectRoom,
+                  onChangeSection: (sec) => {
+                    setCameraQuickSection(sec);
+                    setCameraQuickComponent('');
+                  },
+                  onChangeComponent: setCameraQuickComponent,
+                  onSavePreset: handleCameraQuickSavePreset,
+                  onSavePhrasebookTemplate: handleCameraQuickSavePhrasebookTemplate,
+                  onSaveCustom: handleCameraQuickSaveCustom,
+                  onUndoLastSave: handleUndoQuickSave,
+                }
+              : undefined
+          }
+          onDone={handleCameraDone}
+          onClose={() => {
+            setCameraOpen(false);
+            if (cameraPurpose !== 'sheet') {
+              setTargetDefectId(null);
+            }
+          }}
+        />
+      )}
+
+      {/* Full-Screen Photo Lightbox */}
+      {lightboxState && (
+        <PhotoLightboxModal
+          photos={lightboxState.photos}
+          initialIndex={lightboxState.initialIndex}
+          workspaceId={workspace.id}
+          reportId={report.id}
+          onClose={() => setLightboxState(null)}
+        />
+      )}
+    </div>
+  );
+};

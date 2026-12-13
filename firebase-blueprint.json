@@ -1,0 +1,452 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Engineer account and locked professional identity credentials (SCE number, name, phone).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 256 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "sceNumber": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "phone": { "type": "string", "minLength": 8, "maxLength": 30 },
+        "identityLocked": { "type": "boolean" },
+        "specialty": { "type": "string", "maxLength": 80 },
+        "officeName": { "type": "string", "maxLength": 120 },
+        "stampDataUrl": { "type": "string", "maxLength": 150000 },
+        "activeWorkspaceId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "sceNumber", "phone", "identityLocked", "createdAt", "updatedAt"]
+    },
+    "ProfileChangeRequest": {
+      "title": "ProfileChangeRequest",
+      "description": "Engineer request to change locked identity fields, approved only by platform owner.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 256 },
+        "currentFullName": { "type": "string", "maxLength": 120 },
+        "currentSceNumber": { "type": "string", "maxLength": 40 },
+        "currentPhone": { "type": "string", "maxLength": 30 },
+        "requestedFullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "requestedSceNumber": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "requestedPhone": { "type": "string", "minLength": 8, "maxLength": 30 },
+        "reason": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userEmail", "requestedFullName", "requestedSceNumber", "requestedPhone", "status", "createdAt", "updatedAt"]
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Solo engineer or engineering office workspace with protected report credits and team roles.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "type": { "type": "string", "enum": ["solo", "office"] },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "memberIds": { "type": "array" },
+        "memberRoles": { "type": "object" },
+        "invitedEmails": { "type": "array" },
+        "invitedRoles": { "type": "object" },
+        "planId": { "type": "string", "maxLength": 64 },
+        "planName": { "type": "string", "maxLength": 80 },
+        "reportCredits": { "type": "integer" },
+        "maxMembers": { "type": "integer" },
+        "subscriptionExpiresAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "type", "ownerId", "memberIds", "memberRoles", "planId", "planName", "reportCredits", "maxMembers", "createdAt", "updatedAt"]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "Member directory entry inside a workspace.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 256 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "sceNumber": { "type": "string", "maxLength": 40 },
+        "role": { "type": "string", "enum": ["owner", "inspector", "reviewer"] },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "role", "joinedAt"]
+    },
+    "InspectionReport": {
+      "title": "InspectionReport",
+      "description": "Residential building inspection report scoped under its workspace.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "assignedReviewerUid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "propertyType": { "type": "string", "maxLength": 60 },
+        "city": { "type": "string", "maxLength": 60 },
+        "district": { "type": "string", "maxLength": 80 },
+        "deedNumber": { "type": "string", "maxLength": 60 },
+        "buildingAgeYears": { "type": "number" },
+        "areaSqm": { "type": "number" },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "clientPhone": { "type": "string", "maxLength": 30 },
+        "inspectionDate": { "type": "string", "maxLength": 40 },
+        "followUpDate": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["draft", "in_review", "changes_requested", "approved", "published"] },
+        "groupingMode": { "type": "string", "enum": ["room", "category"] },
+        "customFloors": { "type": "array" },
+        "customRooms": { "type": "array" },
+        "roomSpaceTypes": { "type": "object" },
+        "inspectedCleanRooms": { "type": "array" },
+        "summaryNote": { "type": "string", "maxLength": 2500 },
+        "reviewerNote": { "type": "string", "maxLength": 1500 },
+        "verifyCode": { "type": "string", "maxLength": 40 },
+        "creditConsumed": { "type": "boolean" },
+        "revisionNumber": { "type": "integer" },
+        "firstIssuedAt": { "type": "string", "maxLength": 40 },
+        "lastReissuedAt": { "type": "string", "maxLength": 40 },
+        "defectCount": { "type": "integer" },
+        "criticalCount": { "type": "integer" },
+        "resolvedCount": { "type": "integer" },
+        "engineerSnapshot": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "createdByUid", "title", "status", "groupingMode", "creditConsumed", "revisionNumber", "createdAt", "updatedAt"]
+    },
+    "DefectItem": {
+      "title": "DefectItem",
+      "description": "Individual inspection finding linked to floor/room and 7 technical axes, with vector markup and cloud photo sync.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "floor": { "type": "string", "maxLength": 60 },
+        "room": { "type": "string", "maxLength": 80 },
+        "component": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "maxLength": 60 },
+        "section": { "type": "string", "maxLength": 60 },
+        "actionType": { "type": "string", "enum": ["طارئ", "لازم", "تكميلي"] },
+        "findingType": { "type": "string", "enum": ["عيب", "خلل", "نقص"] },
+        "title": { "type": "string", "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "sbcCode": { "type": "string", "maxLength": 60 },
+        "severity": { "type": "string", "enum": ["critical", "medium", "note"] },
+        "recommendation": { "type": "string", "maxLength": 1500 },
+        "resolutionStatus": { "type": "string", "enum": ["open", "resolved", "partial", "rejected"] },
+        "reviewComment": { "type": "string", "maxLength": 800 },
+        "photoId": { "type": "string", "maxLength": 128 },
+        "photoUrl": { "type": "string", "maxLength": 2000 },
+        "photoStoragePath": { "type": "string", "maxLength": 500 },
+        "photoSyncState": { "type": "string", "enum": ["local", "uploading", "synced", "fallback_synced", "error"] },
+        "afterPhotoId": { "type": "string", "maxLength": 128 },
+        "afterPhotoUrl": { "type": "string", "maxLength": 2000 },
+        "afterPhotoStoragePath": { "type": "string", "maxLength": 500 },
+        "afterPhotoSyncState": { "type": "string", "enum": ["local", "uploading", "synced", "fallback_synced", "error"] },
+        "photos": { "type": "array" },
+        "annotations": { "type": "array" },
+        "orderIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reportId", "workspaceId", "floor", "room", "category", "title", "severity", "resolutionStatus", "orderIndex", "createdAt", "updatedAt"]
+    },
+    "ReportMedia": {
+      "title": "ReportMedia",
+      "description": "Cross-device compressed photo fallback record when Firebase Storage is unavailable.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "reportId": { "type": "string", "maxLength": 128 },
+        "dataUrl": { "type": "string", "maxLength": 750000 },
+        "fileName": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "reportId", "dataUrl", "fileName", "createdAt"]
+    },
+    "PublicReport": {
+      "title": "PublicReport",
+      "description": "Public read-only issued report indexed by unguessable verification code.",
+      "type": "object",
+      "properties": {
+        "verifyCode": { "type": "string", "minLength": 6, "maxLength": 40 },
+        "reportId": { "type": "string", "maxLength": 128 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 180 },
+        "propertyType": { "type": "string", "maxLength": 60 },
+        "city": { "type": "string", "maxLength": 60 },
+        "district": { "type": "string", "maxLength": 80 },
+        "deedNumber": { "type": "string", "maxLength": 60 },
+        "buildingAgeYears": { "type": "number" },
+        "areaSqm": { "type": "number" },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "inspectionDate": { "type": "string", "maxLength": 40 },
+        "followUpDate": { "type": "string", "maxLength": 40 },
+        "groupingMode": { "type": "string", "enum": ["room", "category"] },
+        "inspectedCleanRooms": { "type": "array" },
+        "summaryNote": { "type": "string", "maxLength": 2500 },
+        "revisionNumber": { "type": "integer" },
+        "firstIssuedAt": { "type": "string", "maxLength": 40 },
+        "lastReissuedAt": { "type": "string", "maxLength": 40 },
+        "engineerName": { "type": "string", "maxLength": 120 },
+        "engineerSceNumber": { "type": "string", "maxLength": 40 },
+        "engineerPhone": { "type": "string", "maxLength": 30 },
+        "engineerSpecialty": { "type": "string", "maxLength": 80 },
+        "officeName": { "type": "string", "maxLength": 120 },
+        "defectCount": { "type": "integer" },
+        "criticalCount": { "type": "integer" },
+        "resolvedCount": { "type": "integer" },
+        "isValid": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["verifyCode", "reportId", "workspaceId", "title", "engineerName", "engineerSceNumber", "revisionNumber", "isValid", "updatedAt"]
+    },
+    "PublicVerification": {
+      "title": "PublicVerification",
+      "description": "Minimal public verification record exposing ONLY validity status, engineer name, and issue date with zero client/property PII.",
+      "type": "object",
+      "properties": {
+        "verifyCode": { "type": "string", "minLength": 6, "maxLength": 40 },
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "reportId": { "type": "string", "maxLength": 128 },
+        "engineerName": { "type": "string", "maxLength": 120 },
+        "firstIssuedAt": { "type": "string", "maxLength": 40 },
+        "isValid": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["verifyCode", "workspaceId", "reportId", "engineerName", "firstIssuedAt", "isValid", "updatedAt"]
+    },
+    "ClientRecord": {
+      "title": "ClientRecord",
+      "description": "Property owner or buyer client profile and follow-up schedule.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 160 },
+        "city": { "type": "string", "maxLength": 60 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "nextFollowUpDate": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "name", "createdAt", "updatedAt"]
+    },
+    "PhrasebookTemplate": {
+      "title": "PhrasebookTemplate",
+      "description": "Custom office defect phrasing template linked to Saudi Building Code.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "component": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "maxLength": 60 },
+        "section": { "type": "string", "maxLength": 60 },
+        "actionType": { "type": "string", "enum": ["طارئ", "لازم", "تكميلي"] },
+        "findingType": { "type": "string", "enum": ["عيب", "خلل", "نقص"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "sbcCode": { "type": "string", "maxLength": 60 },
+        "severity": { "type": "string", "enum": ["critical", "medium", "note"] },
+        "recommendation": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "category", "title", "severity", "createdAt"]
+    },
+    "SubscriptionPlan": {
+      "title": "SubscriptionPlan",
+      "description": "Platform subscription plan or report credit bundle managed by platform owner.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "audience": { "type": "string", "maxLength": 120 },
+        "priceSar": { "type": "number" },
+        "billingPeriod": { "type": "string", "enum": ["monthly", "pack"] },
+        "creditsIncluded": { "type": "integer" },
+        "maxMembers": { "type": "integer" },
+        "features": { "type": "array" },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "priceSar", "billingPeriod", "creditsIncluded", "maxMembers", "active", "sortOrder", "updatedAt"]
+    },
+    "PromoOffer": {
+      "title": "PromoOffer",
+      "description": "Discount coupon or bonus credit offer managed by platform owner.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 120 },
+        "discountType": { "type": "string", "enum": ["percent", "fixed", "bonus_credits"] },
+        "value": { "type": "number" },
+        "maxUses": { "type": "integer" },
+        "usedCount": { "type": "integer" },
+        "expiresAt": { "type": "string", "maxLength": 40 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "title", "discountType", "value", "maxUses", "usedCount", "active", "updatedAt"]
+    },
+    "PaymentRequest": {
+      "title": "PaymentRequest",
+      "description": "Bank transfer subscription or credit pack purchase request awaiting platform owner approval.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "workspaceName": { "type": "string", "maxLength": 120 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "planId": { "type": "string", "maxLength": 64 },
+        "planName": { "type": "string", "maxLength": 100 },
+        "creditsToAdd": { "type": "integer" },
+        "maxMembersToSet": { "type": "integer" },
+        "basePriceSar": { "type": "number" },
+        "discountSar": { "type": "number" },
+        "finalPriceSar": { "type": "number" },
+        "offerCode": { "type": "string", "maxLength": 40 },
+        "method": { "type": "string", "enum": ["bank_transfer", "online_gateway"] },
+        "transferReference": { "type": "string", "maxLength": 120 },
+        "senderBank": { "type": "string", "maxLength": 80 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "receiptNote": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "userId", "planId", "planName", "creditsToAdd", "finalPriceSar", "method", "transferReference", "status", "createdAt", "updatedAt"]
+    },
+    "CreditLedgerEntry": {
+      "title": "CreditLedgerEntry",
+      "description": "Immutable ledger of report credit movements.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 128 },
+        "reportId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["initial_publish", "reissue_free", "purchase_approved", "admin_adjustment", "trial_grant"] },
+        "delta": { "type": "integer" },
+        "description": { "type": "string", "maxLength": 240 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "type", "delta", "description", "actorUid", "createdAt"]
+    },
+    "PlatformBillingSettings": {
+      "title": "PlatformBillingSettings",
+      "description": "Platform bank transfer account details configurable by platform owner without code.",
+      "type": "object",
+      "properties": {
+        "bankName": { "type": "string", "maxLength": 100 },
+        "accountHolder": { "type": "string", "maxLength": 120 },
+        "iban": { "type": "string", "maxLength": 50 },
+        "accountNumber": { "type": "string", "maxLength": 50 },
+        "transferInstructions": { "type": "string", "maxLength": 600 },
+        "onlineGatewayEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bankName", "accountHolder", "iban", "updatedAt"]
+    },
+    "NotesLibraryData": {
+      "title": "NotesLibraryData",
+      "description": "Platform-wide engineering notes library organized by space types, components, and findings.",
+      "type": "object",
+      "properties": {
+        "about": { "type": "string", "maxLength": 400 },
+        "version": { "type": "string", "maxLength": 60 },
+        "spaceTypes": { "type": "array" },
+        "components": { "type": "array" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["version", "spaceTypes", "components", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Engineer account with locked identity credentials."
+    },
+    "/profileChangeRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/ProfileChangeRequest" },
+      "description": "Engineer requests to update locked identity fields."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Solo engineer or engineering office workspace with protected credits."
+    },
+    "/workspaces/{workspaceId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Workspace member roles and roster."
+    },
+    "/workspaces/{workspaceId}/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/InspectionReport" },
+      "description": "Residential inspection reports scoped under workspace."
+    },
+    "/workspaces/{workspaceId}/reports/{reportId}/defects/{defectId}": {
+      "schema": { "$ref": "#/entities/DefectItem" },
+      "description": "Defects linked to floor/room and 7 technical axes."
+    },
+    "/workspaces/{workspaceId}/reports/{reportId}/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/ReportMedia" },
+      "description": "Compressed photo fallback media synced across devices."
+    },
+    "/workspaces/{workspaceId}/clients/{clientId}": {
+      "schema": { "$ref": "#/entities/ClientRecord" },
+      "description": "Workspace clients and follow-up visit records."
+    },
+    "/workspaces/{workspaceId}/phrasebook/{templateId}": {
+      "schema": { "$ref": "#/entities/PhrasebookTemplate" },
+      "description": "Custom office defect phrasing templates."
+    },
+    "/workspaces/{workspaceId}/creditLedger/{entryId}": {
+      "schema": { "$ref": "#/entities/CreditLedgerEntry" },
+      "description": "Audit ledger of workspace report credit changes."
+    },
+    "/publicVerifications/{verifyCode}": {
+      "schema": { "$ref": "#/entities/PublicVerification" },
+      "description": "Minimal public verification certificate exposing only validity, engineer name, and issue date."
+    },
+    "/publicReports/{verifyCode}": {
+      "schema": { "$ref": "#/entities/PublicReport" },
+      "description": "Public read-only issued client portal reports indexed by unguessable code."
+    },
+    "/publicReports/{verifyCode}/defects/{defectId}": {
+      "schema": { "$ref": "#/entities/DefectItem" },
+      "description": "Public defects for issued client portal report."
+    },
+    "/publicReports/{verifyCode}/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/ReportMedia" },
+      "description": "Public compressed photo documents for issued client portal report."
+    },
+    "/plans/{planId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPlan" },
+      "description": "Platform subscription plans and credit packs."
+    },
+    "/offers/{offerId}": {
+      "schema": { "$ref": "#/entities/PromoOffer" },
+      "description": "Platform promotional discount codes and bonus credit offers."
+    },
+    "/paymentRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/PaymentRequest" },
+      "description": "Bank transfer requests pending owner approval."
+    },
+    "/platformSettings/adminGate": {
+      "schema": { "type": "object" },
+      "description": "Server-protected gate used by frontend to check platform admin privileges without embedding emails."
+    },
+    "/platformSettings/billing": {
+      "schema": { "$ref": "#/entities/PlatformBillingSettings" },
+      "description": "Platform-wide billing bank transfer configuration."
+    },
+    "/platformSettings/notes_library": {
+      "schema": { "$ref": "#/entities/NotesLibraryData" },
+      "description": "Live engineering notes library managed via Excel upload by platform owner."
+    }
+  }
+}

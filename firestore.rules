@@ -1,0 +1,242 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.email == 'eng.ayeidh@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    match /admins/{adminUid} {
+      allow get: if (request.auth != null && request.auth.uid == adminUid) || isAdmin();
+      allow list: if isAdmin();
+      allow write: if request.auth != null && request.auth.token.email_verified == true && request.auth.token.email == 'eng.ayeidh@gmail.com';
+    }
+
+    match /users/{userId} {
+      allow get: if (request.auth != null && request.auth.uid == userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.uid == userId
+        && request.resource.data.uid == userId
+        && request.resource.data.identityLocked == true
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if request.resource.data.uid == resource.data.uid && request.resource.data.updatedAt == request.time && (
+        isAdmin()
+        || (
+          request.auth != null
+          && request.auth.token.email_verified == true
+          && request.auth.uid == userId
+          && resource.data.identityLocked == true
+          && request.resource.data.identityLocked == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['specialty', 'officeName', 'stampDataUrl', 'activeWorkspaceId', 'reportTextDefaults', 'updatedAt'])
+        )
+      );
+    }
+
+    match /profileChangeRequests/{requestId} {
+      allow read: if isAdmin() || (request.auth != null && resource.data.userId == request.auth.uid);
+      allow create: if request.auth != null
+        && request.auth.token.email_verified == true
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isAdmin()
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['approved', 'rejected']
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+    }
+
+    match /workspaces/{workspaceId} {
+      function isMember() {
+        return request.auth != null && (request.auth.uid in get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.memberIds);
+      }
+      function isOwner() {
+        return request.auth != null && get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.ownerId == request.auth.uid;
+      }
+
+      allow read: if isAdmin()
+        || (request.auth != null && (request.auth.uid in resource.data.memberIds))
+        || (request.auth != null && request.auth.token.email_verified == true && ('invitedEmails' in resource.data) && (request.auth.token.email in resource.data.invitedEmails));
+
+      allow create: if request.auth != null
+        && request.auth.token.email_verified == true
+        && !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeWorkspaceId == workspaceId
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.planId == 'starter_trial'
+        && request.resource.data.reportCredits == 2
+        && request.resource.data.maxMembers == 1
+        && request.resource.data.memberIds.size() == 1
+        && request.resource.data.memberIds[0] == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+
+      allow update: if request.auth != null && request.auth.token.email_verified == true
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.reportCredits is int && request.resource.data.reportCredits >= 0
+        && (
+          isAdmin()
+          || (resource.data.ownerId == request.auth.uid && request.resource.data.memberIds.size() <= resource.data.maxMembers && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'type', 'memberIds', 'memberRoles', 'invitedEmails', 'invitedRoles', 'updatedAt']))
+          || ((request.auth.uid in resource.data.memberIds) && resource.data.reportCredits >= 1 && request.resource.data.reportCredits == resource.data.reportCredits - 1 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reportCredits', 'updatedAt']))
+        );
+
+      match /members/{memberUid} {
+        allow read: if isAdmin() || isMember();
+        allow create: if request.auth != null && request.auth.token.email_verified == true && request.resource.data.uid == memberUid && request.resource.data.role in ['owner', 'inspector', 'reviewer'] && request.resource.data.joinedAt == request.time && (isAdmin() || isOwner() || (memberUid == request.auth.uid && (request.auth.uid in getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)).data.memberIds)));
+        allow update: if (isAdmin() || isOwner()) && request.resource.data.role in ['owner', 'inspector', 'reviewer'];
+        allow delete: if isAdmin() || isOwner();
+      }
+
+      match /reports/{reportId} {
+        allow read: if isAdmin() || isMember();
+        allow create: if request.auth != null && request.auth.token.email_verified == true && isMember() && request.resource.data.workspaceId == workspaceId && request.resource.data.createdByUid == request.auth.uid && request.resource.data.status == 'draft' && request.resource.data.creditConsumed == false && request.resource.data.revisionNumber == 0 && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+        allow update: if request.auth != null && request.auth.token.email_verified == true && request.resource.data.workspaceId == workspaceId && request.resource.data.updatedAt == request.time && (
+          isAdmin()
+          || (
+            isMember()
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['workspaceId', 'createdByUid', 'createdAt'])
+            && (
+              (resource.data.creditConsumed == false && request.resource.data.creditConsumed == false && request.resource.data.status != 'published' && request.resource.data.revisionNumber == resource.data.revisionNumber && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['verifyCode', 'creditConsumed', 'firstIssuedAt']))
+              || (resource.data.creditConsumed == true && request.resource.data.creditConsumed == true && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['title', 'propertyType', 'city', 'district', 'deedNumber', 'buildingAgeYears', 'areaSqm', 'clientId', 'clientName', 'clientPhone', 'inspectionDate', 'verifyCode', 'firstIssuedAt']))
+              || (resource.data.creditConsumed == false && request.resource.data.creditConsumed == true && request.resource.data.status == 'published' && request.resource.data.revisionNumber == 1 && request.resource.data.verifyCode is string && request.resource.data.verifyCode.size() >= 16 && getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)).data.reportCredits == get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.reportCredits - 1 && existsAfter(/databases/$(database)/documents/publicReports/$(request.resource.data.verifyCode)))
+            )
+          )
+        );
+        allow delete: if isAdmin() || (isOwner() && resource.data.creditConsumed == false);
+
+        match /defects/{defectId} {
+          allow read: if isAdmin() || isMember();
+          allow create, update: if request.auth != null && request.auth.token.email_verified == true && (isAdmin() || isMember()) && request.resource.data.workspaceId == workspaceId && request.resource.data.reportId == reportId && (!('photos' in request.resource.data) || request.resource.data.photos.size() <= 40) && request.resource.data.updatedAt == request.time;
+          allow delete: if isAdmin() || isMember();
+        }
+
+        match /media/{mediaId} {
+          allow read: if isAdmin() || isMember();
+          allow create, update: if request.auth != null && request.auth.token.email_verified == true && isMember() && request.resource.data.keys().hasOnly(['workspaceId', 'reportId', 'dataUrl', 'fileName', 'createdAt']) && request.resource.data.workspaceId == workspaceId && request.resource.data.reportId == reportId && request.resource.data.dataUrl is string && request.resource.data.dataUrl.size() <= 750000 && request.resource.data.createdAt == request.time;
+          allow delete: if isAdmin() || isMember();
+        }
+      }
+
+      match /{col}/{docId} {
+        allow read: if col in ['clients', 'phrasebook'] && (isAdmin() || isMember());
+        allow create, update: if col in ['clients', 'phrasebook'] && request.auth != null && request.auth.token.email_verified == true && (isAdmin() || isMember()) && request.resource.data.workspaceId == workspaceId;
+        allow delete: if col in ['clients', 'phrasebook'] && (isAdmin() || isMember());
+      }
+
+      match /creditLedger/{entryId} {
+        allow read: if isAdmin() || isMember();
+        allow create: if request.auth != null && request.auth.token.email_verified == true && request.resource.data.workspaceId == workspaceId && request.resource.data.createdAt == request.time && (
+          isAdmin()
+          || (isMember() && request.resource.data.actorUid == request.auth.uid && request.resource.data.type == 'initial_publish' && request.resource.data.delta == -1 && getAfter(/databases/$(database)/documents/workspaces/$(workspaceId)).data.reportCredits == get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.reportCredits - 1)
+          || (isMember() && request.resource.data.actorUid == request.auth.uid && request.resource.data.type == 'reissue_free' && request.resource.data.delta == 0 && get(/databases/$(database)/documents/workspaces/$(workspaceId)/reports/$(request.resource.data.reportId)).data.creditConsumed == true)
+        );
+      }
+    }
+
+    match /publicVerifications/{verifyCode} {
+      function verificationMatchesIssuedReport() {
+        let reportData = getAfter(/databases/$(database)/documents/workspaces/$(request.resource.data.workspaceId)/reports/$(request.resource.data.reportId)).data;
+        return reportData.creditConsumed == true
+          && reportData.verifyCode == verifyCode
+          && reportData.workspaceId == request.resource.data.workspaceId;
+      }
+
+      allow get: if verifyCode.size() >= 6 && verifyCode.size() <= 40;
+      allow list: if isAdmin();
+      allow create: if request.auth != null
+        && request.auth.token.email_verified == true
+        && request.resource.data.keys().hasAll(['verifyCode', 'workspaceId', 'reportId', 'engineerName', 'firstIssuedAt', 'isValid', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['verifyCode', 'workspaceId', 'reportId', 'engineerName', 'firstIssuedAt', 'isValid', 'updatedAt'])
+        && request.resource.data.verifyCode == verifyCode
+        && (request.auth.uid in get(/databases/$(database)/documents/workspaces/$(request.resource.data.workspaceId)).data.memberIds)
+        && verificationMatchesIssuedReport()
+        && request.resource.data.engineerName == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.fullName
+        && request.resource.data.updatedAt == request.time;
+      allow update: if request.auth != null
+        && request.auth.token.email_verified == true
+        && request.resource.data.updatedAt == request.time
+        && (
+          (isAdmin() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['engineerName', 'isValid', 'updatedAt']))
+          || (
+            (request.auth.uid in get(/databases/$(database)/documents/workspaces/$(resource.data.workspaceId)).data.memberIds)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isValid', 'updatedAt'])
+          )
+        );
+    }
+
+    match /publicReports/{verifyCode} {
+      function publicReportMatchesIssuedReport() {
+        let reportData = getAfter(/databases/$(database)/documents/workspaces/$(request.resource.data.workspaceId)/reports/$(request.resource.data.reportId)).data;
+        return reportData.creditConsumed == true
+          && reportData.verifyCode == verifyCode
+          && reportData.workspaceId == request.resource.data.workspaceId
+          && reportData.title == request.resource.data.title
+          && reportData.propertyType == request.resource.data.propertyType
+          && reportData.city == request.resource.data.city
+          && reportData.district == request.resource.data.district
+          && reportData.deedNumber == request.resource.data.deedNumber
+          && reportData.buildingAgeYears == request.resource.data.buildingAgeYears
+          && reportData.areaSqm == request.resource.data.areaSqm
+          && reportData.clientName == request.resource.data.clientName
+          && reportData.inspectionDate == request.resource.data.inspectionDate;
+      }
+
+      allow get: if verifyCode.size() >= 6 && verifyCode.size() <= 40;
+      allow list: if isAdmin();
+      allow create: if request.auth != null
+        && request.auth.token.email_verified == true
+        && verifyCode.size() >= 16
+        && verifyCode.size() <= 40
+        && request.resource.data.verifyCode == verifyCode
+        && (request.auth.uid in get(/databases/$(database)/documents/workspaces/$(request.resource.data.workspaceId)).data.memberIds)
+        && publicReportMatchesIssuedReport()
+        && request.resource.data.updatedAt == request.time;
+      allow update: if request.auth != null && request.auth.token.email_verified == true && request.resource.data.updatedAt == request.time && (
+        isAdmin()
+        || ((request.auth.uid in get(/databases/$(database)/documents/workspaces/$(resource.data.workspaceId)).data.memberIds) && get(/databases/$(database)/documents/workspaces/$(resource.data.workspaceId)/reports/$(resource.data.reportId)).data.creditConsumed == true && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['verifyCode', 'workspaceId', 'reportId', 'title', 'propertyType', 'city', 'district', 'deedNumber', 'buildingAgeYears', 'areaSqm', 'clientName', 'inspectionDate', 'firstIssuedAt']))
+      );
+
+      match /defects/{defectId} {
+        allow read: if verifyCode.size() >= 6 && verifyCode.size() <= 40;
+        allow create, update: if request.auth != null && request.auth.token.email_verified == true && (request.auth.uid in get(/databases/$(database)/documents/workspaces/$(request.resource.data.workspaceId)).data.memberIds) && (!('photos' in request.resource.data) || request.resource.data.photos.size() <= 40) && get(/databases/$(database)/documents/publicReports/$(verifyCode)).data.workspaceId == request.resource.data.workspaceId;
+        allow delete: if isAdmin() || (request.auth != null && (request.auth.uid in get(/databases/$(database)/documents/workspaces/$(resource.data.workspaceId)).data.memberIds));
+      }
+
+      match /media/{mediaId} {
+        allow read: if verifyCode.size() >= 6 && verifyCode.size() <= 40;
+        allow create, update: if request.auth != null && request.auth.token.email_verified == true && request.resource.data.keys().hasOnly(['workspaceId', 'reportId', 'dataUrl', 'fileName', 'createdAt']) && request.resource.data.dataUrl is string && request.resource.data.dataUrl.size() <= 750000 && (request.auth.uid in get(/databases/$(database)/documents/workspaces/$(request.resource.data.workspaceId)).data.memberIds) && get(/databases/$(database)/documents/publicReports/$(verifyCode)).data.workspaceId == request.resource.data.workspaceId;
+        allow delete: if isAdmin() || (request.auth != null && (request.auth.uid in get(/databases/$(database)/documents/workspaces/$(resource.data.workspaceId)).data.memberIds));
+      }
+    }
+
+    match /{catalogCol}/{docId} {
+      allow read: if catalogCol in ['plans', 'offers'];
+      allow write: if catalogCol in ['plans', 'offers'] && isAdmin();
+    }
+
+    match /paymentRequests/{requestId} {
+      allow read: if isAdmin() || (request.auth != null && resource.data.userId == request.auth.uid);
+      allow create: if request.auth != null && request.auth.token.email_verified == true && (request.auth.uid in get(/databases/$(database)/documents/workspaces/$(request.resource.data.workspaceId)).data.memberIds) && request.resource.data.userId == request.auth.uid && request.resource.data.status == 'pending' && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if isAdmin() && resource.data.status == 'pending' && request.resource.data.status in ['approved', 'rejected'] && request.resource.data.updatedAt == request.time && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+    }
+
+    match /platformSettings/{settingId} {
+      allow get: if (settingId == 'adminGate' && isAdmin()) || (request.auth != null && settingId in ['billing', 'notes_library']);
+      allow create, update: if isAdmin() && settingId in ['adminGate', 'billing', 'notes_library'] && request.resource.data.updatedAt == request.time;
+    }
+  }
+}

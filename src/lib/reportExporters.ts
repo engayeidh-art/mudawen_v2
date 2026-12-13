@@ -1,0 +1,303 @@
+import { toJpeg } from 'html-to-image';
+import { jsPDF } from 'jspdf';
+import JSZip from 'jszip';
+import * as XLSX from 'xlsx';
+import { RESOLUTION_META } from '../data/sbcCatalog';
+import { BuiltReportDocument, sanitizeZipSegment } from './reportDocumentBuilder';
+
+async function waitForImagesInContainer(container: HTMLElement): Promise<void> {
+  if ('fonts' in document) {
+    try {
+      await document.fonts.ready;
+    } catch {
+      // ignore font loading timeout
+    }
+  }
+  const imgs = Array.from(container.querySelectorAll('img'));
+  await Promise.all(
+    imgs.map(
+      (img) =>
+        new Promise<void>((resolve) => {
+          if (img.complete && img.naturalWidth > 0) {
+            resolve();
+            return;
+          }
+          const done = () => resolve();
+          img.addEventListener('load', done, { once: true });
+          img.addEventListener('error', done, { once: true });
+          setTimeout(done, 4000);
+        })
+    )
+  );
+  // Allow one animation frame for layout paint
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+}
+
+/**
+ * Generates a real multi-page A4 PDF (210mm x 297mm) directly from mounted [data-pdf-page="true"] nodes
+ * with exact Arabic RTL shaping, fixed 2-defects-per-page layout, and zero browser print dialog.
+ */
+export async function exportReportPagesToPdf(
+  containerEl: HTMLElement,
+  fileName: string,
+  onProgress?: (currentPage: number, totalPages: number) => void
+): Promise<void> {
+  await waitForImagesInContainer(containerEl);
+
+  const pageNodes = Array.from(containerEl.querySelectorAll<HTMLElement>('[data-pdf-page="true"]'));
+  if (pageNodes.length === 0) {
+    throw new Error('لم يتم العثور على صفحات التقرير لتصديرها');
+  }
+
+  const pdf = new jsPDF({
+    orientation: 'portrait',
+    unit: 'mm',
+    format: 'a4',
+    compress: true,
+  });
+
+  const total = pageNodes.length;
+  for (let i = 0; i < total; i += 1) {
+    if (onProgress) onProgress(i + 1, total);
+    const node = pageNodes[i];
+
+    // Temporarily ensure crisp rendering without scale transforms or drop shadows
+    const imgData = await toJpeg(node, {
+      width: 794,
+      height: 1123,
+      pixelRatio: 2,
+      quality: 0.9,
+      backgroundColor: '#FFFFFF',
+      cacheBust: false,
+      style: {
+        transform: 'none',
+        boxShadow: 'none',
+        margin: '0',
+      },
+    });
+
+    if (i > 0) {
+      pdf.addPage('a4', 'portrait');
+    }
+    pdf.addImage(imgData, 'JPEG', 0, 0, 210, 297, undefined, 'FAST');
+  }
+
+  const safeName = fileName.endsWith('.pdf') ? fileName : `${fileName}.pdf`;
+  pdf.save(safeName);
+}
+
+function dataUrlToUint8Array(dataUrl: string): Uint8Array | null {
+  const parts = dataUrl.split(',');
+  if (parts.length < 2) return null;
+  try {
+    const binary = atob(parts[1]);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+}
+
+function sanitizeDefectFolderTitle(rawTitle: string): string {
+  const cleaned = (rawTitle || '')
+    .replace(/[/\\:*?"<>|]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60)
+    .trim();
+  return cleaned || 'ملاحظة';
+}
+
+async function ensureJpegDataUrl(dataUrl: string): Promise<string> {
+  if (dataUrl.startsWith('data:image/jpeg') || dataUrl.startsWith('data:image/jpg')) {
+    return dataUrl;
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth || img.width || 1;
+        canvas.height = img.naturalHeight || img.height || 1;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0);
+        resolve(canvas.toDataURL('image/jpeg', 0.92));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+/**
+ * Generates the single Platform Delivery ZIP bundle containing:
+ * 1) `الصور/<رقم الملاحظة> - <عنوان الملاحظة منظّف>/<رقم الملاحظة>.<رقم الصورة>.jpg` (with annotations baked in)
+ * 2) `تقرير_الملاحظات.xlsx` (Arabic Excel workbook matching every finding and photo filename)
+ */
+export async function exportPlatformZipBundle(
+  docModel: BuiltReportDocument,
+  photoDataMap: Map<string, string>,
+  onProgress?: (stage: string) => void
+): Promise<void> {
+  const zip = new JSZip();
+  const photosRoot = zip.folder('الصور');
+
+  if (onProgress) onProgress('تنظيم مجلد الصور...');
+
+  const excelRows: Record<string, string | number>[] = [];
+  const padWidth = docModel.numberedDefects.length >= 100 ? 3 : 2;
+
+  for (const item of docModel.numberedDefects) {
+    const numPrefix = String(item.defectNumber).padStart(padWidth, '0');
+    const defectDir = `${numPrefix} - ${sanitizeDefectFolderTitle(item.defect.title)}`;
+    const photoPaths: string[] = [];
+
+    for (let photoIdx = 0; photoIdx < item.allPhotos.length; photoIdx += 1) {
+      const ph = item.allPhotos[photoIdx];
+      const rawDataUrl = photoDataMap.get(ph.id);
+      const fileName = `${item.defectNumber}.${photoIdx + 1}.jpg`;
+      const relPath = `الصور/${defectDir}/${fileName}`;
+
+      if (rawDataUrl && photosRoot) {
+        const jpegDataUrl = await ensureJpegDataUrl(rawDataUrl);
+        const bytes = dataUrlToUint8Array(jpegDataUrl);
+        if (bytes) {
+          photosRoot.file(`${defectDir}/${fileName}`, bytes);
+          photoPaths.push(relPath);
+        }
+      }
+    }
+
+    excelRows.push({
+      'رقم الملاحظة': item.defectNumber,
+      الدور: item.floor,
+      الفراغ: item.room,
+      المكوّن: item.component || '',
+      القسم: item.section,
+      'نوع الإجراء': item.actionType,
+      'نوع الملاحظة': item.findingType,
+      العنوان: item.defect.title,
+      'الوصف الفني': item.defect.description || '',
+      'التوصية والمعالجة': item.defect.recommendation || '',
+      المرجع: item.reference || '',
+      'حالة المتابعة': RESOLUTION_META[item.defect.resolutionStatus]?.label || 'مفتوح',
+      'عدد الصور': item.allPhotos.length,
+      'ملفات الصور': photoPaths.join(' | '),
+    });
+  }
+
+  if (onProgress) onProgress('تجهيز ملف Excel للملاحظات...');
+
+  const wb = XLSX.utils.book_new();
+  wb.Workbook = { Views: [{ RTL: true }] };
+
+  const wsDefects = XLSX.utils.json_to_sheet(
+    excelRows.length > 0
+      ? excelRows
+      : [
+          {
+            'رقم الملاحظة': '',
+            الدور: '',
+            الفراغ: '',
+            المكوّن: '',
+            القسم: '',
+            'نوع الإجراء': '',
+            'نوع الملاحظة': '',
+            العنوان: 'لا توجد ملاحظات مسجلة',
+            'الوصف الفني': '',
+            'التوصية والمعالجة': '',
+            المرجع: '',
+            'حالة المتابعة': '',
+            'عدد الصور': 0,
+            'ملفات الصور': '',
+          },
+        ]
+  );
+  wsDefects['!cols'] = [
+    { wch: 13 },
+    { wch: 16 },
+    { wch: 18 },
+    { wch: 18 },
+    { wch: 18 },
+    { wch: 12 },
+    { wch: 12 },
+    { wch: 30 },
+    { wch: 44 },
+    { wch: 42 },
+    { wch: 18 },
+    { wch: 14 },
+    { wch: 10 },
+    { wch: 42 },
+  ];
+  XLSX.utils.book_append_sheet(wb, wsDefects, 'الملاحظات');
+
+  const metaRows = [
+    { الحقل: 'رمز التحقق', القيمة: docModel.meta.verifyCode || '—' },
+    { الحقل: 'عنوان التقرير', القيمة: docModel.meta.title },
+    { الحقل: 'نوع العقار', القيمة: docModel.meta.propertyType || '—' },
+    { الحقل: 'المدينة', القيمة: docModel.meta.city || '—' },
+    { الحقل: 'الحي', القيمة: docModel.meta.district || '—' },
+    { الحقل: 'رقم الصك', القيمة: docModel.meta.deedNumber || '—' },
+    { الحقل: 'المساحة (م²)', القيمة: docModel.meta.areaSqm ? String(docModel.meta.areaSqm) : '—' },
+    { الحقل: 'عمر المبنى (سنوات)', القيمة: docModel.meta.buildingAgeYears ? String(docModel.meta.buildingAgeYears) : '—' },
+    { الحقل: 'العميل', القيمة: docModel.meta.clientName || '—' },
+    { الحقل: 'تاريخ الفحص', القيمة: docModel.meta.inspectionDate || '—' },
+    { الحقل: 'المهندس الفاحص', القيمة: docModel.meta.engineerName },
+    { الحقل: 'رقم العضوية الهندسية', القيمة: docModel.meta.engineerSceNumber },
+    { الحقل: 'إجمالي الملاحظات', القيمة: String(docModel.counts.total) },
+    { الحقل: 'طارئ', القيمة: String(docModel.counts.urgent) },
+    { الحقل: 'لازم', القيمة: String(docModel.counts.required) },
+    { الحقل: 'تكميلي', القيمة: String(docModel.counts.complementary) },
+    { الحقل: 'فراغات فُحصت بدون ملاحظات', القيمة: String(docModel.counts.cleanRooms) },
+  ];
+  const wsMeta = XLSX.utils.json_to_sheet(metaRows);
+  wsMeta['!cols'] = [{ wch: 26 }, { wch: 44 }];
+  XLSX.utils.book_append_sheet(wb, wsMeta, 'بيانات التقرير');
+
+  if (docModel.cleanRoomGroups.length > 0) {
+    const cleanRows: Record<string, string>[] = [];
+    for (const grp of docModel.cleanRoomGroups) {
+      for (const rm of grp.rooms) {
+        cleanRows.push({
+          الدور: grp.floor,
+          الفراغ: rm,
+          الحالة: 'فُحص بدون ملاحظات ✓',
+        });
+      }
+    }
+    const wsClean = XLSX.utils.json_to_sheet(cleanRows);
+    wsClean['!cols'] = [{ wch: 20 }, { wch: 24 }, { wch: 24 }];
+    XLSX.utils.book_append_sheet(wb, wsClean, 'فراغات بدون ملاحظات');
+  }
+
+  const xlsxBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  zip.file('تقرير_الملاحظات.xlsx', xlsxBuffer);
+
+  if (onProgress) onProgress('ضغط حزمة المنصة (ZIP)...');
+  const blob = await zip.generateAsync({
+    type: 'blob',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 6 },
+  });
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const codePart = sanitizeZipSegment(docModel.meta.verifyCode || docModel.meta.id, 'report');
+  link.href = url;
+  link.download = `حزمة_مدون_${codePart}.zip`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}

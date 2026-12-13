@@ -1,0 +1,6 @@
+{
+  "name": "مدوّن — المكتب",
+  "description": "منصة مكتبية سعودية لمهندسي ومكاتب فحص المباني السكنية لإعداد التقارير الهندسية المعتمدة، التأشير على الصور ومقارنة المتابعة، بوابة العميل والتحقق برمز QR، والعمل بدون إنترنت.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
