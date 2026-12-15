@@ -6,6 +6,8 @@ import { AnnotatedImage } from './AnnotatedImage';
 export interface LightboxPhotoItem {
   id?: string;
   url?: string;
+  photoId?: string;
+  photoUrl?: string;
   alt?: string;
   caption?: string;
   annotations?: PhotoAnnotation[];
@@ -145,13 +147,13 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
         )}
 
         <div
-          className="max-w-full max-h-full flex items-center justify-center"
+          className="w-full h-full flex items-center justify-center"
           onClick={(e) => e.stopPropagation()}
         >
           <AnnotatedImage
-            key={`${current.id || ''}-${current.url || ''}-${index}`}
-            photoId={current.id}
-            photoUrl={current.url}
+            key={`${current.id || current.photoId || ''}-${current.url || current.photoUrl || ''}-${index}`}
+            photoId={current.id || current.photoId}
+            photoUrl={current.url || current.photoUrl}
             annotations={current.annotations}
             alt={current.alt || `صورة ${index + 1}`}
             fit="contain"
@@ -197,8 +199,8 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
                   aria-label={`عرض الصورة ${idx + 1}`}
                 >
                   <AnnotatedImage
-                    photoId={ph.id}
-                    photoUrl={ph.url}
+                    photoId={ph.id || ph.photoId}
+                    photoUrl={ph.url || ph.photoUrl}
                     annotations={ph.annotations}
                     alt={ph.alt || `مصغرة ${idx + 1}`}
                     workspaceId={workspaceId}

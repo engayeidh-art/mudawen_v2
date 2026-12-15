@@ -15,6 +15,7 @@ import {
   setDoc,
   startAfter,
   updateDoc,
+  waitForPendingWrites,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -59,6 +60,97 @@ import {
 import { deleteReportLocalPhotos, getLocalPhoto } from './photoVault';
 
 export const MAX_DEFECT_PHOTOS = 40;
+
+const OPTIMISTIC_OFFLINE_WAIT_MS = 900;
+let inFlightServerWritesCount = 0;
+const serverSyncListeners = new Set<() => void>();
+
+function notifyServerSyncListeners() {
+  serverSyncListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
+
+export function getInFlightServerWritesCount(): number {
+  return inFlightServerWritesCount;
+}
+
+export function subscribeServerSyncState(listener: () => void): () => void {
+  serverSyncListeners.add(listener);
+  return () => {
+    serverSyncListeners.delete(listener);
+  };
+}
+
+export async function waitForServerSync(timeoutMs = 15000): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+  try {
+    await Promise.race([
+      waitForPendingWrites(db),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('sync_timeout')), timeoutMs)
+      ),
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Executes a Firestore write safely in offline / weak-signal environments.
+ * Firestore's persistentLocalCache writes to IndexedDB synchronously before the returned Promise
+ * resolves (which waits for server ACK). Returning optimistically while offline or on stalled
+ * connections prevents the field UI from freezing, while tracking unsynced server state.
+ */
+async function runOptimisticWrite(
+  writePromise: Promise<unknown>,
+  operationType: OperationType,
+  path: string
+): Promise<void> {
+  inFlightServerWritesCount += 1;
+  notifyServerSyncListeners();
+
+  let settled = false;
+  let capturedError: unknown = null;
+  let hasError = false;
+
+  const tracked = writePromise
+    .then(() => {
+      settled = true;
+    })
+    .catch((err) => {
+      settled = true;
+      hasError = true;
+      capturedError = err;
+      console.warn(`Deferred Firestore write warning (${operationType} ${path}):`, err);
+    })
+    .finally(() => {
+      inFlightServerWritesCount = Math.max(0, inFlightServerWritesCount - 1);
+      notifyServerSyncListeners();
+    });
+
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return;
+  }
+
+  await Promise.race([
+    tracked,
+    new Promise<void>((resolve) => {
+      setTimeout(() => {
+        if (!settled) resolve();
+      }, OPTIMISTIC_OFFLINE_WAIT_MS);
+    }),
+  ]);
+
+  if (hasError) {
+    handleFirestoreError(capturedError, operationType, path);
+  }
+}
 
 export function makeId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -358,8 +450,9 @@ export async function createInspectionReport(
     updatedAt: serverTimestamp(),
   };
 
+  const reportPath = `workspaces/${workspaceId}/reports/${reportId}`;
   try {
-    await setDoc(reportRef, reportPayload);
+    await runOptimisticWrite(setDoc(reportRef, reportPayload), OperationType.CREATE, reportPath);
 
     if (initial.withSampleDefects) {
       const batch = writeBatch(db);
@@ -432,12 +525,12 @@ export async function createInspectionReport(
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      await batch.commit();
+      await runOptimisticWrite(batch.commit(), OperationType.CREATE, `${reportPath}/defects`);
     }
 
     return reportId;
   } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `workspaces/${workspaceId}/reports/${reportId}`);
+    handleFirestoreError(err, OperationType.CREATE, reportPath);
   }
 }
 
@@ -453,7 +546,11 @@ export async function updateReportFields(
     delete safe.workspaceId;
     delete safe.createdByUid;
     delete safe.createdAt;
-    await updateDoc(doc(db, 'workspaces', workspaceId, 'reports', reportId), safe);
+    await runOptimisticWrite(
+      updateDoc(doc(db, 'workspaces', workspaceId, 'reports', reportId), safe),
+      OperationType.UPDATE,
+      path
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -500,15 +597,19 @@ export async function addDefectToReport(
   const defectId = makeId('def');
   const path = `workspaces/${workspaceId}/reports/${reportId}/defects/${defectId}`;
   try {
-    await setDoc(
-      doc(db, 'workspaces', workspaceId, 'reports', reportId, 'defects', defectId),
-      cleanPayload({
-        ...defect,
-        reportId,
-        workspaceId,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      })
+    await runOptimisticWrite(
+      setDoc(
+        doc(db, 'workspaces', workspaceId, 'reports', reportId, 'defects', defectId),
+        cleanPayload({
+          ...defect,
+          reportId,
+          workspaceId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+      ),
+      OperationType.CREATE,
+      path
     );
     return defectId;
   } catch (err) {
@@ -529,7 +630,11 @@ export async function updateDefectItem(
     delete safe.reportId;
     delete safe.workspaceId;
     delete safe.createdAt;
-    await updateDoc(doc(db, 'workspaces', workspaceId, 'reports', reportId, 'defects', defectId), safe);
+    await runOptimisticWrite(
+      updateDoc(doc(db, 'workspaces', workspaceId, 'reports', reportId, 'defects', defectId), safe),
+      OperationType.UPDATE,
+      path
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
@@ -542,7 +647,11 @@ export async function deleteDefectItem(
 ): Promise<void> {
   const path = `workspaces/${workspaceId}/reports/${reportId}/defects/${defectId}`;
   try {
-    await deleteDoc(doc(db, 'workspaces', workspaceId, 'reports', reportId, 'defects', defectId));
+    await runOptimisticWrite(
+      deleteDoc(doc(db, 'workspaces', workspaceId, 'reports', reportId, 'defects', defectId)),
+      OperationType.DELETE,
+      path
+    );
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }
@@ -575,7 +684,11 @@ export async function restoreDefectItems(
           })
         );
       }
-      await batch.commit();
+      await runOptimisticWrite(
+        batch.commit(),
+        OperationType.WRITE,
+        `workspaces/${workspaceId}/reports/${reportId}/defects`
+      );
     }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `workspaces/${workspaceId}/reports/${reportId}/defects`);
@@ -994,23 +1107,32 @@ export async function saveClientRecord(
 ): Promise<string> {
   const clientId = existingId || makeId('cli');
   const refDoc = doc(db, 'workspaces', workspaceId, 'clients', clientId);
+  const clientPath = `workspaces/${workspaceId}/clients/${clientId}`;
   try {
     if (existingId) {
-      await updateDoc(refDoc, cleanPayload({ ...data, updatedAt: serverTimestamp() }));
+      await runOptimisticWrite(
+        updateDoc(refDoc, cleanPayload({ ...data, updatedAt: serverTimestamp() })),
+        OperationType.UPDATE,
+        clientPath
+      );
     } else {
-      await setDoc(
-        refDoc,
-        cleanPayload({
-          ...data,
-          workspaceId,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        })
+      await runOptimisticWrite(
+        setDoc(
+          refDoc,
+          cleanPayload({
+            ...data,
+            workspaceId,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          })
+        ),
+        OperationType.CREATE,
+        clientPath
       );
     }
     return clientId;
   } catch (err) {
-    handleFirestoreError(err, existingId ? OperationType.UPDATE : OperationType.CREATE, `workspaces/${workspaceId}/clients/${clientId}`);
+    handleFirestoreError(err, existingId ? OperationType.UPDATE : OperationType.CREATE, clientPath);
   }
 }
 

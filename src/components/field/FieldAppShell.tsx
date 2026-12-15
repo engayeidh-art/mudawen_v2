@@ -33,7 +33,12 @@ import {
   REPORT_STATUS_META,
   SAUDI_CITIES,
 } from '../../data/sbcCatalog';
-import { createInspectionReport } from '../../lib/mudawwinService';
+import {
+  createInspectionReport,
+  getInFlightServerWritesCount,
+  subscribeServerSyncState,
+  waitForServerSync,
+} from '../../lib/mudawwinService';
 import {
   flushPendingPhotoUploads,
   getLocalPhoto,
@@ -61,6 +66,8 @@ interface FieldAppShellProps {
   clients: ClientRecord[];
   customPhrasebook: PhrasebookTemplate[];
   notesLibrary: NotesLibraryData;
+  hasPendingServerWrites?: boolean;
+  pendingReportIds?: Set<string>;
   onSwitchToDesktop: () => void;
   onToast: (msg: string) => void;
 }
@@ -75,6 +82,8 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
   clients,
   customPhrasebook,
   notesLibrary,
+  hasPendingServerWrites = false,
+  pendingReportIds,
   onSwitchToDesktop,
   onToast,
 }) => {
@@ -103,9 +112,20 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
     }
   });
 
-  // Sync queue live state
+  // Sync queue live state (photos + Firestore server writes)
   const [queueRows, setQueueRows] = useState<QueuePreviewRow[]>([]);
   const [syncingNow, setSyncingNow] = useState(false);
+  const [inFlightWrites, setInFlightWrites] = useState<number>(() => getInFlightServerWritesCount());
+
+  useEffect(() => {
+    setInFlightWrites(getInFlightServerWritesCount());
+    return subscribeServerSyncState(() => {
+      setInFlightWrites(getInFlightServerWritesCount());
+    });
+  }, []);
+
+  const hasUnsyncedText = hasPendingServerWrites || inFlightWrites > 0;
+  const hasUnsyncedServer = !isOnline || hasUnsyncedText || queueRows.length > 0;
 
   // Quick New Visit Sheet
   const [showNewVisit, setShowNewVisit] = useState(false);
@@ -197,20 +217,25 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
     return unsub;
   }, [refreshSyncQueue]);
 
-  // Auto-flush offline photo queue whenever the phone regains connection
+  // Auto-flush offline photo queue & confirm Firestore writes whenever the phone regains connection
   const handleManualSync = useCallback(async () => {
     if (!navigator.onLine) {
-      onToast('لا يوجد اتصال بالإنترنت حالياً — صورك محفوظة محلياً بأمان');
+      onToast('لا يوجد اتصال بالإنترنت حالياً — ملاحظاتك وصورك محفوظة بالجهاز بأمان');
       return;
     }
     setSyncingNow(true);
     try {
-      const count = await flushPendingPhotoUploads();
+      const [count, writesSynced] = await Promise.all([
+        flushPendingPhotoUploads(),
+        waitForServerSync(),
+      ]);
       await refreshSyncQueue();
       if (count > 0) {
-        onToast(`تمت مزامنة ${count} صورة إلى برنامج المكتب بنجاح`);
+        onToast(`تمت مزامنة ${count} صورة والبيانات مع السيرفر بنجاح`);
+      } else if (writesSynced) {
+        onToast('السيرفر محدّث — جميع الزيارات والملاحظات والصور متزامنة');
       } else {
-        onToast('جميع الزيارات والصور متزامنة مع برنامج المكتب');
+        onToast('ما زالت بعض التعديلات بانتظار استقرار الشبكة للمزامنة مع السيرفر');
       }
     } finally {
       setSyncingNow(false);
@@ -223,10 +248,11 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
         .then((count) => {
           refreshSyncQueue();
           if (count > 0) {
-            onToast(`تمت مزامنة ${count} صورة ميدانية تلقائياً مع المكتب`);
+            onToast(`تمت مزامنة ${count} صورة ميدانية تلقائياً مع السيرفر`);
           }
         })
         .catch(() => {});
+      void waitForServerSync();
     }
   }, [isOnline, refreshSyncQueue, onToast]);
 
@@ -285,7 +311,11 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
         clientId: '',
       });
       setActiveReportId(newId);
-      onToast('بدأت الجولة الميدانية — كل ملاحظة وصورة تتزامن تلقائياً مع المكتب');
+      onToast(
+        navigator.onLine
+          ? 'بدأت الجولة الميدانية — كل ملاحظة وصورة تتزامن تلقائياً مع السيرفر'
+          : 'بدأت الجولة بدون نت — الملاحظات والصور تُحفظ بالجهاز وتتزامن عند عودة الشبكة'
+      );
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر إنشاء الزيارة الميدانية');
     } finally {
@@ -302,6 +332,8 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
           report={revisitReport}
           shutterSoundEnabled={shutterSoundEnabled}
           isOnline={isOnline}
+          hasPendingServerWrites={hasUnsyncedServer}
+          pendingPhotosCount={queueRows.length}
           darkMode={darkMode}
           onToggleDarkMode={() => setDarkMode((d) => !d)}
           onBack={() => setRevisitReportId(null)}
@@ -323,6 +355,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
           customPhrasebook={customPhrasebook}
           shutterSoundEnabled={shutterSoundEnabled}
           isOnline={isOnline}
+          hasPendingServerWrites={hasUnsyncedText}
           pendingPhotosCount={queueRows.length}
           darkMode={darkMode}
           onToggleDarkMode={() => setDarkMode((d) => !d)}
@@ -347,11 +380,34 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
             مدوّن — الميدان
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab('sync')}
+              className={`min-h-[34px] px-2.5 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap border transition-colors ${
+                hasUnsyncedServer
+                  ? 'bg-[#FEF3C7] dark:bg-[#291C0B] border-[#D97706]/40 text-[#B45309] dark:text-[#FCD34D]'
+                  : 'bg-[#ECFDF5] dark:bg-[#052E16]/50 border-[#16A34A]/30 text-[#0F5C4D] dark:text-[#34D399]'
+              }`}
+              title={hasUnsyncedServer ? 'يوجد بيانات محفوظة بالجهاز بانتظار تحديث السيرفر' : 'السيرفر محدّث'}
+            >
+              {hasUnsyncedServer ? (
+                <>
+                  <CloudOff className="w-3.5 h-3.5 shrink-0" />
+                  <span>السيرفر غير محدّث</span>
+                </>
+              ) : (
+                <>
+                  <Cloud className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">محدّث</span>
+                </>
+              )}
+            </button>
+
             <button
               type="button"
               onClick={() => setDarkMode((d) => !d)}
-              className="min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center text-[#334155] dark:text-[#FCD34D]"
+              className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-[#334155] dark:text-[#FCD34D]"
               aria-label={darkMode ? 'تبديل للوضع النهاري' : 'تبديل للوضع الداكن للأقبية'}
             >
               {darkMode ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
@@ -360,7 +416,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
             <button
               type="button"
               onClick={onSwitchToDesktop}
-              className="min-h-[38px] px-3 rounded-xl border border-[#CBD5E1] dark:border-[#334155] text-xs font-medium text-[#334155] dark:text-[#CBD5E1] flex items-center gap-1.5 whitespace-nowrap"
+              className="min-h-[36px] px-2.5 rounded-xl border border-[#CBD5E1] dark:border-[#334155] text-xs font-medium text-[#334155] dark:text-[#CBD5E1] flex items-center gap-1.5 whitespace-nowrap"
             >
               <Monitor className="w-3.5 h-3.5 text-[#0F5C4D] dark:text-[#34D399]" />
               <span>المكتب</span>
@@ -411,6 +467,8 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                   const cleanCount = rep.inspectedCleanRooms?.length || 0;
                   const statusMeta = REPORT_STATUS_META[rep.status];
                   const followUpCount = rep.followUpVisits?.length || 0;
+                  const reportPendingPhotos = queueRows.filter((q) => q.item.reportId === rep.id).length;
+                  const reportUnsynced = Boolean(pendingReportIds?.has(rep.id)) || reportPendingPhotos > 0;
                   return (
                     <div
                       key={rep.id}
@@ -425,9 +483,17 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                           <h3 className="text-sm font-display font-bold text-[#0F172A] dark:text-[#F1F5F9] leading-snug">
                             {rep.title}
                           </h3>
-                          <span className={`text-[11px] font-semibold shrink-0 ${statusMeta.textClass}`}>
-                            {statusMeta.label}
-                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {reportUnsynced && (
+                              <span className="px-1.5 py-0.5 rounded-md bg-[#FEF3C7] dark:bg-[#291C0B] text-[#B45309] dark:text-[#FCD34D] text-[10px] font-bold flex items-center gap-1">
+                                <CloudOff className="w-3 h-3" />
+                                <span>غير محدّث</span>
+                              </span>
+                            )}
+                            <span className={`text-[11px] font-semibold shrink-0 ${statusMeta.textClass}`}>
+                              {statusMeta.label}
+                            </span>
+                          </div>
                         </div>
 
                         <div className="text-xs text-[#64748B] dark:text-[#94A3B8] flex flex-wrap items-center gap-1.5">
@@ -490,21 +556,31 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                 <div className="flex items-center gap-3">
                   <div
                     className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
-                      isOnline
+                      !hasUnsyncedServer
                         ? 'bg-[#0F5C4D]/10 text-[#0F5C4D] dark:text-[#34D399]'
                         : 'bg-[#FEF3C7] dark:bg-[#291C0B] text-[#D97706]'
                     }`}
                   >
-                    {isOnline ? <Cloud className="w-5 h-5" /> : <CloudOff className="w-5 h-5" />}
+                    {!hasUnsyncedServer ? <Cloud className="w-5 h-5" /> : <CloudOff className="w-5 h-5" />}
                   </div>
                   <div>
                     <h2 className="text-sm font-display font-bold">
-                      {isOnline ? 'متصل بالسحابة — المزامنة التلقائية نشطة' : 'وضع عدم الاتصال — الحفظ المحلي نشط'}
+                      {!isOnline
+                        ? 'بدون إنترنت — السيرفر غير محدّث (محفوظ بالجهاز)'
+                        : hasUnsyncedServer
+                          ? 'السيرفر غير محدّث بعد — جاري انتظار إتمام المزامنة'
+                          : 'السيرفر محدّث — جميع البيانات والصور متزامنة'}
                     </h2>
                     <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
-                      {queueRows.length === 0
-                        ? 'جميع الملاحظات والصور والغرف السليمة وصلت إلى برنامج المكتب.'
-                        : `${queueRows.length} صورة محفوظة محلياً وبانتظار إكمال الرفع السحابي.`}
+                      {!hasUnsyncedServer
+                        ? 'جميع الزيارات والملاحظات والصور والغرف السليمة وصلت إلى السيرفر وبرنامج المكتب.'
+                        : `${hasUnsyncedText ? 'يوجد زيارات أو ملاحظات محفوظة بالجهاز بانتظار السيرفر' : ''}${
+                            hasUnsyncedText && queueRows.length > 0 ? ' · ' : ''
+                          }${
+                            queueRows.length > 0
+                              ? `${queueRows.length} صورة محفوظة محلياً وبانتظار الرفع.`
+                              : ''
+                          }`}
                     </p>
                   </div>
                 </div>
@@ -517,7 +593,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                 className="w-full min-h-[46px] rounded-xl bg-[#0F5C4D] text-white text-xs font-semibold flex items-center justify-center gap-2 hover:bg-[#0B463B] disabled:opacity-50"
               >
                 <RefreshCw className={`w-4 h-4 ${syncingNow ? 'animate-spin' : ''}`} />
-                <span>{syncingNow ? 'جاري مزامنة الصور...' : 'مزامنة الآن مع برنامج المكتب'}</span>
+                <span>{syncingNow ? 'جاري التحديث مع السيرفر...' : 'مزامنة الآن مع السيرفر'}</span>
               </button>
             </div>
 
@@ -668,10 +744,14 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
             }`}
           >
             <div className="relative">
-              {isOnline ? <Cloud className="w-5 h-5" /> : <CloudOff className="w-5 h-5 text-[#D97706]" />}
-              {queueRows.length > 0 && (
+              {!hasUnsyncedServer ? (
+                <Cloud className="w-5 h-5" />
+              ) : (
+                <CloudOff className="w-5 h-5 text-[#D97706]" />
+              )}
+              {(queueRows.length > 0 || hasUnsyncedText) && (
                 <span className="absolute -top-1 -left-2.5 min-w-[16px] h-4 px-1 rounded-full bg-[#D97706] text-white text-[9px] font-mono flex items-center justify-center">
-                  {queueRows.length}
+                  {queueRows.length > 0 ? queueRows.length : '!'}
                 </span>
               )}
             </div>

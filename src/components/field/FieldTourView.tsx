@@ -75,6 +75,7 @@ interface FieldTourViewProps {
   customPhrasebook: PhrasebookTemplate[];
   shutterSoundEnabled: boolean;
   isOnline: boolean;
+  hasPendingServerWrites?: boolean;
   pendingPhotosCount: number;
   darkMode: boolean;
   onToggleDarkMode: () => void;
@@ -113,6 +114,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   customPhrasebook,
   shutterSoundEnabled,
   isOnline,
+  hasPendingServerWrites = false,
   pendingPhotosCount,
   darkMode,
   onToggleDarkMode,
@@ -121,6 +123,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   onToast,
 }) => {
   const [defects, setDefects] = useState<DefectItem[]>([]);
+  const [defectsHasPendingWrites, setDefectsHasPendingWrites] = useState(false);
 
   // Initial floor & room immediately active (no blocking rooms list screen)
   const initialDefaults = useMemo(
@@ -230,13 +233,20 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     const q = query(collection(db, path), orderBy('orderIndex', 'asc'));
     const unsub = onSnapshot(
       q,
+      { includeMetadataChanges: true },
       (snap) => {
         setDefects(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DefectItem, 'id'>) })));
+        setDefectsHasPendingWrites(
+          snap.metadata.hasPendingWrites || snap.docs.some((d) => d.metadata.hasPendingWrites)
+        );
       },
       (err) => handleFirestoreError(err, OperationType.LIST, path)
     );
     return unsub;
   }, [workspace.id, report.id]);
+
+  const isServerUnsynced =
+    !isOnline || hasPendingServerWrites || defectsHasPendingWrites || pendingPhotosCount > 0;
 
   // Keep report defect counters synced automatically
   useEffect(() => {
@@ -1011,24 +1021,24 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
             <button
               type="button"
               onClick={onOpenSyncTab}
-              className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center gap-1 text-xs font-mono"
-              aria-label="حالة المزامنة"
+              className={`min-h-[34px] px-2.5 rounded-xl flex items-center justify-center gap-1 text-[11px] font-semibold border transition-colors ${
+                isServerUnsynced
+                  ? 'bg-[#FEF3C7] dark:bg-[#291C0B] border-[#D97706]/40 text-[#B45309] dark:text-[#FCD34D]'
+                  : 'bg-[#ECFDF5] dark:bg-[#052E16]/50 border-[#16A34A]/30 text-[#0F5C4D] dark:text-[#34D399]'
+              }`}
+              aria-label="حالة المزامنة مع السيرفر"
+              title={isServerUnsynced ? 'محفوظ بالجهاز — السيرفر غير محدّث بعد' : 'السيرفر محدّث'}
             >
-              {isOnline ? (
-                <Cloud
-                  className={`w-4 h-4 ${
-                    pendingPhotosCount > 0
-                      ? 'text-[#D97706]'
-                      : 'text-[#0F5C4D] dark:text-[#34D399]'
-                  }`}
-                />
+              {isServerUnsynced ? (
+                <>
+                  <CloudOff className="w-3.5 h-3.5 shrink-0" />
+                  <span>غير محدّث</span>
+                  {pendingPhotosCount > 0 && (
+                    <span className="font-mono text-[10px] tabular-nums">({pendingPhotosCount})</span>
+                  )}
+                </>
               ) : (
-                <CloudOff className="w-4 h-4 text-[#D97706]" />
-              )}
-              {pendingPhotosCount > 0 && (
-                <span className="text-[11px] font-bold text-[#D97706] tabular-nums">
-                  {pendingPhotosCount}
-                </span>
+                <Cloud className="w-4 h-4 shrink-0" />
               )}
             </button>
             <button
@@ -1646,6 +1656,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
           }
           maxPhotos={cameraMaxPhotos}
           shutterSoundEnabled={shutterSoundEnabled}
+          isServerUnsynced={isServerUnsynced}
           quickAdd={
             cameraPurpose === 'new'
               ? {

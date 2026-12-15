@@ -112,6 +112,7 @@ import {
 } from '../lib/aiCopyPasteHelper';
 import { AiCopyPasteModal, AiFillScope } from './AiCopyPasteModal';
 import { AnnotatedImage } from './AnnotatedImage';
+import { MergeDefectsModal } from './MergeDefectsModal';
 import {
   DesktopLibraryPickerModal,
   DesktopLibrarySelection,
@@ -494,6 +495,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     removedDefects: DefectItem[];
     label: string;
   } | null>(null);
+  const [mergePreviewItems, setMergePreviewItems] = useState<DefectItem[] | null>(null);
   const [bulkAssignField, setBulkAssignField] = useState<'section' | 'actionType' | 'findingType' | 'room'>('section');
   const [bulkAssignValue, setBulkAssignValue] = useState<string>(SECTIONS[0]);
   const [dismissedMergeKeys, setDismissedMergeKeys] = useState<Set<string>>(() => new Set());
@@ -1375,36 +1377,66 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     onToast(`تم تحديث ${ids.length} ملاحظة دفعة واحدة`);
   };
 
-  const handleMergeDefects = async (itemsToMerge: DefectItem[]) => {
+  const handleOpenMergePreview = (itemsToMerge: DefectItem[]) => {
     if (itemsToMerge.length < 2) return;
-    const [primary, ...rest] = itemsToMerge;
-    const seen = new Set<string>();
-    const combinedPhotos: DefectPhoto[] = [];
-    for (const item of itemsToMerge) {
-      for (const ph of getDefectPhotos(item)) {
-        const key = ph.id || ph.url;
-        if (key && !seen.has(key) && combinedPhotos.length < MAX_DEFECT_PHOTOS) {
-          seen.add(key);
-          combinedPhotos.push(ph);
+    setMergePreviewItems(itemsToMerge);
+  };
+
+  const handleMergeDefects = async (
+    itemsToMerge: DefectItem[],
+    approvedPayload?: {
+      primaryId: string;
+      finalFields: Partial<DefectItem>;
+      combinedPhotos: DefectPhoto[];
+    }
+  ) => {
+    if (itemsToMerge.length < 2) return;
+    const primary =
+      (approvedPayload && itemsToMerge.find((d) => d.id === approvedPayload.primaryId)) ||
+      itemsToMerge[0];
+    const rest = itemsToMerge.filter((d) => d.id !== primary.id);
+
+    let combinedPhotos: DefectPhoto[];
+    let updatePatch: Partial<DefectItem>;
+
+    if (approvedPayload) {
+      combinedPhotos = approvedPayload.combinedPhotos;
+      updatePatch = {
+        ...approvedPayload.finalFields,
+        ...(primary.approved ? { approved: false, approvedAt: '' } : {}),
+      };
+    } else {
+      const seen = new Set<string>();
+      combinedPhotos = [];
+      for (const item of itemsToMerge) {
+        for (const ph of getDefectPhotos(item)) {
+          const key = ph.id || ph.url;
+          if (key && !seen.has(key) && combinedPhotos.length < MAX_DEFECT_PHOTOS) {
+            seen.add(key);
+            combinedPhotos.push(ph);
+          }
         }
       }
+      const firstPhoto = combinedPhotos[0];
+      updatePatch = {
+        photos: combinedPhotos,
+        photoId: firstPhoto?.id || primary.photoId || '',
+        photoUrl: firstPhoto?.url || primary.photoUrl || '',
+        photoStoragePath: firstPhoto?.storagePath || primary.photoStoragePath || '',
+        photoSyncState: firstPhoto?.syncState || primary.photoSyncState || 'synced',
+        ...(primary.approved ? { approved: false, approvedAt: '' } : {}),
+      };
     }
-    const firstPhoto = combinedPhotos[0];
-    await updateDefectItem(workspace.id, report.id, primary.id, {
-      photos: combinedPhotos,
-      photoId: firstPhoto?.id || primary.photoId || '',
-      photoUrl: firstPhoto?.url || primary.photoUrl || '',
-      photoStoragePath: firstPhoto?.storagePath || primary.photoStoragePath || '',
-      photoSyncState: firstPhoto?.syncState || primary.photoSyncState || 'synced',
-      ...(primary.approved ? { approved: false, approvedAt: '' } : {}),
-    });
+
+    await updateDefectItem(workspace.id, report.id, primary.id, updatePatch);
     await Promise.all(rest.map((d) => deleteDefectItem(workspace.id, report.id, d.id)));
+    setMergePreviewItems(null);
     setSelectedForAiIds(new Set());
     setActiveDefectId(primary.id);
     setMergeUndoBanner({
       targetBefore: primary,
       removedDefects: rest,
-      label: `تم دمج ${itemsToMerge.length} ملاحظات داخل «${primary.title || 'الملاحظة الأولى'}» (${combinedPhotos.length} صورة)`,
+      label: `تم دمج ${itemsToMerge.length} ملاحظات داخل «${updatePatch.title || primary.title || 'الملاحظة الأولى'}» (${combinedPhotos.length} صورة)`,
     });
   };
 
@@ -3046,7 +3078,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                           type="button"
                           onClick={() => {
                             const selectedList = visibleDefects.filter((d) => selectedForAiIds.has(d.id));
-                            handleMergeDefects(
+                            handleOpenMergePreview(
                               selectedList.length >= 2
                                 ? selectedList
                                 : defects.filter((d) => selectedForAiIds.has(d.id))
@@ -3161,7 +3193,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                         <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() => handleMergeDefects(sug.items)}
+                            onClick={() => handleOpenMergePreview(sug.items)}
                             className="px-3 py-1.5 rounded-lg bg-[#0F5C4D] text-white text-[11px] font-semibold hover:bg-[#0B463B]"
                           >
                             دمج ({sug.items.length})
@@ -3977,6 +4009,22 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
             onToast('تم حفظ التأشيرات الهندسية على الصورة');
           }}
           onClose={() => setMarkupDefectId(null)}
+        />
+      )}
+
+      {/* Merge Defects Sequential Preview & Approval Modal */}
+      {mergePreviewItems && mergePreviewItems.length >= 2 && (
+        <MergeDefectsModal
+          items={mergePreviewItems}
+          workspaceId={workspace.id}
+          reportId={report.id}
+          onZoomPhoto={(photos, initialIndex) =>
+            setLightboxState({ photos, initialIndex })
+          }
+          onConfirmMerge={async (payload) => {
+            await handleMergeDefects(mergePreviewItems, payload);
+          }}
+          onCancel={() => setMergePreviewItems(null)}
         />
       )}
 

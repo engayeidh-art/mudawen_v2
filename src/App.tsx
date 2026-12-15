@@ -107,6 +107,8 @@ function MudawwinAppShell() {
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('');
 
   const [reports, setReports] = useState<InspectionReport[]>([]);
+  const [reportsHasPendingWrites, setReportsHasPendingWrites] = useState(false);
+  const [pendingReportIds, setPendingReportIds] = useState<Set<string>>(() => new Set());
   const [clients, setClients] = useState<ClientRecord[]>([]);
   const [customPhrasebook, setCustomPhrasebook] = useState<PhrasebookTemplate[]>([]);
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
@@ -307,7 +309,16 @@ function MudawwinAppShell() {
     const repPath = `workspaces/${activeWorkspaceId}/reports`;
     const unsubRep = onSnapshot(
       query(collection(db, repPath), orderBy('updatedAt', 'desc'), limit(100)),
-      (snap) => setReports(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<InspectionReport, 'id'>) }))),
+      { includeMetadataChanges: true },
+      (snap) => {
+        setReports(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<InspectionReport, 'id'>) })));
+        const pendingIds = new Set<string>();
+        snap.docs.forEach((d) => {
+          if (d.metadata.hasPendingWrites) pendingIds.add(d.id);
+        });
+        setPendingReportIds(pendingIds);
+        setReportsHasPendingWrites(snap.metadata.hasPendingWrites || pendingIds.size > 0);
+      },
       (err) => handleFirestoreError(err, OperationType.LIST, repPath)
     );
 
@@ -423,6 +434,8 @@ function MudawwinAppShell() {
           clients={clients}
           customPhrasebook={customPhrasebook}
           notesLibrary={notesLibrary}
+          hasPendingServerWrites={reportsHasPendingWrites}
+          pendingReportIds={pendingReportIds}
           onSwitchToDesktop={() => switchAppMode('desktop')}
           onToast={showToast}
         />

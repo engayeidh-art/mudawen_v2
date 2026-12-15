@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Camera,
   Check,
+  ChevronDown,
   ClipboardList,
   Flashlight,
   FlashlightOff,
@@ -30,6 +31,7 @@ import {
   UploadPhotoResult,
 } from '../../lib/photoVault';
 import { MAX_DEFECT_PHOTOS } from '../../lib/mudawwinService';
+import { AnnotatedImage } from '../AnnotatedImage';
 import { FieldCameraQuickAddOverlay } from './FieldCameraQuickAddOverlay';
 
 export interface CapturedFieldPhoto {
@@ -84,6 +86,7 @@ interface ContinuousCameraViewProps {
   initialPhotos?: CapturedFieldPhoto[];
   maxPhotos?: number;
   shutterSoundEnabled?: boolean;
+  isServerUnsynced?: boolean;
   quickAdd?: CameraQuickAddConfig;
   onDone: (photos: CapturedFieldPhoto[]) => void;
   onClose: () => void;
@@ -103,6 +106,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
   initialPhotos = [],
   maxPhotos = MAX_DEFECT_PHOTOS,
   shutterSoundEnabled = true,
+  isServerUnsynced = false,
   quickAdd,
   onDone,
   onClose,
@@ -129,6 +133,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
   // Quick-Add overlay state (opens ONLY when tapping «تم (N)», never after capturing!)
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [savingQuickAdd, setSavingQuickAdd] = useState(false);
+  const [locationPickerOpen, setLocationPickerOpen] = useState(false);
 
   // Room/Floor switch confirmation when draft strip has unsaved photos
   const [pendingSwitch, setPendingSwitch] = useState<{
@@ -895,63 +900,87 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
       onTouchStartCapture={bumpIdleTimer}
       onKeyDownCapture={bumpIdleTimer}
     >
-      {/* Top Bar: Controls + Instant Floor & Room Switcher Chips */}
+      {/* Clean Minimal Single-Row Top Bar + Collapsible Floor/Room Switcher */}
       <div
         data-camera-control="true"
-        className="shrink-0 pt-safe bg-[#090D12] border-b border-white/10"
+        className="relative shrink-0 pt-safe bg-[#090D12]/95 border-b border-white/10 z-30"
       >
-        <div className="px-3 pt-2 pb-1.5 flex items-center justify-between gap-2">
+        <div className="px-3 h-[48px] flex items-center justify-between gap-2">
           {isCameraFirst && quickAdd ? (
             <button
               type="button"
               onClick={handleClose}
-              className="min-h-[36px] px-3 rounded-full bg-white/10 border border-white/15 text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-transform shrink-0"
+              className="h-9 px-2.5 rounded-full bg-white/10 text-white text-xs font-semibold flex items-center gap-1.5 active:scale-95 transition-transform shrink-0"
               aria-label="عرض الملاحظات المسجلة"
             >
               <ClipboardList className="w-4 h-4 text-[#34D399]" />
-              <span>الملاحظات</span>
-              <span className="font-mono text-[11px] text-[#34D399] tabular-nums">
-                ({quickAdd.totalDefectsCount})
-              </span>
+              <span className="font-mono text-xs tabular-nums">{quickAdd.totalDefectsCount}</span>
             </button>
           ) : (
             <button
               type="button"
               onClick={handleClose}
-              className="min-w-[38px] min-h-[38px] rounded-full bg-white/10 text-white flex items-center justify-center active:scale-95 transition-transform"
+              className="w-9 h-9 rounded-full bg-white/10 text-white flex items-center justify-center active:scale-95 transition-transform shrink-0"
               aria-label="إغلاق الكاميرا"
             >
               <X className="w-5 h-5" />
             </button>
           )}
 
-          <div className="min-w-0 text-center text-white flex-1">
-            <div className="text-xs font-bold truncate">
-              {mode === 'after'
-                ? 'صورة بعد الإصلاح'
-                : mode === 'append'
-                ? 'إضافة صور للملاحظة'
-                : floor === room
-                ? floor
-                : `${room}`}
-            </div>
-            {!isCameraFirst && (
-              <div className="text-[11px] text-white/75 truncate">
-                {(mode === 'after' || mode === 'append') && targetLabel
-                  ? targetLabel
-                  : photos.length > 0
-                  ? `تم التقاط ${photos.length} من ${maxPhotos} صور`
-                  : `${floor} · ${room}`}
+          {/* Center Clean Location Pill (tappable to expand Floor & Room selector) */}
+          {isCameraFirst && quickAdd ? (
+            <button
+              type="button"
+              onClick={() => setLocationPickerOpen((v) => !v)}
+              className="min-w-0 max-w-[62%] h-9 px-3 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-white flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+              aria-label="تغيير الدور أو الغرفة"
+            >
+              {isServerUnsynced && (
+                <span
+                  className="w-2 h-2 rounded-full bg-[#F59E0B] shrink-0"
+                  title="محفوظ بالجهاز — السيرفر غير محدّث"
+                />
+              )}
+              <span className="text-xs font-bold truncate">
+                {floor === room ? floor : `${floor} › ${room}`}
+              </span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-white/75 shrink-0 transition-transform ${
+                  locationPickerOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+          ) : (
+            <div className="min-w-0 text-center text-white flex-1">
+              <div className="text-xs font-bold truncate flex items-center justify-center gap-1.5">
+                {isServerUnsynced && (
+                  <span
+                    className="w-2 h-2 rounded-full bg-[#F59E0B] shrink-0"
+                    title="محفوظ بالجهاز — السيرفر غير محدّث"
+                  />
+                )}
+                <span className="truncate">
+                  {mode === 'after'
+                    ? 'صورة بعد الإصلاح'
+                    : mode === 'append'
+                    ? 'إضافة صور للملاحظة'
+                    : floor === room
+                    ? floor
+                    : room}
+                </span>
               </div>
-            )}
-          </div>
+              {(mode === 'after' || mode === 'append') && targetLabel && (
+                <div className="text-[10.5px] text-white/70 truncate">{targetLabel}</div>
+              )}
+            </div>
+          )}
 
           <div className="flex items-center gap-1.5 shrink-0">
             {torchSupported && (
               <button
                 type="button"
                 onClick={toggleTorch}
-                className={`min-w-[36px] min-h-[36px] rounded-full flex items-center justify-center active:scale-95 transition-colors ${
+                className={`w-9 h-9 rounded-full flex items-center justify-center active:scale-95 transition-colors ${
                   torchOn ? 'bg-[#F59E0B] text-black' : 'bg-white/10 text-white'
                 }`}
                 aria-label="تشغيل الكشاف"
@@ -966,7 +995,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
             <button
               type="button"
               onClick={() => setFacingMode((f) => (f === 'environment' ? 'user' : 'environment'))}
-              className="min-w-[36px] min-h-[36px] rounded-full bg-white/10 text-white flex items-center justify-center active:scale-95 transition-transform"
+              className="w-9 h-9 rounded-full bg-white/10 text-white flex items-center justify-center active:scale-95 transition-transform"
               aria-label="تبديل العدسة"
             >
               <SwitchCamera className="w-4 h-4" />
@@ -974,56 +1003,68 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
           </div>
         </div>
 
-        {/* Floor & Room Quick-Switch Chips right above the Camera Frame */}
-        {isCameraFirst && quickAdd && (
-          <div className="px-3 pb-2 space-y-1.5">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              {quickAdd.floorRoomTree.map((group) => {
-                const isActive = group.floor === floor;
-                const cnt = quickAdd.floorDefectCounts[group.floor] || 0;
-                return (
-                  <button
-                    key={group.floor}
-                    type="button"
-                    onClick={() => handleRequestSwitchFloor(group.floor)}
-                    className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1 ${
-                      isActive
-                        ? 'bg-[#0F5C4D] text-white border border-[#34D399]/50'
-                        : 'bg-white/10 text-white/80 border border-white/10'
-                    }`}
-                  >
-                    <span>{group.floor}</span>
-                    {cnt > 0 && (
-                      <span className="font-mono text-[10px] opacity-80">({cnt})</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-
-            {activeFloorObj && !activeFloorObj.isSingleSpace && (
+        {/* Expandable Floor & Room Quick-Switch Panel (only shown when tapping the center location pill) */}
+        {isCameraFirst && quickAdd && locationPickerOpen && (
+          <div className="absolute inset-x-0 top-full bg-[#090D12]/96 backdrop-blur-md border-b border-white/15 px-3 py-2.5 space-y-2 shadow-2xl">
+            <div className="space-y-1">
+              <div className="text-[10px] font-semibold text-white/55 px-0.5">الدور</div>
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {activeFloorObj.rooms.map((rm) => {
-                  const isActive = rm === room;
-                  const cnt = quickAdd.roomDefectCounts[`${floor}::${rm}`] || 0;
+                {quickAdd.floorRoomTree.map((group) => {
+                  const isActive = group.floor === floor;
+                  const cnt = quickAdd.floorDefectCounts[group.floor] || 0;
                   return (
                     <button
-                      key={rm}
+                      key={group.floor}
                       type="button"
-                      onClick={() => handleRequestSwitchRoom(rm)}
-                      className={`h-7 px-2.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1 ${
+                      onClick={() => {
+                        handleRequestSwitchFloor(group.floor);
+                        if (group.isSingleSpace) setLocationPickerOpen(false);
+                      }}
+                      className={`h-8 px-3 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1 ${
                         isActive
-                          ? 'bg-white text-[#0F172A]'
+                          ? 'bg-[#0F5C4D] text-white border border-[#34D399]/50'
                           : 'bg-white/10 text-white/85 border border-white/10'
                       }`}
                     >
-                      <span>{rm}</span>
+                      <span>{group.floor}</span>
                       {cnt > 0 && (
-                        <span className="font-mono text-[10px] opacity-75">({cnt})</span>
+                        <span className="font-mono text-[10px] opacity-80">({cnt})</span>
                       )}
                     </button>
                   );
                 })}
+              </div>
+            </div>
+
+            {activeFloorObj && !activeFloorObj.isSingleSpace && (
+              <div className="space-y-1">
+                <div className="text-[10px] font-semibold text-white/55 px-0.5">الغرفة / الفراغ</div>
+                <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+                  {activeFloorObj.rooms.map((rm) => {
+                    const isActive = rm === room;
+                    const cnt = quickAdd.roomDefectCounts[`${floor}::${rm}`] || 0;
+                    return (
+                      <button
+                        key={rm}
+                        type="button"
+                        onClick={() => {
+                          handleRequestSwitchRoom(rm);
+                          setLocationPickerOpen(false);
+                        }}
+                        className={`h-8 px-3 rounded-xl text-[11px] font-semibold whitespace-nowrap transition-colors flex items-center gap-1 ${
+                          isActive
+                            ? 'bg-white text-[#0F172A]'
+                            : 'bg-white/10 text-white/85 border border-white/10'
+                        }`}
+                      >
+                        <span>{rm}</span>
+                        {cnt > 0 && (
+                          <span className="font-mono text-[10px] opacity-75">({cnt})</span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>
@@ -1332,11 +1373,22 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
             className="flex-1 min-h-0 w-full flex items-center justify-center py-4"
             onClick={(e) => e.stopPropagation()}
           >
-            <img
-              src={previewPhoto.previewUrl}
-              alt={`صورة ${previewPhotoIndex + 1}`}
-              className="max-w-full max-h-full object-contain rounded-xl border border-white/20"
-            />
+            {previewPhoto.previewUrl ? (
+              <img
+                src={previewPhoto.previewUrl}
+                alt={`صورة ${previewPhotoIndex + 1}`}
+                className="max-w-full max-h-[74vh] w-auto h-auto object-contain rounded-xl border border-white/20"
+              />
+            ) : (
+              <AnnotatedImage
+                photoId={previewPhoto.id}
+                photoUrl={previewPhoto.downloadUrl}
+                alt={`صورة ${previewPhotoIndex + 1}`}
+                fit="contain"
+                workspaceId={workspaceId}
+                reportId={reportId}
+              />
+            )}
           </div>
 
           <div

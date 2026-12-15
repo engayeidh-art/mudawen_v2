@@ -17,7 +17,6 @@ import {
   RotateCcw,
   Sun,
   X,
-  XCircle,
   ZoomIn,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../../lib/firebase';
@@ -51,6 +50,8 @@ interface FieldRevisitViewProps {
   report: InspectionReport;
   shutterSoundEnabled: boolean;
   isOnline: boolean;
+  hasPendingServerWrites?: boolean;
+  pendingPhotosCount?: number;
   darkMode: boolean;
   onToggleDarkMode: () => void;
   onBack: () => void;
@@ -112,12 +113,15 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
   report,
   shutterSoundEnabled,
   isOnline,
+  hasPendingServerWrites = false,
+  pendingPhotosCount = 0,
   darkMode,
   onToggleDarkMode,
   onBack,
   onToast,
 }) => {
   const [defects, setDefects] = useState<DefectItem[]>([]);
+  const [defectsHasPendingWrites, setDefectsHasPendingWrites] = useState(false);
   const [loadingDefects, setLoadingDefects] = useState(true);
 
   const [visits, setVisits] = useState<FollowUpVisit[]>(() =>
@@ -133,17 +137,11 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
   const [includePreviouslyDone, setIncludePreviouslyDone] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
 
-  // Overlays during review
-  const [showCameraForDone, setShowCameraForDone] = useState(false);
+  // Unified live camera overlay for BOTH "تم · صوّر" and "لم يتم · صوّر" (no required comment or file attachment)
+  const [cameraOverlayMode, setCameraOverlayMode] = useState<'done' | 'not_done' | null>(null);
   const [pendingAfterPhotos, setPendingAfterPhotos] = useState<DefectPhoto[]>([]);
   const [capturingPhoto, setCapturingPhoto] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
-
-  const [showNotDoneSheet, setShowNotDoneSheet] = useState(false);
-  const [showOtherReasonInput, setShowOtherReasonInput] = useState(false);
-  const [customReasonText, setCustomReasonText] = useState('');
-  const [notDonePhotos, setNotDonePhotos] = useState<DefectPhoto[]>([]);
-  const [uploadingNotDonePhoto, setUploadingNotDonePhoto] = useState(false);
 
   const [showJumpList, setShowJumpList] = useState(false);
   const [lightboxState, setLightboxState] = useState<{
@@ -156,11 +154,10 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const [swipeDeltaX, setSwipeDeltaX] = useState(0);
 
-  // Live camera refs for "تم · صوّر"
+  // Live camera refs for both "تم · صوّر" and "لم يتم · صوّر"
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fallbackFileInputRef = useRef<HTMLInputElement | null>(null);
-  const notDoneFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Sync visits when report prop updates from Firestore
   useEffect(() => {
@@ -178,8 +175,12 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
     const q = query(collection(db, path), orderBy('orderIndex', 'asc'));
     const unsub = onSnapshot(
       q,
+      { includeMetadataChanges: true },
       (snap) => {
         setDefects(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DefectItem, 'id'>) })));
+        setDefectsHasPendingWrites(
+          snap.metadata.hasPendingWrites || snap.docs.some((d) => d.metadata.hasPendingWrites)
+        );
         setLoadingDefects(false);
       },
       (err) => {
@@ -189,6 +190,9 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
     );
     return unsub;
   }, [workspace.id, report.id]);
+
+  const isServerUnsynced =
+    !isOnline || hasPendingServerWrites || defectsHasPendingWrites || pendingPhotosCount > 0;
 
   const activeVisit = useMemo(
     () => visits.find((v) => v.id === selectedVisitId) || visits[visits.length - 1] || null,
@@ -368,9 +372,9 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
     }
   }, []);
 
-  // Start rear camera when "تم · صوّر" camera overlay opens
+  // Start rear camera when "تم · صوّر" or "لم يتم · صوّر" camera overlay opens
   useEffect(() => {
-    if (!showCameraForDone) {
+    if (!cameraOverlayMode) {
       stopCameraStream();
       return;
     }
@@ -378,7 +382,7 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
     setCameraError(null);
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setCameraError('استخدم زر التصوير البديل لالتقاط صورة بعد الإصلاح.');
+      setCameraError('استخدم زر التصوير البديل لالتقاط صورة من كاميرا الجوال.');
       return;
     }
 
@@ -412,7 +416,7 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
       cancelled = true;
       stopCameraStream();
     };
-  }, [showCameraForDone, stopCameraStream]);
+  }, [cameraOverlayMode, stopCameraStream]);
 
   // Capture a 3:4 portrait photo from live stream and upload/cache offline
   const handleCaptureDoneFrame = async () => {
@@ -474,13 +478,9 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
     }
   };
 
-  const handleFallbackPhotoFile = async (
-    file: File,
-    target: 'done' | 'not_done'
-  ) => {
+  const handleFallbackPhotoFile = async (file: File) => {
     if (!currentDefect) return;
-    if (target === 'done') setCapturingPhoto(true);
-    else setUploadingNotDonePhoto(true);
+    setCapturingPhoto(true);
     try {
       const uploaded = await saveAndUploadPhoto(workspace.id, report.id, file, undefined, {
         defectId: currentDefect.id,
@@ -493,16 +493,11 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
         syncState: uploaded.syncState,
         createdAt: Date.now(),
       };
-      if (target === 'done') {
-        setPendingAfterPhotos((prev) => [...prev, newPhoto]);
-      } else {
-        setNotDonePhotos((prev) => [...prev, newPhoto]);
-      }
+      setPendingAfterPhotos((prev) => [...prev, newPhoto]);
     } catch {
       onToast('تعذر حفظ الصورة');
     } finally {
-      if (target === 'done') setCapturingPhoto(false);
-      else setUploadingNotDonePhoto(false);
+      setCapturingPhoto(false);
     }
   };
 
@@ -542,12 +537,8 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
     );
 
     // Advance immediately for fluid field speed while persisting in background
-    setShowCameraForDone(false);
+    setCameraOverlayMode(null);
     setPendingAfterPhotos([]);
-    setShowNotDoneSheet(false);
-    setShowOtherReasonInput(false);
-    setCustomReasonText('');
-    setNotDonePhotos([]);
     setCurrentIndex((idx) => Math.min(orderedQueue.length, idx + 1));
 
     // Mirror status & primary after photo on defect item (allowed by firestore.rules)
@@ -572,41 +563,14 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
     if (!currentDefect) return;
     const existing = getRecordAfterPhotos(activeVisit?.records?.[currentDefect.id]);
     setPendingAfterPhotos(existing);
-    setShowCameraForDone(true);
+    setCameraOverlayMode('done');
   };
 
   const handleOpenNotDoneFlow = () => {
     if (!currentDefect) return;
-    const rec = activeVisit?.records?.[currentDefect.id];
-    setNotDonePhotos(getRecordAfterPhotos(rec));
-    setShowOtherReasonInput(false);
-    setCustomReasonText(
-      rec?.reason && !(NOT_DONE_REASONS as readonly string[]).includes(rec.reason) ? rec.reason : ''
-    );
-    setShowNotDoneSheet(true);
-  };
-
-  const handlePickNotDoneReason = (reason: (typeof NOT_DONE_REASONS)[number]) => {
-    if (!currentDefect) return;
-    if (reason === 'سبب آخر') {
-      setShowOtherReasonInput(true);
-      return;
-    }
-    const status: FollowUpItemStatus = reason === 'تم جزئياً' ? 'partial' : 'not_done';
-    saveDefectDecisionAndAdvance(currentDefect, status, {
-      reason,
-      photos: notDonePhotos,
-    });
-  };
-
-  const handleSubmitCustomReason = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!currentDefect) return;
-    const text = customReasonText.trim() || 'لم يتم التنفيذ';
-    saveDefectDecisionAndAdvance(currentDefect, 'not_done', {
-      reason: text,
-      photos: notDonePhotos,
-    });
+    const existing = getRecordAfterPhotos(activeVisit?.records?.[currentDefect.id]);
+    setPendingAfterPhotos(existing);
+    setCameraOverlayMode('not_done');
   };
 
   // Switch sort order mid-visit while staying focused on the same defect if possible
@@ -637,7 +601,7 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
 
   // Card touch swipe handlers (Right = تم, Left = لم يتم)
   const handleTouchStart = (e: React.TouchEvent) => {
-    if (showCameraForDone || showNotDoneSheet || showJumpList) return;
+    if (cameraOverlayMode || showJumpList) return;
     const t = e.touches[0];
     touchStartRef.current = { x: t.clientX, y: t.clientY };
     setSwipeDeltaX(0);
@@ -670,8 +634,8 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
     if (photos.length === 0) return;
     setLightboxState({
       photos: photos.map((p, i) => ({
-        photoId: p.id,
-        photoUrl: p.url,
+        id: p.id,
+        url: p.url,
         annotations: i === 0 ? defect.annotations : undefined,
         alt: `${defect.title} — قبل المعالجة`,
         caption: `${defect.floor} › ${defect.room} — ${defect.title}`,
@@ -703,14 +667,14 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
 
             <div className="flex items-center gap-1.5 shrink-0">
               <span
-                className={`text-[11px] font-medium flex items-center gap-1 px-2 py-1 rounded-lg ${
-                  isOnline
-                    ? 'text-[#0F5C4D] dark:text-[#34D399]'
-                    : 'text-[#D97706] bg-[#FEF3C7] dark:bg-[#291C0B]'
+                className={`text-[11px] font-semibold flex items-center gap-1 px-2.5 py-1 rounded-xl border ${
+                  !isServerUnsynced
+                    ? 'bg-[#ECFDF5] dark:bg-[#052E16]/50 border-[#16A34A]/30 text-[#0F5C4D] dark:text-[#34D399]'
+                    : 'bg-[#FEF3C7] dark:bg-[#291C0B] border-[#D97706]/40 text-[#B45309] dark:text-[#FCD34D]'
                 }`}
               >
-                {isOnline ? <Cloud className="w-3.5 h-3.5" /> : <CloudOff className="w-3.5 h-3.5" />}
-                <span>{isOnline ? 'متصل' : 'بدون نت'}</span>
+                {!isServerUnsynced ? <Cloud className="w-3.5 h-3.5" /> : <CloudOff className="w-3.5 h-3.5" />}
+                <span>{!isServerUnsynced ? 'السيرفر محدّث' : 'السيرفر غير محدّث'}</span>
               </span>
               <button
                 type="button"
@@ -891,7 +855,7 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] dark:bg-[#0B1117] text-[#0F172A] dark:text-[#F1F5F9] flex flex-col select-none">
-      {/* Hidden native camera file inputs (fallback & optional not-done photo) */}
+      {/* Hidden native camera file input fallback */}
       <input
         ref={fallbackFileInputRef}
         type="file"
@@ -901,19 +865,7 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
         onChange={(e) => {
           const f = e.target.files?.[0];
           e.target.value = '';
-          if (f) handleFallbackPhotoFile(f, 'done');
-        }}
-      />
-      <input
-        ref={notDoneFileInputRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          e.target.value = '';
-          if (f) handleFallbackPhotoFile(f, 'not_done');
+          if (f) handleFallbackPhotoFile(f);
         }}
       />
 
@@ -1180,8 +1132,8 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
                   onClick={handleOpenNotDoneFlow}
                   className="min-h-[58px] rounded-2xl bg-[#DC2626] hover:bg-[#B91C1C] active:scale-[0.98] text-white text-base font-bold flex items-center justify-center gap-2 shadow-sm transition-transform"
                 >
-                  <XCircle className="w-5 h-5" />
-                  <span>لم يتم</span>
+                  <Camera className="w-5 h-5" />
+                  <span>لم يتم · صوّر</span>
                 </button>
               </div>
 
@@ -1219,15 +1171,15 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
         ) : null}
       </main>
 
-      {/* ==================== CAMERA OVERLAY FOR "تم · صوّر" ==================== */}
-      {showCameraForDone && currentDefect && (
+      {/* ==================== UNIFIED CAMERA OVERLAY FOR BOTH "تم · صوّر" & "لم يتم · صوّر" ==================== */}
+      {cameraOverlayMode && currentDefect && (
         <div className="fixed inset-0 z-50 bg-black text-white flex flex-col">
           {/* Top Bar */}
-          <div className="pt-safe px-4 py-3 flex items-center justify-between gap-2 bg-black/75">
+          <div className="pt-safe px-4 py-3 flex items-center justify-between gap-2 bg-black/80">
             <button
               type="button"
               onClick={() => {
-                setShowCameraForDone(false);
+                setCameraOverlayMode(null);
                 setPendingAfterPhotos([]);
               }}
               className="min-w-[40px] min-h-[40px] rounded-xl bg-white/10 flex items-center justify-center"
@@ -1236,13 +1188,21 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
               <X className="w-5 h-5" />
             </button>
             <div className="min-w-0 flex-1 text-center">
-              <div className="text-xs font-bold text-[#4ADE80]">صورة «بعد» — #{currentDefectNumber}</div>
+              <div
+                className={`text-xs font-bold ${
+                  cameraOverlayMode === 'done' ? 'text-[#4ADE80]' : 'text-[#F87171]'
+                }`}
+              >
+                {cameraOverlayMode === 'done'
+                  ? `تم · صورة «بعد» — #${currentDefectNumber}`
+                  : `لم يتم · تصوير الحالة — #${currentDefectNumber}`}
+              </div>
               <div className="text-[11px] text-white/80 truncate">{currentDefect.title}</div>
             </div>
             <button
               type="button"
               onClick={() =>
-                saveDefectDecisionAndAdvance(currentDefect, 'done', {
+                saveDefectDecisionAndAdvance(currentDefect, cameraOverlayMode, {
                   photos: pendingAfterPhotos,
                 })
               }
@@ -1260,7 +1220,9 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
                 <button
                   type="button"
                   onClick={() => fallbackFileInputRef.current?.click()}
-                  className="px-5 py-3 rounded-2xl bg-[#16A34A] text-white text-sm font-bold inline-flex items-center gap-2"
+                  className={`px-5 py-3 rounded-2xl text-white text-sm font-bold inline-flex items-center gap-2 ${
+                    cameraOverlayMode === 'done' ? 'bg-[#16A34A]' : 'bg-[#DC2626]'
+                  }`}
                 >
                   <Camera className="w-5 h-5" />
                   <span>التقاط صورة من كاميرا الجوال</span>
@@ -1277,18 +1239,32 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
             )}
           </div>
 
-          {/* Captured After Photos Thumbnails Strip */}
+          {/* Captured Photos Thumbnails Strip (tap to enlarge) */}
           {pendingAfterPhotos.length > 0 && (
             <div className="px-4 py-2.5 bg-black/85 border-t border-white/10 flex items-center gap-2 overflow-x-auto">
               {pendingAfterPhotos.map((ph, idx) => (
-                <div key={ph.id} className="relative w-14 h-16 rounded-xl overflow-hidden border border-white/30 shrink-0">
+                <div
+                  key={ph.id}
+                  className="relative w-14 h-16 rounded-xl overflow-hidden border border-white/30 shrink-0"
+                >
                   <AnnotatedImage
                     photoUrl={ph.url}
                     photoId={ph.id}
-                    alt={`صورة بعد ${idx + 1}`}
+                    alt={`صورة ${idx + 1}`}
                     workspaceId={workspace.id}
                     reportId={report.id}
-                    className="w-full h-full"
+                    onClick={() =>
+                      setLightboxState({
+                        photos: pendingAfterPhotos.map((p, i) => ({
+                          id: p.id,
+                          url: p.url,
+                          alt: `صورة ${i + 1}`,
+                          caption: `${currentDefect.title} — صورة ${i + 1}`,
+                        })),
+                        initialIndex: idx,
+                      })
+                    }
+                    className="w-full h-full cursor-zoom-in"
                   />
                   <button
                     type="button"
@@ -1310,7 +1286,7 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
             <button
               type="button"
               onClick={() =>
-                saveDefectDecisionAndAdvance(currentDefect, 'done', {
+                saveDefectDecisionAndAdvance(currentDefect, cameraOverlayMode, {
                   photos: pendingAfterPhotos,
                 })
               }
@@ -1324,7 +1300,7 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
               disabled={capturingPhoto}
               onClick={handleCaptureDoneFrame}
               className="w-[70px] h-[70px] rounded-full border-4 border-white flex items-center justify-center active:scale-95 transition-transform disabled:opacity-60"
-              aria-label="التقاط صورة بعد"
+              aria-label="التقاط صورة"
             >
               <span className="w-[54px] h-[54px] rounded-full bg-white flex items-center justify-center">
                 {capturingPhoto && <Loader2 className="w-6 h-6 animate-spin text-[#0F5C4D]" />}
@@ -1335,113 +1311,17 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
               type="button"
               disabled={pendingAfterPhotos.length === 0 || capturingPhoto}
               onClick={() =>
-                saveDefectDecisionAndAdvance(currentDefect, 'done', {
+                saveDefectDecisionAndAdvance(currentDefect, cameraOverlayMode, {
                   photos: pendingAfterPhotos,
                 })
               }
-              className="min-h-[48px] px-4 rounded-2xl bg-[#16A34A] text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-40"
+              className={`min-h-[48px] px-4 rounded-2xl text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-40 ${
+                cameraOverlayMode === 'done' ? 'bg-[#16A34A]' : 'bg-[#DC2626]'
+              }`}
             >
               <Check className="w-4 h-4" />
               <span>حفظ ({pendingAfterPhotos.length})</span>
             </button>
-          </div>
-        </div>
-      )}
-
-      {/* ==================== ONE-TAP REASON SHEET FOR "لم يتم" ==================== */}
-      {showNotDoneSheet && currentDefect && (
-        <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex items-end justify-center"
-          onClick={() => setShowNotDoneSheet(false)}
-        >
-          <div
-            className="w-full max-w-xl bg-white dark:bg-[#131C24] border-t border-[#E2E8F0] dark:border-[#243240] rounded-t-3xl p-5 pb-safe-3 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="w-10 h-1.5 bg-[#CBD5E1] dark:bg-[#334155] rounded-full mx-auto" />
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h3 className="text-base font-display font-bold text-[#DC2626] dark:text-[#F87171]">
-                  لم يتم — اختر السبب بضغطة واحدة
-                </h3>
-                <p className="text-xs text-[#64748B] dark:text-[#94A3B8] truncate">
-                  #{currentDefectNumber} · {currentDefect.title}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowNotDoneSheet(false)}
-                className="min-w-[40px] min-h-[40px] rounded-xl flex items-center justify-center text-[#64748B]"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Optional Photo Attachment Row */}
-            <div className="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-[#F8F9FA] dark:bg-[#0B1117] border border-[#E2E8F0] dark:border-[#243240]">
-              <div className="text-xs text-[#475569] dark:text-[#CBD5E1]">
-                {notDonePhotos.length > 0
-                  ? `تم إرفاق ${notDonePhotos.length} صورة اختيارية`
-                  : 'صورة الوضع الحالي (اختياري)'}
-              </div>
-              <button
-                type="button"
-                disabled={uploadingNotDonePhoto}
-                onClick={() => notDoneFileInputRef.current?.click()}
-                className="px-3 py-1.5 rounded-xl bg-white dark:bg-[#1E293B] border border-[#CBD5E1] dark:border-[#334155] text-xs font-semibold flex items-center gap-1.5"
-              >
-                {uploadingNotDonePhoto ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Camera className="w-3.5 h-3.5 text-[#0F5C4D] dark:text-[#34D399]" />
-                )}
-                <span>{notDonePhotos.length > 0 ? 'إضافة صورة أخرى' : 'التقاط صورة'}</span>
-              </button>
-            </div>
-
-            {/* 6 One-Tap Reason Chips */}
-            <div className="grid grid-cols-2 gap-2.5">
-              {NOT_DONE_REASONS.map((reason) => {
-                const isPartial = reason === 'تم جزئياً';
-                const isOther = reason === 'سبب آخر';
-                return (
-                  <button
-                    key={reason}
-                    type="button"
-                    onClick={() => handlePickNotDoneReason(reason)}
-                    className={`min-h-[48px] px-3 py-2.5 rounded-2xl border text-xs font-bold transition-colors active:scale-[0.98] ${
-                      isPartial
-                        ? 'border-[#D97706]/50 bg-[#FFFBEB] dark:bg-[#451A03]/40 text-[#B45309] dark:text-[#FBBF24]'
-                        : isOther && showOtherReasonInput
-                          ? 'border-[#0F5C4D] bg-[#ECFDF5] dark:bg-[#0F5C4D]/25 text-[#0F5C4D] dark:text-[#34D399]'
-                          : 'border-[#E2E8F0] dark:border-[#243240] bg-[#F8F9FA] dark:bg-[#0B1117] text-[#0F172A] dark:text-[#F1F5F9] hover:border-[#DC2626]'
-                    }`}
-                  >
-                    {reason}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Custom Reason Input (only when "سبب آخر" is tapped) */}
-            {showOtherReasonInput && (
-              <form onSubmit={handleSubmitCustomReason} className="space-y-2.5 pt-1">
-                <input
-                  type="text"
-                  autoFocus
-                  value={customReasonText}
-                  onChange={(e) => setCustomReasonText(e.target.value)}
-                  placeholder="اكتب السبب باختصار..."
-                  className="w-full min-h-[46px] px-3.5 rounded-xl border border-[#CBD5E1] dark:border-[#334155] bg-white dark:bg-[#0B1117] text-sm focus:outline-none focus:border-[#0F5C4D]"
-                />
-                <button
-                  type="submit"
-                  className="w-full min-h-[46px] rounded-xl bg-[#DC2626] text-white text-sm font-bold"
-                >
-                  حفظ السبب والانتقال للتالية
-                </button>
-              </form>
-            )}
           </div>
         </div>
       )}

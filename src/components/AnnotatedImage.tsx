@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ImageOff } from 'lucide-react';
+import { ImageOff, Loader2 } from 'lucide-react';
 import { PhotoAnnotation } from '../types/mudawwin';
 import { resolvePhotoDisplayUrl } from '../lib/photoVault';
 
@@ -29,32 +29,59 @@ export const AnnotatedImage: React.FC<AnnotatedImageProps> = ({
   onClick,
 }) => {
   const [resolvedSrc, setResolvedSrc] = useState<string | null>(null);
+  const [resolving, setResolving] = useState(true);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let active = true;
     setFailed(false);
-    resolvePhotoDisplayUrl(photoUrl, photoId, { workspaceId, reportId, publicVerifyCode }).then((url) => {
-      if (active) setResolvedSrc(url);
-    });
+    setResolving(true);
+    resolvePhotoDisplayUrl(photoUrl, photoId, { workspaceId, reportId, publicVerifyCode })
+      .then((url) => {
+        if (active) {
+          setResolvedSrc(url);
+          setResolving(false);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setResolvedSrc(null);
+          setResolving(false);
+        }
+      });
     return () => {
       active = false;
     };
   }, [photoUrl, photoId, workspaceId, reportId, publicVerifyCode]);
 
+  const isContain = fit === 'contain';
+
+  if (resolving) {
+    return (
+      <div
+        onClick={onClick}
+        className={`flex flex-col items-center justify-center bg-[#0F172A]/10 text-[#64748B] select-none ${
+          isContain ? 'min-w-[200px] min-h-[160px] rounded-2xl p-6' : ''
+        } ${className}`}
+      >
+        <Loader2 className="w-6 h-6 animate-spin opacity-70" />
+      </div>
+    );
+  }
+
   if (!resolvedSrc || failed) {
     return (
       <div
         onClick={onClick}
-        className={`flex flex-col items-center justify-center bg-[#F1F4F6] text-[#64748B] border border-[#E2E8F0] select-none ${className}`}
+        className={`flex flex-col items-center justify-center bg-[#F1F4F6] text-[#64748B] border border-[#E2E8F0] select-none ${
+          isContain ? 'min-w-[220px] min-h-[160px] rounded-2xl p-6' : ''
+        } ${className}`}
       >
         <ImageOff className="w-6 h-6 mb-1.5 opacity-60" />
         <span className="text-[11px]">{alt || 'صورة غير متوفرة'}</span>
       </div>
     );
   }
-
-  const isContain = fit === 'contain';
 
   const mediaElement = (
     <>
@@ -65,7 +92,7 @@ export const AnnotatedImage: React.FC<AnnotatedImageProps> = ({
         onError={() => setFailed(true)}
         className={
           isContain
-            ? 'max-w-full max-h-[76vh] w-auto h-auto object-contain block'
+            ? 'max-w-[92vw] max-h-[76vh] w-auto h-auto object-contain block rounded-lg'
             : 'w-full h-full object-cover block'
         }
       />
