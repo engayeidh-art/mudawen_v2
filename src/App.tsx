@@ -440,7 +440,7 @@ function MudawwinAppShell() {
           onToast={showToast}
         />
         {toast && (
-          <div className="fixed top-16 left-4 right-4 sm:left-auto sm:right-4 sm:max-w-sm z-50 no-print bg-[#0F172A] dark:bg-[#F1F5F9] text-white dark:text-[#0F172A] text-xs font-medium px-4 py-3 rounded-xl shadow-lg text-center">
+          <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:top-16 sm:bottom-auto left-4 right-4 sm:left-auto sm:right-4 sm:max-w-sm z-50 no-print pointer-events-none bg-[#0F172A] dark:bg-[#F1F5F9] text-white dark:text-[#0F172A] text-xs font-medium px-4 py-3 rounded-xl shadow-lg text-center">
             {toast}
           </div>
         )}

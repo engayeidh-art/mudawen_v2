@@ -3,7 +3,10 @@
   "appId": "1:411667952085:web:54109a384d6ad0f3234d5c",
   "apiKey": "AIzaSyDzTJXrl4Nu5zYgtxjYZjICxr6fv4yseAk",
   "authDomain": "mudawen-f8185.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-0c0dae57-1534-45e8-a81d-824e4b201f87",
   "storageBucket": "mudawen-f8185.firebasestorage.app",
   "messagingSenderId": "411667952085",
-  "measurementId": ""
+  "measurementId": "",
+  "oAuthClientId": "411667952085-0jqtli1hkq2h3rrv7r9emr1gc99kkjvj.apps.googleusercontent.com",
+  "recaptchaSiteKey": ""
 }

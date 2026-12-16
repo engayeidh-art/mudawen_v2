@@ -17,6 +17,7 @@ import {
   ExternalLink,
   Eye,
   FolderKanban,
+  FolderUp,
   Home,
   Image as ImageIcon,
   Layers,
@@ -112,6 +113,7 @@ import {
 } from '../lib/aiCopyPasteHelper';
 import { AiCopyPasteModal, AiFillScope } from './AiCopyPasteModal';
 import { AnnotatedImage } from './AnnotatedImage';
+import { BatchPhotoTaggerModal } from './BatchPhotoTaggerModal';
 import { MergeDefectsModal } from './MergeDefectsModal';
 import {
   DesktopLibraryPickerModal,
@@ -204,6 +206,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   const [activeDefectId, setActiveDefectId] = useState<string | null>(null);
   const [smartPasteOpenId, setSmartPasteOpenId] = useState<string | null>(null);
   const [allApprovedNotice, setAllApprovedNotice] = useState(false);
+  const [showBatchPhotoTagger, setShowBatchPhotoTagger] = useState(false);
 
   // Smooth scroll refs for editor container & individual defect cards
   const mainScrollRef = useRef<HTMLElement | null>(null);
@@ -2617,6 +2620,14 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                   </button>
                   <button
                     type="button"
+                    onClick={() => setShowBatchPhotoTagger(true)}
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#0F5C4D]/50 bg-[#F0FDF4] text-[#0F5C4D] hover:bg-[#DCFCE7] text-xs font-semibold whitespace-nowrap transition-colors"
+                  >
+                    <FolderUp className="w-3.5 h-3.5" />
+                    <span>فرز مجلد صور</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setLibraryModalState({ mode: 'new-defect' })}
                     className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#0F5C4D] bg-white text-[#0F5C4D] hover:bg-[#F0FDF4] text-xs font-semibold whitespace-nowrap transition-colors"
                   >
@@ -4269,6 +4280,21 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
             setPdfAutoDownload(false);
             setFollowUpPdfVisit(null);
           }}
+          onToast={onToast}
+        />
+      )}
+
+      {/* Batch Folder / Multi-Photo Guided Tagging Modal (Minimizable to inspect project notes) */}
+      {showBatchPhotoTagger && (
+        <BatchPhotoTaggerModal
+          workspace={workspace}
+          report={report}
+          defects={defects}
+          notesLibrary={notesLibrary}
+          customPhrasebook={customPhrasebook}
+          initialFloor={selectedFloor}
+          initialRoom={selectedRoom !== 'ALL' ? selectedRoom : undefined}
+          onClose={() => setShowBatchPhotoTagger(false)}
           onToast={onToast}
         />
       )}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Download, Share, Smartphone, WifiOff, X } from 'lucide-react';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWA';
 
@@ -121,21 +121,47 @@ export const OfflineIndicator: React.FC<{ positionedForMobile?: boolean }> = ({
   positionedForMobile = false,
 }) => {
   const isOnline = useOnlineStatus();
+  const [dismissed, setDismissed] = useState(false);
 
-  if (isOnline) return null;
+  useEffect(() => {
+    if (isOnline) {
+      setDismissed(false);
+      return;
+    }
+    setDismissed(false);
+    if (!positionedForMobile) return;
+    const timer = window.setTimeout(() => {
+      setDismissed(true);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [isOnline, positionedForMobile]);
+
+  if (isOnline || dismissed) return null;
 
   return (
     <div
-      className={`fixed z-50 no-print flex items-center gap-2 rounded-xl border border-[#D97706]/40 bg-[#FFFBEB] dark:bg-[#291C0B] px-3.5 py-2 text-xs font-medium text-[#92400E] dark:text-[#FCD34D] shadow-sm ${
-        positionedForMobile ? 'top-14 left-3 right-3 justify-center' : 'bottom-4 left-4'
+      className={`fixed z-50 no-print flex items-center gap-2 rounded-xl border border-[#D97706]/40 bg-[#FFFBEB] dark:bg-[#291C0B] px-3 py-2 text-xs font-medium text-[#92400E] dark:text-[#FCD34D] shadow-md ${
+        positionedForMobile
+          ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-3 right-3 justify-between'
+          : 'bottom-4 left-4 max-w-md'
       }`}
     >
-      <WifiOff className="w-4 h-4 shrink-0 text-[#D97706] dark:text-[#FBBF24]" />
-      <span className="truncate">
-        {positionedForMobile
-          ? 'وضع عدم الاتصال — صورك وملاحظاتك تُحفظ محلياً وتُرفع تلقائياً'
-          : 'وضع عدم الاتصال نشط — جميع تعديلاتك وصورك محفوظة محلياً وستتم مزامنتها تلقائياً عند عودة الشبكة'}
-      </span>
+      <div className="flex items-center gap-2 min-w-0">
+        <WifiOff className="w-4 h-4 shrink-0 text-[#D97706] dark:text-[#FBBF24]" />
+        <span className="truncate">
+          {positionedForMobile
+            ? 'وضع عدم الاتصال — صورك وملاحظاتك تُحفظ محلياً وتُرفع تلقائياً'
+            : 'وضع عدم الاتصال نشط — جميع تعديلاتك وصورك محفوظة محلياً وستتم مزامنتها تلقائياً عند عودة الشبكة'}
+        </span>
+      </div>
+      <button
+        type="button"
+        onClick={() => setDismissed(true)}
+        className="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 text-[#92400E]/80 dark:text-[#FCD34D]/80 hover:bg-[#FDE68A]/50 dark:hover:bg-[#78350F]/50 transition-colors"
+        aria-label="إخفاء الإشعار"
+      >
+        <X className="w-3.5 h-3.5" />
+      </button>
     </div>
   );
 };

@@ -9,6 +9,7 @@ import {
   Cloud,
   CloudOff,
   Columns2,
+  FolderUp,
   Moon,
   Pencil,
   Plus,
@@ -62,6 +63,7 @@ import {
 } from '../../lib/mudawwinService';
 import { bindQueuedPhotoToDefect } from '../../lib/photoVault';
 import { AnnotatedImage } from '../AnnotatedImage';
+import { BatchPhotoTaggerModal } from '../BatchPhotoTaggerModal';
 import { LightboxPhotoItem, PhotoLightboxModal } from '../PhotoLightboxModal';
 import { CapturedFieldPhoto, ContinuousCameraView } from './ContinuousCameraView';
 import { FieldDetailedEntryPanel } from './FieldDetailedEntryPanel';
@@ -199,6 +201,8 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     () => (editingDefectId ? defects.find((d) => d.id === editingDefectId) || null : null),
     [defects, editingDefectId]
   );
+
+  const [showBatchPhotoTagger, setShowBatchPhotoTagger] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -1246,6 +1250,17 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              {/* Batch photo folder/gallery tagger */}
+              <button
+                type="button"
+                onClick={() => setShowBatchPhotoTagger(true)}
+                className="min-h-[34px] px-2.5 rounded-xl border border-[#0F5C4D]/40 bg-[#F0FDF4] dark:bg-[#0F5C4D]/20 text-[#0F5C4D] dark:text-[#34D399] text-[11px] font-semibold flex items-center gap-1 transition-colors"
+                title="رفع مجلد أو مجموعة صور وتدوينها صورة بصورة"
+              >
+                <FolderUp className="w-3.5 h-3.5" />
+                <span>فرز صور</span>
+              </button>
+
               {/* Small side button: Detailed Entry hidden behind toggle */}
               <button
                 type="button"
@@ -1704,6 +1719,22 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
           workspaceId={workspace.id}
           reportId={report.id}
           onClose={() => setLightboxState(null)}
+        />
+      )}
+
+      {/* Batch Folder / Multi-Photo Guided Tagging Modal */}
+      {showBatchPhotoTagger && (
+        <BatchPhotoTaggerModal
+          workspace={workspace}
+          report={report}
+          defects={defects}
+          notesLibrary={notesLibrary}
+          customPhrasebook={customPhrasebook}
+          initialFloor={selectedFloor}
+          initialRoom={activeRoomName}
+          isMobileLayout
+          onClose={() => setShowBatchPhotoTagger(false)}
+          onToast={onToast}
         />
       )}
     </div>
