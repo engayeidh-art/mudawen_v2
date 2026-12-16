@@ -12,9 +12,12 @@ import firebaseConfig from '../../firebase-applet-config.json';
 
 // Google sign-in runs through /__/auth on the same site (proxied by the
 // Cloudflare worker to <project>.firebaseapp.com), so the Google screen shows
-// our own domain instead of firebaseapp.com. Local dev keeps the default.
+// our own domain instead of firebaseapp.com. Non-worker hosts (AI Studio preview,
+// localhost, etc.) keep firebaseConfig.authDomain so /__/auth/handler resolves.
+const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
 const host = typeof window !== 'undefined' ? window.location.host : '';
-const useOwnAuthDomain = Boolean(host) && !/^(localhost|127\.0\.0\.1)(:|$)/.test(host);
+const useOwnAuthDomain =
+  Boolean(host) && /(^|\.)mudawen\.app$|(^|\.)workers\.dev$/i.test(hostname);
 const app = initializeApp({
   ...firebaseConfig,
   authDomain: useOwnAuthDomain ? host : firebaseConfig.authDomain,

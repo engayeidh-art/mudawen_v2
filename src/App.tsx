@@ -102,6 +102,8 @@ function MudawwinAppShell() {
   const [isPlatformOwner, setIsPlatformOwner] = useState(false);
 
   const [profileLoaded, setProfileLoaded] = useState(false);
+  const [workspacesLoaded, setWorkspacesLoaded] = useState(false);
+  const [firestoreLoadError, setFirestoreLoadError] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [allWorkspaces, setAllWorkspaces] = useState<Workspace[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('');
@@ -179,6 +181,8 @@ function MudawwinAppShell() {
         setIsPlatformOwner(false);
         setProfile(null);
         setProfileLoaded(false);
+        setWorkspacesLoaded(false);
+        setFirestoreLoadError(null);
         setAllWorkspaces([]);
         setReports([]);
         setClients([]);
@@ -234,6 +238,7 @@ function MudawwinAppShell() {
       },
       (err) => {
         setProfileLoaded(true);
+        setFirestoreLoadError(err instanceof Error ? err.message : 'تعذر قراءة بيانات الحساب من السيرفر.');
         handleFirestoreError(err, OperationType.GET, path);
       }
     );
@@ -243,6 +248,7 @@ function MudawwinAppShell() {
   // Subscribe to engineer workspace + plans/offers/bank settings/notes library
   useEffect(() => {
     if (!authReady || !user) return;
+    setWorkspacesLoaded(false);
 
     const wsQuery = query(
       collection(db, 'workspaces'),
@@ -257,8 +263,13 @@ function MudawwinAppShell() {
         if (list.length > 0) {
           setActiveWorkspaceId((curr) => (curr && list.some((w) => w.id === curr) ? curr : list[0].id));
         }
+        setWorkspacesLoaded(true);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'workspaces')
+      (err) => {
+        setWorkspacesLoaded(true);
+        setFirestoreLoadError(err instanceof Error ? err.message : 'تعذر تحميل مساحة العمل.');
+        handleFirestoreError(err, OperationType.LIST, 'workspaces');
+      }
     );
 
     const unsubPlans = onSnapshot(
@@ -301,6 +312,25 @@ function MudawwinAppShell() {
       unsubLibrary();
     };
   }, [authReady, user]);
+
+  // Direct fallback listener for profile.activeWorkspaceId if workspaces list didn't include it yet
+  useEffect(() => {
+    if (!authReady || !user || !profile?.activeWorkspaceId) return;
+    const wsId = profile.activeWorkspaceId;
+    if (allWorkspaces.some((w) => w.id === wsId)) return;
+    const unsubDirectWs = onSnapshot(
+      doc(db, 'workspaces', wsId),
+      (snap) => {
+        if (snap.exists()) {
+          const ws = { id: snap.id, ...(snap.data() as Omit<Workspace, 'id'>) };
+          setAllWorkspaces((prev) => (prev.some((w) => w.id === ws.id) ? prev : [...prev, ws]));
+          setActiveWorkspaceId((curr) => curr || ws.id);
+        }
+      },
+      () => {}
+    );
+    return unsubDirectWs;
+  }, [authReady, user, profile?.activeWorkspaceId, allWorkspaces]);
 
   // Subscribe to workspace-scoped reports, clients, and custom phrasebook
   useEffect(() => {
@@ -384,13 +414,39 @@ function MudawwinAppShell() {
     );
   }
 
-  // 2. Auth Loading State
-  if (!authReady || (user && !profileLoaded)) {
+  // 2. Auth Loading State (Wait for BOTH profile AND workspaces before deciding onboarding!)
+  if (!authReady || (user && (!profileLoaded || !workspacesLoaded))) {
     return (
       <div className="min-h-screen bg-[#F8F9FA] flex items-center justify-center">
         <div className="text-center space-y-2">
           <div className="text-lg font-display font-bold text-[#0F172A]">مدوّن — المكتب</div>
           <div className="text-xs text-[#64748B]">جاري تجهيز مساحة العمل والذاكرة المحلية...</div>
+        </div>
+      </div>
+    );
+  }
+
+  // 2.5. Firestore Load Error Screen (Never fall through to OnboardingScreen on permission errors!)
+  if (user && firestoreLoadError) {
+    return (
+      <div className="min-h-screen bg-[#F8F9FA] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white border border-[#E2E8F0] rounded-2xl p-6 text-center space-y-4 shadow-sm">
+          <div className="text-base font-display font-bold text-[#DC2626]">
+            تعذر الاتصال بقاعدة البيانات
+          </div>
+          <p className="text-xs text-[#475569] leading-relaxed">
+            لم نتمكن من تحميل بيانات حسابك أو مساحة العمل بسبب صلاحيات قاعدة البيانات أو الاتصال.
+          </p>
+          <div className="text-[11px] font-mono text-[#64748B] bg-[#F8FAFC] border border-[#E2E8F0] rounded-xl p-2.5 break-all" dir="ltr">
+            {firestoreLoadError}
+          </div>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="w-full min-h-[44px] rounded-xl bg-[#0F5C4D] hover:bg-[#0B463B] text-white text-xs font-bold"
+          >
+            إعادة المحاولة
+          </button>
         </div>
       </div>
     );
