@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  CloudUpload,
   FolderUp,
   Image as ImageIcon,
   Images,
@@ -13,6 +15,7 @@ import {
   Maximize2,
   Minimize2,
   Plus,
+  RefreshCw,
   RotateCcw,
   SkipForward,
   Trash2,
@@ -80,8 +83,29 @@ type SearchSuggestionItem =
       isCustom: boolean;
     };
 
+interface BackgroundSaveJob {
+  jobId: string;
+  photos: QueuedBatchPhoto[];
+  floor: string;
+  room: string;
+  roomKey: string;
+  title: string;
+  section: SectionName;
+  component: string;
+  actionType: ReturnType<typeof normalizeActionType>;
+  findingType: ReturnType<typeof normalizeFindingType>;
+  description: string;
+  recommendation: string;
+  sbcCode: string;
+  isCustom?: boolean;
+  alsoAddToPhrasebook?: boolean;
+  orderIndex: number;
+  status: 'queued' | 'processing' | 'done' | 'failed' | 'cancelled';
+  createdDefectId?: string;
+}
+
 interface UndoBatchAction {
-  defectId: string;
+  jobId: string;
   title: string;
   floor: string;
   room: string;
@@ -103,6 +127,9 @@ export interface BatchPhotoTaggerModalProps {
 }
 
 const IMAGE_EXT_REGEX = /\.(jpe?g|png|webp|gif|bmp|heic|heif|avif)$/i;
+const MAX_CONCURRENT_BG_JOBS = 2;
+const FILMSTRIP_BEFORE = 4;
+const FILMSTRIP_AFTER = 8;
 
 function isValidImageFile(file: File): boolean {
   if (!file) return false;
@@ -123,7 +150,9 @@ function normalizeArabicText(text: string): string {
 async function extractFilesFromDataTransfer(dataTransfer: DataTransfer): Promise<File[]> {
   const items = Array.from(dataTransfer.items || []);
   const hasEntryApi = items.some(
-    (item) => typeof (item as DataTransferItem & { webkitGetAsEntry?: () => unknown }).webkitGetAsEntry === 'function'
+    (item) =>
+      typeof (item as DataTransferItem & { webkitGetAsEntry?: () => unknown })
+        .webkitGetAsEntry === 'function'
   );
 
   if (!hasEntryApi) {
@@ -148,7 +177,6 @@ async function extractFilesFromDataTransfer(dataTransfer: DataTransfer): Promise
     } else if (entry.isDirectory) {
       const reader = entry.createReader();
       await new Promise<void>((resolve) => {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const readBatch = () => {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           reader.readEntries(async (entries: any[]) => {
@@ -205,6 +233,29 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
   const [zoomedPhotoUrl, setZoomedPhotoUrl] = useState<string | null>(null);
   const [confirmCloseOpen, setConfirmCloseOpen] = useState(false);
 
+  // Non-blocking background save queue state (summary counts only for 60fps UI!)
+  const [pendingJobsCount, setPendingJobsCount] = useState(0);
+  const [failedJobsCount, setFailedJobsCount] = useState(0);
+  const jobsRef = useRef<BackgroundSaveJob[]>([]);
+  const activeWorkersRef = useRef(0);
+  const nextOrderIndexRef = useRef(defects.length);
+  const phrasebookRef = useRef(customPhrasebook);
+  const reportRef = useRef(report);
+
+  useEffect(() => {
+    phrasebookRef.current = customPhrasebook;
+  }, [customPhrasebook]);
+
+  useEffect(() => {
+    reportRef.current = report;
+  }, [report]);
+
+  useEffect(() => {
+    if (defects.length > nextOrderIndexRef.current) {
+      nextOrderIndexRef.current = defects.length;
+    }
+  }, [defects.length]);
+
   // Sticky Floor & Room selection (stays locked until engineer changes it!)
   const floorRoomTree = useMemo(
     () => buildFloorRoomTree(report, defects),
@@ -254,24 +305,200 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
   const [selectedSection, setSelectedSection] = useState<SectionName>('تشطيبات');
   const [selectedComponent, setSelectedComponent] = useState<string>('');
   const [titleInput, setTitleInput] = useState('');
-  const [saving, setSaving] = useState(false);
   const [flashedKey, setFlashedKey] = useState<string | null>(null);
   const [undoBanner, setUndoBanner] = useState<UndoBatchAction | null>(null);
 
   const folderInputRef = useRef<HTMLInputElement | null>(null);
   const filesInputRef = useRef<HTMLInputElement | null>(null);
   const undoTimerRef = useRef<number | null>(null);
+  const flashTimerRef = useRef<number | null>(null);
   const createdUrlsRef = useRef<Set<string>>(new Set());
+  const decodedUrlsRef = useRef<Set<string>>(new Set());
 
-  // Cleanup all object URLs on unmount
+  // Cleanup all object URLs & timers on unmount
   useEffect(() => {
     const urls = createdUrlsRef.current;
     return () => {
       if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+      if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
       urls.forEach((url) => URL.revokeObjectURL(url));
       urls.clear();
     };
   }, []);
+
+  // Warn before closing browser tab if background uploads are still in flight
+  useEffect(() => {
+    if (pendingJobsCount === 0) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [pendingJobsCount]);
+
+  // Sync summary counters from jobsRef
+  const syncJobCounters = useCallback(() => {
+    let pending = 0;
+    let failed = 0;
+    for (const j of jobsRef.current) {
+      if (j.status === 'queued' || j.status === 'processing') pending += 1;
+      else if (j.status === 'failed') failed += 1;
+    }
+    setPendingJobsCount(pending);
+    setFailedJobsCount(failed);
+  }, []);
+
+  // Background queue processor (concurrency = 2, non-blocking, supports mid-flight Undo cancellation!)
+  const pumpBackgroundQueue = useCallback(() => {
+    const runNext = async () => {
+      if (activeWorkersRef.current >= MAX_CONCURRENT_BG_JOBS) return;
+      const job = jobsRef.current.find((j) => j.status === 'queued');
+      if (!job) return;
+
+      job.status = 'processing';
+      activeWorkersRef.current += 1;
+      syncJobCounters();
+
+      try {
+        // Yield 1 frame so instant UI transition renders smoothly before canvas compression starts
+        await new Promise((r) => window.setTimeout(r, 16));
+        if ((job.status as string) === 'cancelled') return;
+
+        // Compress & save locally + kick off cloud upload
+        const uploadResults = await Promise.all(
+          job.photos.map((item) => saveAndUploadPhoto(workspace.id, report.id, item.file))
+        );
+
+        if ((job.status as string) === 'cancelled') return;
+
+        const defectPhotos: DefectPhoto[] = uploadResults
+          .slice(0, MAX_DEFECT_PHOTOS)
+          .map((res) => ({
+            id: res.photoId,
+            url: res.downloadUrl || `local://${res.photoId}`,
+            storagePath: res.storagePath || '',
+            syncState: res.syncState,
+            createdAt: Date.now(),
+          }));
+        const primary = defectPhotos[0];
+
+        const newDefectId = await addDefectToReport(workspace.id, report.id, {
+          floor: job.floor,
+          room: job.room,
+          component: job.component || '',
+          category: job.section,
+          section: job.section,
+          actionType: job.actionType,
+          findingType: job.findingType,
+          title: job.title.slice(0, 180),
+          description: (job.description || '').slice(0, 2000),
+          sbcCode: (job.sbcCode || '').slice(0, 60),
+          severity: actionTypeToLegacySeverity(job.actionType),
+          recommendation: (job.recommendation || '').slice(0, 1500),
+          resolutionStatus: 'open',
+          reviewComment: '',
+          photoId: primary?.id || '',
+          photoUrl: primary?.url || '',
+          photoStoragePath: primary?.storagePath || '',
+          photoSyncState: primary?.syncState || 'synced',
+          photos: defectPhotos,
+          afterPhotoId: '',
+          afterPhotoUrl: '',
+          afterPhotoStoragePath: '',
+          afterPhotoSyncState: 'synced',
+          annotations: [],
+          orderIndex: job.orderIndex,
+          ...(job.isCustom ? { isCustom: true } : {}),
+        });
+
+        job.createdDefectId = newDefectId;
+
+        // If user clicked Undo while addDefectToReport was in flight, clean up the created defect
+        if ((job.status as string) === 'cancelled') {
+          await deleteDefectItem(workspace.id, report.id, newDefectId).catch(() => {});
+          return;
+        }
+
+        await Promise.all(
+          defectPhotos.map((p, index) =>
+            bindQueuedPhotoToDefect(p.id, newDefectId, index === 0 ? 'before' : 'gallery')
+          )
+        );
+
+        if (job.alsoAddToPhrasebook) {
+          const targetNormTitle = normalizeArabicText(job.title);
+          const targetComp = (job.component || '').trim();
+          const alreadyExists = phrasebookRef.current.some(
+            (t) =>
+              normalizeArabicText(t.title) === targetNormTitle &&
+              normalizeSection(t.section || t.category) === job.section &&
+              (t.component || '').trim() === targetComp
+          );
+          if (!alreadyExists) {
+            addCustomPhrasebookTemplate(workspace.id, {
+              title: job.title,
+              section: job.section,
+              component: targetComp,
+              actionType: job.actionType,
+              findingType: job.findingType,
+              description: '',
+              recommendation: '',
+              sbcCode: '',
+              isCustom: true,
+            }).catch(() => {});
+          }
+        }
+
+        const latestReport = reportRef.current;
+        if ((latestReport.inspectedCleanRooms || []).includes(job.roomKey)) {
+          await toggleInspectedCleanRoom(
+            workspace.id,
+            latestReport,
+            job.floor,
+            job.room,
+            false
+          ).catch(() => {});
+        }
+
+        if ((job.status as string) !== 'cancelled') {
+          job.status = 'done';
+        }
+      } catch (err) {
+        console.error('BatchPhotoTagger background save error:', err);
+        if ((job.status as string) !== 'cancelled') {
+          job.status = 'failed';
+        }
+      } finally {
+        activeWorkersRef.current = Math.max(0, activeWorkersRef.current - 1);
+        syncJobCounters();
+        // Kick next queued item immediately
+        void runNext();
+      }
+    };
+
+    while (
+      activeWorkersRef.current < MAX_CONCURRENT_BG_JOBS &&
+      jobsRef.current.some((j) => j.status === 'queued')
+    ) {
+      void runNext();
+    }
+  }, [workspace.id, report.id, syncJobCounters]);
+
+  const handleRetryFailedJobs = () => {
+    let requeued = 0;
+    for (const j of jobsRef.current) {
+      if (j.status === 'failed') {
+        j.status = 'queued';
+        requeued += 1;
+      }
+    }
+    if (requeued > 0) {
+      syncJobCounters();
+      pumpBackgroundQueue();
+      onToast(`جاري إعادة محاولة حفظ ${requeued} ملاحظة...`);
+    }
+  };
 
   // Ensure selectedFloor and selectedRoom stay valid if tree updates
   useEffect(() => {
@@ -280,7 +507,9 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
     if (!matchFloor) {
       const preferred = floorRoomTree.find((g) => g.floor === 'الدور الأرضي') || floorRoomTree[0];
       setSelectedFloor(preferred.floor);
-      setSelectedRoom(preferred.isSingleSpace ? preferred.floor : preferred.rooms[0] || preferred.floor);
+      setSelectedRoom(
+        preferred.isSingleSpace ? preferred.floor : preferred.rooms[0] || preferred.floor
+      );
       return;
     }
     if (matchFloor.isSingleSpace) {
@@ -302,6 +531,28 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
     }
   }, [queue.length, currentIndex, extraSelectedIds.length]);
 
+  // Pre-decode next 3 photos + previous 1 photo in memory for 0ms instant transitions!
+  useEffect(() => {
+    if (queue.length === 0) return;
+    const indicesToPreload = [
+      currentIndex + 1,
+      currentIndex + 2,
+      currentIndex + 3,
+      currentIndex - 1,
+    ];
+    for (const idx of indicesToPreload) {
+      if (idx < 0 || idx >= queue.length) continue;
+      const url = queue[idx]?.previewUrl;
+      if (!url || decodedUrlsRef.current.has(url)) continue;
+      decodedUrlsRef.current.add(url);
+      const img = new Image();
+      img.src = url;
+      if (typeof img.decode === 'function') {
+        img.decode().catch(() => {});
+      }
+    }
+  }, [queue, currentIndex]);
+
   const activeFloorObj = useMemo(
     () => floorRoomTree.find((g) => g.floor === selectedFloor) || floorRoomTree[0],
     [floorRoomTree, selectedFloor]
@@ -312,11 +563,6 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
     : selectedRoom || activeFloorObj?.rooms[0] || activeFloorObj?.floor || 'الصالة';
 
   const activeRoomKey = `${selectedFloor}::${activeRoomName}`;
-
-  const cleanRoomSet = useMemo(
-    () => new Set(report.inspectedCleanRooms || []),
-    [report.inspectedCleanRooms]
-  );
 
   const getRoomSpaceType = (floor: string, room: string): SpaceType => {
     const saved = report.roomSpaceTypes?.[`${floor}::${room}`];
@@ -370,7 +616,6 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
     return counts;
   }, [notesLibrary, roomComponents]);
 
-  // If current section has 0 components for newly chosen room, auto-pick first available section
   useEffect(() => {
     if (sectionCounts[selectedSection] === 0) {
       const fallback = SECTIONS.find((s) => sectionCounts[s] > 0);
@@ -483,10 +728,27 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
     return [currentPhoto, ...extras].slice(0, MAX_DEFECT_PHOTOS);
   }, [currentPhoto, extraSelectedIds, queue]);
 
+  // Windowed filmstrip slice (only renders up to 13 thumbnails around currentIndex -> zero DOM/memory lag!)
+  const filmstripWindow = useMemo(() => {
+    if (queue.length <= 1) return { start: 0, end: 0, items: [] as { item: QueuedBatchPhoto; index: number }[] };
+    const start = Math.max(0, currentIndex - FILMSTRIP_BEFORE);
+    const end = Math.min(queue.length, currentIndex + FILMSTRIP_AFTER + 1);
+    const items: { item: QueuedBatchPhoto; index: number }[] = [];
+    for (let i = start; i < end; i += 1) {
+      items.push({ item: queue[i], index: i });
+    }
+    return { start, end, items };
+  }, [queue, currentIndex]);
+
   // Keyboard navigation when expanded and not typing
   useEffect(() => {
-    if (isMinimized || queue.length <= 1 || zoomedPhotoUrl) return;
+    if (isMinimized || queue.length <= 1) return;
     const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && zoomedPhotoUrl) {
+        setZoomedPhotoUrl(null);
+        return;
+      }
+      if (zoomedPhotoUrl) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -513,9 +775,15 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
   const sortPhotos = (items: QueuedBatchPhoto[], mode: 'name' | 'time'): QueuedBatchPhoto[] => {
     const copy = [...items];
     if (mode === 'time') {
-      copy.sort((a, b) => a.lastModified - b.lastModified || a.name.localeCompare(b.name, undefined, { numeric: true }));
+      copy.sort(
+        (a, b) =>
+          a.lastModified - b.lastModified ||
+          a.name.localeCompare(b.name, undefined, { numeric: true })
+      );
     } else {
-      copy.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+      copy.sort((a, b) =>
+        a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+      );
     }
     return copy;
   };
@@ -543,7 +811,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
     const sortedNew = sortPhotos(mapped, sortBy);
     setQueue((prev) => [...prev, ...sortedNew]);
     setTotalLoadedCount((prev) => prev + sortedNew.length);
-    onToast(`تم تحميل ${sortedNew.length} صورة جاهزة للفرز والتدوين`);
+    onToast(`تم تحميل ${sortedNew.length} صورة جاهزة للفرز السريع`);
   };
 
   const handleToggleSort = (mode: 'name' | 'time') => {
@@ -659,8 +927,17 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
     setExtraSelectedIds((prev) => prev.filter((id) => id !== removeId));
   };
 
-  // Core save helper: uploads active photo(s), creates defect with sticky Floor & Room, advances to next photo!
-  const commitTaggedDefect = async (params: {
+  const triggerBriefFlash = (key: string) => {
+    setFlashedKey(key);
+    if (flashTimerRef.current) window.clearTimeout(flashTimerRef.current);
+    flashTimerRef.current = window.setTimeout(() => {
+      setFlashedKey((curr) => (curr === key ? null : curr));
+    }, 220);
+  };
+
+  // ZERO-WAIT Optimistic Enqueue: advances to next photo in <1ms and processes save/upload in background!
+  const enqueueTaggedDefect = (params: {
+    flashKey?: string;
     title: string;
     section: SectionName;
     component: string;
@@ -672,134 +949,67 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
     isCustom?: boolean;
     alsoAddToPhrasebook?: boolean;
   }) => {
-    if (saving || activeBatchPhotos.length === 0) return;
+    if (activeBatchPhotos.length === 0) return;
+
     const photosToAttach = [...activeBatchPhotos];
     const usedIds = new Set(photosToAttach.map((p) => p.id));
     const savedAtIndex = currentIndex;
+    const jobId = `bg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const orderIndex = nextOrderIndexRef.current;
+    nextOrderIndexRef.current += 1;
 
-    setSaving(true);
-    try {
-      // Upload / persist locally all selected photos in parallel
-      const uploadResults = await Promise.all(
-        photosToAttach.map((item) =>
-          saveAndUploadPhoto(workspace.id, report.id, item.file)
-        )
-      );
+    if (params.flashKey) triggerBriefFlash(params.flashKey);
 
-      const defectPhotos: DefectPhoto[] = uploadResults.slice(0, MAX_DEFECT_PHOTOS).map((res) => ({
-        id: res.photoId,
-        url: res.downloadUrl || `local://${res.photoId}`,
-        storagePath: res.storagePath || '',
-        syncState: res.syncState,
-        createdAt: Date.now(),
-      }));
-      const primary = defectPhotos[0];
+    // 1. Instant UI advance (0ms wait!) while keeping sticky Floor & Room locked
+    setQueue((prev) => prev.filter((item) => !usedIds.has(item.id)));
+    setExtraSelectedIds([]);
+    setTaggedNotesCount((c) => c + 1);
+    setTitleInput('');
 
-      const newDefectId = await addDefectToReport(workspace.id, report.id, {
-        floor: selectedFloor,
-        room: activeRoomName,
-        component: params.component || '',
-        category: params.section,
-        section: params.section,
-        actionType: params.actionType,
-        findingType: params.findingType,
-        title: params.title.slice(0, 180),
-        description: (params.description || '').slice(0, 2000),
-        sbcCode: (params.sbcCode || '').slice(0, 60),
-        severity: actionTypeToLegacySeverity(params.actionType),
-        recommendation: (params.recommendation || '').slice(0, 1500),
-        resolutionStatus: 'open',
-        reviewComment: '',
-        photoId: primary?.id || '',
-        photoUrl: primary?.url || '',
-        photoStoragePath: primary?.storagePath || '',
-        photoSyncState: primary?.syncState || 'synced',
-        photos: defectPhotos,
-        afterPhotoId: '',
-        afterPhotoUrl: '',
-        afterPhotoStoragePath: '',
-        afterPhotoSyncState: 'synced',
-        annotations: [],
-        orderIndex: defects.length,
-        ...(params.isCustom ? { isCustom: true } : {}),
-      });
+    // 2. Push to background processing queue
+    const job: BackgroundSaveJob = {
+      jobId,
+      photos: photosToAttach,
+      floor: selectedFloor,
+      room: activeRoomName,
+      roomKey: activeRoomKey,
+      title: params.title,
+      section: params.section,
+      component: params.component,
+      actionType: params.actionType,
+      findingType: params.findingType,
+      description: params.description,
+      recommendation: params.recommendation,
+      sbcCode: params.sbcCode,
+      isCustom: params.isCustom,
+      alsoAddToPhrasebook: params.alsoAddToPhrasebook,
+      orderIndex,
+      status: 'queued',
+    };
+    jobsRef.current.push(job);
+    syncJobCounters();
+    pumpBackgroundQueue();
 
-      await Promise.all(
-        defectPhotos.map((p, index) =>
-          bindQueuedPhotoToDefect(p.id, newDefectId, index === 0 ? 'before' : 'gallery')
-        )
-      );
-
-      if (params.alsoAddToPhrasebook) {
-        const targetNormTitle = normalizeArabicText(params.title);
-        const targetComp = (params.component || '').trim();
-        const alreadyExists = customPhrasebook.some(
-          (t) =>
-            normalizeArabicText(t.title) === targetNormTitle &&
-            normalizeSection(t.section || t.category) === params.section &&
-            (t.component || '').trim() === targetComp
-        );
-        if (!alreadyExists) {
-          addCustomPhrasebookTemplate(workspace.id, {
-            title: params.title,
-            section: params.section,
-            component: targetComp,
-            actionType: params.actionType,
-            findingType: params.findingType,
-            description: '',
-            recommendation: '',
-            sbcCode: '',
-            isCustom: true,
-          }).catch(() => {});
-        }
-      }
-
-      if (cleanRoomSet.has(activeRoomKey)) {
-        await toggleInspectedCleanRoom(
-          workspace.id,
-          report,
-          selectedFloor,
-          activeRoomName,
-          false
-        ).catch(() => {});
-      }
-
-      // Advance cleanly: remove tagged photo(s) from remaining queue while KEEPING sticky Floor & Room!
-      setQueue((prev) => {
-        const next = prev.filter((item) => !usedIds.has(item.id));
-        return next;
-      });
-      setExtraSelectedIds([]);
-      setTaggedNotesCount((c) => c + 1);
-      setTitleInput('');
-
-      // Show Undo banner for 6s
-      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
-      setUndoBanner({
-        defectId: newDefectId,
-        title: params.title,
-        floor: selectedFloor,
-        room: activeRoomName,
-        restoredPhotos: photosToAttach,
-        insertIndex: savedAtIndex,
-      });
-      undoTimerRef.current = window.setTimeout(() => {
-        setUndoBanner(null);
-      }, 6500);
-    } catch (err) {
-      console.error('BatchPhotoTagger commit error:', err);
-      onToast('تعذر حفظ الملاحظة، حاول مرة أخرى');
-    } finally {
-      setSaving(false);
-      setFlashedKey(null);
-    }
+    // 3. Instant Undo banner (cancels queued/in-flight job OR deletes created defect)
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    setUndoBanner({
+      jobId,
+      title: params.title,
+      floor: selectedFloor,
+      room: activeRoomName,
+      restoredPhotos: photosToAttach,
+      insertIndex: savedAtIndex,
+    });
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoBanner(null);
+    }, 6500);
   };
 
-  const handleTapPreset = async (finding: LibraryFindingItem, idx: number) => {
-    if (saving || !activeComponent || !currentPhoto) return;
+  const handleTapPreset = (finding: LibraryFindingItem, idx: number) => {
+    if (!activeComponent || !currentPhoto) return;
     const key = `${activeComponent}::${selectedSection}::${idx}`;
-    setFlashedKey(key);
-    await commitTaggedDefect({
+    enqueueTaggedDefect({
+      flashKey: key,
       title: finding.title,
       section: normalizeSection(finding.section),
       component: activeComponent,
@@ -811,14 +1021,14 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
     });
   };
 
-  const handleTapSuggestion = async (item: SearchSuggestionItem) => {
-    if (saving || !currentPhoto) return;
-    setFlashedKey(item.key);
+  const handleTapSuggestion = (item: SearchSuggestionItem) => {
+    if (!currentPhoto) return;
     if (item.kind === 'library') {
       const sec = normalizeSection(item.finding.section);
       setSelectedSection(sec);
       setSelectedComponent(item.component);
-      await commitTaggedDefect({
+      enqueueTaggedDefect({
+        flashKey: item.key,
         title: item.finding.title,
         section: sec,
         component: item.component,
@@ -833,7 +1043,8 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
       const comp = item.template.component || activeComponent || '';
       setSelectedSection(sec);
       if (comp) setSelectedComponent(comp);
-      await commitTaggedDefect({
+      enqueueTaggedDefect({
+        flashKey: item.key,
         title: item.template.title,
         section: sec,
         component: comp,
@@ -847,11 +1058,11 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
     }
   };
 
-  const handleSubmitCustom = async (e?: React.FormEvent) => {
+  const handleSubmitCustom = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const clean = titleInput.trim();
-    if (!clean || saving || !currentPhoto) return;
-    await commitTaggedDefect({
+    if (!clean || !currentPhoto) return;
+    enqueueTaggedDefect({
       title: clean,
       section: selectedSection,
       component: activeComponent || '',
@@ -865,30 +1076,37 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
     });
   };
 
-  const handleUndoLast = async () => {
+  const handleUndoLast = () => {
     if (!undoBanner) return;
     const action = undoBanner;
     setUndoBanner(null);
     if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
 
-    try {
-      await deleteDefectItem(workspace.id, report.id, action.defectId);
-      setQueue((prev) => {
-        const next = [...prev];
-        const safeIndex = Math.min(action.insertIndex, next.length);
-        next.splice(safeIndex, 0, ...action.restoredPhotos);
-        return next;
-      });
-      setCurrentIndex(action.insertIndex);
-      setTaggedNotesCount((c) => Math.max(0, c - 1));
-      onToast('تم التراجع وإرجاع الصورة إلى قائمة الفرز');
-    } catch {
-      onToast('تعذر التراجع عن الملاحظة');
+    // Mark job cancelled synchronously
+    const job = jobsRef.current.find((j) => j.jobId === action.jobId);
+    if (job) {
+      const alreadyCreatedId = job.createdDefectId;
+      job.status = 'cancelled';
+      syncJobCounters();
+      if (alreadyCreatedId) {
+        deleteDefectItem(workspace.id, report.id, alreadyCreatedId).catch(() => {});
+      }
     }
+
+    // Restore photo(s) back to their exact spot in queue immediately!
+    setQueue((prev) => {
+      const next = [...prev];
+      const safeIndex = Math.min(action.insertIndex, next.length);
+      next.splice(safeIndex, 0, ...action.restoredPhotos);
+      return next;
+    });
+    setCurrentIndex(action.insertIndex);
+    setTaggedNotesCount((c) => Math.max(0, c - 1));
+    onToast('تم التراجع وإرجاع الصورة فوراً');
   };
 
   const handleRequestClose = () => {
-    if (queue.length > 0 && !confirmCloseOpen) {
+    if ((queue.length > 0 || pendingJobsCount > 0) && !confirmCloseOpen) {
       setConfirmCloseOpen(true);
       return;
     }
@@ -923,20 +1141,19 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
     </>
   );
 
-  // MINIMIZED FLOATING BAR — lets the engineer inspect all project notes freely and resume anytime!
+  // MINIMIZED FLOATING BAR — lets the engineer inspect all project notes freely while background saves keep running!
   if (isMinimized) {
     return (
       <>
         {hiddenInputs}
         <div
-          className={`fixed z-50 no-print left-3 right-3 sm:left-6 sm:right-auto sm:w-[410px] ${
+          className={`fixed z-50 no-print left-3 right-3 sm:left-6 sm:right-auto sm:w-[430px] ${
             isMobileLayout
               ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))]'
               : 'bottom-5'
           }`}
         >
           <div className="bg-white dark:bg-[#131C24] border-2 border-[#0F5C4D] rounded-2xl shadow-2xl p-2.5 flex items-center gap-3">
-            {/* Current photo thumbnail or folder badge */}
             {currentPhoto ? (
               <button
                 type="button"
@@ -955,18 +1172,28 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
               </button>
             ) : (
               <div className="w-12 h-12 rounded-xl bg-[#0F5C4D]/10 text-[#0F5C4D] dark:text-[#34D399] flex items-center justify-center shrink-0">
-                <Images className="w-5 h-5" />
+                {pendingJobsCount > 0 ? (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                ) : (
+                  <Images className="w-5 h-5" />
+                )}
               </div>
             )}
 
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="text-xs font-bold text-[#0F172A] dark:text-[#F1F5F9] truncate">
                   فرز مجلد الصور
                 </span>
                 <span className="px-1.5 py-0.5 rounded bg-[#0F5C4D]/10 text-[#0F5C4D] dark:text-[#34D399] text-[10px] font-mono font-bold shrink-0">
                   {queue.length > 0 ? `متبقي ${queue.length}` : 'مكتمل'}
                 </span>
+                {pendingJobsCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded bg-[#FEF3C7] text-[#92400E] text-[10px] font-bold flex items-center gap-1 shrink-0">
+                    <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                    <span>حفظ ({pendingJobsCount})</span>
+                  </span>
+                )}
               </div>
               <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8] truncate mt-0.5 flex items-center gap-1">
                 <MapPin className="w-3 h-3 shrink-0 text-[#0F5C4D] dark:text-[#34D399]" />
@@ -987,7 +1214,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
               <button
                 type="button"
                 onClick={() => setIsMinimized(false)}
-                className="min-h-[38px] px-3 rounded-xl bg-[#0F5C4D] hover:bg-[#0B463B] text-white text-xs font-bold flex items-center gap-1.5 transition-colors"
+                className="min-h-[38px] px-3 rounded-xl bg-[#0F5C4D] hover:bg-[#0B463B] text-white text-xs font-bold flex items-center gap-1.5 transition-colors active:scale-95"
               >
                 <Maximize2 className="w-3.5 h-3.5" />
                 <span>استكمال</span>
@@ -1006,7 +1233,11 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
 
           {confirmCloseOpen && (
             <div className="mt-2 bg-[#0F172A] text-white rounded-xl p-3 shadow-xl flex items-center justify-between gap-2 text-xs">
-              <span>متبقي {queue.length} صورة لم تُدوَّن. هل تريد إغلاق الفرز؟</span>
+              <span>
+                {pendingJobsCount > 0
+                  ? `جاري حفظ ${pendingJobsCount} ملاحظة بالخلفية. يفضّل الانتظار ثوانٍ قبل الإغلاق.`
+                  : `متبقي ${queue.length} صورة لم تُدوَّن. هل تريد إغلاق الفرز؟`}
+              </span>
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
@@ -1045,14 +1276,14 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
       {hiddenInputs}
 
       <div className="w-full max-w-4xl h-full sm:h-[94vh] bg-[#F8F9FA] dark:bg-[#0B1117] text-[#0F172A] dark:text-[#F1F5F9] sm:rounded-2xl border-0 sm:border border-[#CBD5E1] dark:border-[#243240] shadow-2xl flex flex-col overflow-hidden">
-        {/* 1. TOP HEADER BAR — Progress + Minimize to Project Notes + Add More + Close */}
+        {/* 1. TOP HEADER BAR — Progress + Live Background Queue Pill + Minimize + Add More + Close */}
         <div className="bg-white dark:bg-[#131C24] border-b border-[#E2E8F0] dark:border-[#243240] px-3 sm:px-4 py-2.5 pt-safe flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-[#0F5C4D]/10 text-[#0F5C4D] dark:text-[#34D399] flex items-center justify-center shrink-0">
               <FolderUp className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <h2 className="text-sm font-display font-bold truncate">
                   فرز وتدوين مجلد الصور
                 </h2>
@@ -1063,23 +1294,48 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                 )}
                 {taggedNotesCount > 0 && (
                   <span className="px-2 py-0.5 rounded-lg bg-[#DCFCE7] dark:bg-[#16A34A]/20 text-[#15803D] dark:text-[#4ADE80] text-[10.5px] font-bold shrink-0">
-                    تم تدوين {taggedNotesCount}
+                    دُوّنت {taggedNotesCount}
                   </span>
+                )}
+
+                {/* Non-blocking Background Queue Status Pill */}
+                {pendingJobsCount > 0 ? (
+                  <span className="px-2 py-0.5 rounded-lg bg-[#FFFBEB] dark:bg-[#291C0B] border border-[#F59E0B]/40 text-[#92400E] dark:text-[#FCD34D] text-[10.5px] font-bold flex items-center gap-1 shrink-0">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    <span>جاري الحفظ بالخلفية ({pendingJobsCount})</span>
+                  </span>
+                ) : taggedNotesCount > 0 && failedJobsCount === 0 ? (
+                  <span className="px-2 py-0.5 rounded-lg bg-[#F0FDF4] dark:bg-[#0F5C4D]/20 text-[#15803D] dark:text-[#4ADE80] text-[10.5px] font-semibold flex items-center gap-1 shrink-0">
+                    <CloudUpload className="w-3 h-3" />
+                    <span>تم حفظ الكل ✓</span>
+                  </span>
+                ) : null}
+
+                {failedJobsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleRetryFailedJobs}
+                    className="px-2 py-0.5 rounded-lg bg-[#FEF2F2] border border-[#FCA5A5] text-[#DC2626] hover:bg-[#FEE2E2] text-[10.5px] font-bold flex items-center gap-1 shrink-0"
+                    title="إعادة محاولة حفظ الملاحظات المتعثرة"
+                  >
+                    <AlertCircle className="w-3 h-3" />
+                    <span>تعثر ({failedJobsCount})</span>
+                    <RefreshCw className="w-2.5 h-2.5" />
+                  </button>
                 )}
               </div>
               <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] truncate hidden sm:block">
-                اختر الدور والفراغ بالأعلى (يبقى ثابتاً حتى تغيّره) ثم اختر الملاحظة بالأسفل لحفظ الصورة والانتقال للتالية تلقائياً
+                اضغط الملاحظة للانتقال الفوري للصورة التالية بينما يتم الضغط والحفظ بالخلفية تلقائياً
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {/* Clickable Project Notes counter — minimizes directly to inspect written notes */}
             <button
               type="button"
               onClick={() => setIsMinimized(true)}
-              className="min-h-[34px] px-2.5 rounded-xl border border-[#0F5C4D]/40 bg-[#F0FDF4] dark:bg-[#0F5C4D]/20 text-[#0F5C4D] dark:text-[#34D399] hover:bg-[#DCFCE7] dark:hover:bg-[#0F5C4D]/30 text-xs font-bold flex items-center gap-1.5 transition-colors"
-              title="تصغير النافذة لمراجعة الملاحظات المكتوبة بالمشروع مع حفظ مكانك"
+              className="min-h-[34px] px-2.5 rounded-xl border border-[#0F5C4D]/40 bg-[#F0FDF4] dark:bg-[#0F5C4D]/20 text-[#0F5C4D] dark:text-[#34D399] hover:bg-[#DCFCE7] dark:hover:bg-[#0F5C4D]/30 text-xs font-bold flex items-center gap-1.5 transition-colors active:scale-95"
+              title="تصغير النافذة لمراجعة الملاحظات المكتوبة بالمشروع مع استمرار الحفظ بالخلفية"
             >
               <Minimize2 className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">تصغير لعرض الملاحظات</span>
@@ -1093,7 +1349,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
               <button
                 type="button"
                 onClick={() => filesInputRef.current?.click()}
-                className="min-h-[34px] px-2.5 rounded-xl border border-[#CBD5E1] dark:border-[#334155] bg-white dark:bg-[#0B1117] text-[#334155] dark:text-[#CBD5E1] hover:border-[#0F5C4D] text-xs font-semibold flex items-center gap-1"
+                className="min-h-[34px] px-2.5 rounded-xl border border-[#CBD5E1] dark:border-[#334155] bg-white dark:bg-[#0B1117] text-[#334155] dark:text-[#CBD5E1] hover:border-[#0F5C4D] text-xs font-semibold flex items-center gap-1 active:scale-95 transition-transform"
                 title="إضافة صور إضافية إلى القائمة"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -1112,11 +1368,13 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
           </div>
         </div>
 
-        {/* Confirm close bar if remaining untagged photos */}
+        {/* Confirm close bar if remaining photos OR in-flight background jobs */}
         {confirmCloseOpen && (
           <div className="bg-[#FFFBEB] dark:bg-[#291C0B] border-b border-[#F59E0B]/40 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[#92400E] dark:text-[#FCD34D] shrink-0">
             <span className="font-medium">
-              ما زال لديك <strong>{queue.length}</strong> صورة في القائمة. يمكنك تصغير الصفحة بدلاً من الإغلاق للاحتفاظ بها.
+              {pendingJobsCount > 0
+                ? `جاري حفظ ${pendingJobsCount} ملاحظة بالخلفية حالياً. يمكنك تصغير الصفحة لتكتمل العملية بأمان.`
+                : `ما زال لديك ${queue.length} صورة في القائمة. يمكنك تصغير الصفحة بدلاً من الإغلاق للاحتفاظ بها.`}
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -1163,7 +1421,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                   key={group.floor}
                   type="button"
                   onClick={() => handleSelectFloor(group.floor)}
-                  className={`min-h-[30px] px-2.5 rounded-lg text-[11.5px] font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors ${
+                  className={`min-h-[30px] px-2.5 rounded-lg text-[11.5px] font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all duration-100 active:scale-95 ${
                     active
                       ? 'bg-[#0F5C4D] text-white shadow-xs'
                       : 'bg-[#F1F4F6] dark:bg-[#1E293B] text-[#334155] dark:text-[#CBD5E1] hover:bg-[#E2E8F0] dark:hover:bg-[#334155]'
@@ -1173,7 +1431,9 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                   {cnt > 0 && (
                     <span
                       className={`px-1 rounded text-[10px] font-mono ${
-                        active ? 'bg-white/20 text-white' : 'bg-white dark:bg-[#0B1117] text-[#0F5C4D] dark:text-[#34D399]'
+                        active
+                          ? 'bg-white/20 text-white'
+                          : 'bg-white dark:bg-[#0B1117] text-[#0F5C4D] dark:text-[#34D399]'
                       }`}
                     >
                       {cnt}
@@ -1188,7 +1448,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                 setAddingFloor((v) => !v);
                 setAddingRoom(false);
               }}
-              className="min-h-[30px] px-2 rounded-lg border border-dashed border-[#0F5C4D]/50 text-[#0F5C4D] dark:text-[#34D399] text-[11px] font-semibold whitespace-nowrap shrink-0 flex items-center gap-0.5"
+              className="min-h-[30px] px-2 rounded-lg border border-dashed border-[#0F5C4D]/50 text-[#0F5C4D] dark:text-[#34D399] text-[11px] font-semibold whitespace-nowrap shrink-0 flex items-center gap-0.5 active:scale-95 transition-transform"
             >
               <Plus className="w-3 h-3" />
               <span>دور</span>
@@ -1210,16 +1470,14 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                     key={rm}
                     type="button"
                     onClick={() => handleSelectRoom(rm)}
-                    className={`min-h-[30px] px-2.5 rounded-lg text-[11.5px] font-semibold whitespace-nowrap shrink-0 flex items-center gap-1 transition-colors border ${
+                    className={`min-h-[30px] px-2.5 rounded-lg text-[11.5px] font-semibold whitespace-nowrap shrink-0 flex items-center gap-1 transition-all duration-100 active:scale-95 border ${
                       active
                         ? 'bg-[#0F172A] dark:bg-[#F1F5F9] text-white dark:text-[#0F172A] border-[#0F172A] dark:border-[#F1F5F9]'
                         : 'bg-white dark:bg-[#0B1117] text-[#334155] dark:text-[#CBD5E1] border-[#E2E8F0] dark:border-[#243240] hover:border-[#0F5C4D]'
                     }`}
                   >
                     <span>{rm}</span>
-                    {cnt > 0 && (
-                      <span className="font-mono text-[10px] opacity-80">({cnt})</span>
-                    )}
+                    {cnt > 0 && <span className="font-mono text-[10px] opacity-80">({cnt})</span>}
                   </button>
                 );
               })}
@@ -1231,7 +1489,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                   setNewRoomName('');
                   setNewRoomSpaceType(inferSpaceTypeFromRoom(selectedFloor, ''));
                 }}
-                className="min-h-[30px] px-2 rounded-lg border border-dashed border-[#0F5C4D]/50 text-[#0F5C4D] dark:text-[#34D399] text-[11px] font-semibold whitespace-nowrap shrink-0 flex items-center gap-0.5"
+                className="min-h-[30px] px-2 rounded-lg border border-dashed border-[#0F5C4D]/50 text-[#0F5C4D] dark:text-[#34D399] text-[11px] font-semibold whitespace-nowrap shrink-0 flex items-center gap-0.5 active:scale-95 transition-transform"
               >
                 <Plus className="w-3 h-3" />
                 <span>فراغ</span>
@@ -1320,7 +1578,10 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0F5C4D]/10 text-[#0F5C4D] dark:text-[#34D399] font-bold truncate">
                 <MapPin className="w-3 h-3 shrink-0" />
                 <span className="truncate">
-                  مثبّت: {selectedFloor === activeRoomName ? selectedFloor : `${selectedFloor} › ${activeRoomName}`}
+                  مثبّت:{' '}
+                  {selectedFloor === activeRoomName
+                    ? selectedFloor
+                    : `${selectedFloor} › ${activeRoomName}`}
                 </span>
               </span>
               <select
@@ -1337,12 +1598,15 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
               </select>
             </div>
             <span className="text-[10.5px] text-[#64748B] dark:text-[#94A3B8] shrink-0">
-              ملاحظات الفراغ: <strong className="font-mono text-[#0F172A] dark:text-[#F1F5F9]">{activeRoomDefectCount}</strong>
+              ملاحظات الفراغ:{' '}
+              <strong className="font-mono text-[#0F172A] dark:text-[#F1F5F9]">
+                {activeRoomDefectCount}
+              </strong>
             </span>
           </div>
         </div>
 
-        {/* 3. MIDDLE PHOTO STAGE (Upload Dropzone OR Photo-by-Photo Viewer OR Completion Card) */}
+        {/* 3. MIDDLE PHOTO STAGE (Upload Dropzone OR Instant Photo-by-Photo Viewer OR Completion Card) */}
         <div className="flex-1 min-h-0 flex flex-col overflow-hidden relative">
           {isDraggingOver && (
             <div className="absolute inset-0 z-30 bg-[#0F5C4D]/90 text-white flex flex-col items-center justify-center gap-2 pointer-events-none">
@@ -1352,19 +1616,31 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
           )}
 
           {queue.length === 0 ? (
-            /* Empty / Completed State */
             <div className="flex-1 flex flex-col items-center justify-center p-6 text-center overflow-y-auto">
               {totalLoadedCount > 0 ? (
                 <div className="max-w-md w-full bg-white dark:bg-[#131C24] border border-[#16A34A]/40 rounded-2xl p-6 space-y-4 shadow-sm">
                   <div className="w-14 h-14 rounded-2xl bg-[#DCFCE7] dark:bg-[#16A34A]/20 text-[#16A34A] dark:text-[#4ADE80] flex items-center justify-center mx-auto">
-                    <CheckCircle2 className="w-8 h-8" />
+                    {pendingJobsCount > 0 ? (
+                      <Loader2 className="w-8 h-8 animate-spin text-[#0F5C4D]" />
+                    ) : (
+                      <CheckCircle2 className="w-8 h-8" />
+                    )}
                   </div>
-                  <div className="space-y-1">
+                  <div className="space-y-1.5">
                     <h3 className="text-base font-display font-bold">
-                      اكتمل فرز جميع صور المجلد!
+                      {pendingJobsCount > 0
+                        ? 'اكتمل الفرز — جاري إنهاء الحفظ بالخلفية...'
+                        : 'اكتمل فرز وحفظ جميع صور المجلد!'}
                     </h3>
                     <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-                      تم تدوين <strong className="font-mono text-[#0F5C4D] dark:text-[#34D399]">{taggedNotesCount}</strong> ملاحظة جديدة في هذا المشروع (إجمالي ملاحظات المشروع الآن: <strong className="font-mono">{defects.length}</strong>).
+                      تم تدوين{' '}
+                      <strong className="font-mono text-[#0F5C4D] dark:text-[#34D399]">
+                        {taggedNotesCount}
+                      </strong>{' '}
+                      ملاحظة في هذه الجلسة
+                      {pendingJobsCount > 0
+                        ? ` (متبقي ${pendingJobsCount} جاري حفظها ورفعها بالخلفية الآن).`
+                        : ` (إجمالي ملاحظات المشروع الآن: ${defects.length}).`}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
@@ -1376,14 +1652,25 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                       <FolderUp className="w-4 h-4 text-[#0F5C4D] dark:text-[#34D399]" />
                       <span>رفع مجلد آخر</span>
                     </button>
-                    <button
-                      type="button"
-                      onClick={onClose}
-                      className="min-h-[42px] px-5 rounded-xl bg-[#0F5C4D] hover:bg-[#0B463B] text-white text-xs font-bold flex items-center gap-1.5"
-                    >
-                      <Check className="w-4 h-4" />
-                      <span>إغلاق ومراجعة المشروع</span>
-                    </button>
+                    {pendingJobsCount > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setIsMinimized(true)}
+                        className="min-h-[42px] px-5 rounded-xl bg-[#0F5C4D] hover:bg-[#0B463B] text-white text-xs font-bold flex items-center gap-1.5"
+                      >
+                        <Minimize2 className="w-4 h-4" />
+                        <span>تصغير ومراجعة المشروع أثناء الحفظ</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={onClose}
+                        className="min-h-[42px] px-5 rounded-xl bg-[#0F5C4D] hover:bg-[#0B463B] text-white text-xs font-bold flex items-center gap-1.5"
+                      >
+                        <Check className="w-4 h-4" />
+                        <span>إغلاق ومراجعة المشروع</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -1396,7 +1683,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                       ارفع مجلد صور الفحص كامل دفعة واحدة
                     </h3>
                     <p className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
-                      ستظهر لك الصور <strong>صورة صورة</strong>، تختار الدور والفراغ بالأعلى (يبقى ثابتاً حتى تغيّره)، ثم تختار الملاحظة بالأسفل بنفس ترتيب التصوير السريع — ويمكنك تصغير الصفحة في أي لحظة لمراجعة ملاحظات المشروع.
+                      ستظهر لك الصور <strong>صورة صورة</strong> بانتقال فوري، تختار الدور والفراغ بالأعلى (يبقى ثابتاً حتى تغيّره)، ثم تضغط الملاحظة بالأسفل فتنتقل للتالية فوراً بينما يتم الضغط والحفظ بالخلفية تلقائياً.
                     </p>
                   </div>
 
@@ -1404,7 +1691,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                     <button
                       type="button"
                       onClick={() => folderInputRef.current?.click()}
-                      className="min-h-[46px] px-4 rounded-xl bg-[#0F5C4D] hover:bg-[#0B463B] text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors shadow-sm"
+                      className="min-h-[46px] px-4 rounded-xl bg-[#0F5C4D] hover:bg-[#0B463B] text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors shadow-sm active:scale-95"
                     >
                       <FolderUp className="w-4 h-4 shrink-0" />
                       <span>اختيار مجلد صور كامل</span>
@@ -1412,7 +1699,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                     <button
                       type="button"
                       onClick={() => filesInputRef.current?.click()}
-                      className="min-h-[46px] px-4 rounded-xl border border-[#0F5C4D] bg-[#F0FDF4] dark:bg-[#0F5C4D]/20 text-[#0F5C4D] dark:text-[#34D399] hover:bg-[#DCFCE7] text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+                      className="min-h-[46px] px-4 rounded-xl border border-[#0F5C4D] bg-[#F0FDF4] dark:bg-[#0F5C4D]/20 text-[#0F5C4D] dark:text-[#34D399] hover:bg-[#DCFCE7] text-xs font-bold flex items-center justify-center gap-2 transition-colors active:scale-95"
                     >
                       <Images className="w-4 h-4 shrink-0" />
                       <span>اختيار مجموعة صور</span>
@@ -1426,20 +1713,20 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
               )}
             </div>
           ) : (
-            /* Active Photo-by-Photo Stage */
+            /* Active Instant Photo-by-Photo Stage */
             <div className="flex-1 min-h-0 flex flex-col bg-[#0F172A] relative overflow-hidden">
-              {/* Floating Undo Banner */}
+              {/* Floating Instant Undo Banner */}
               {undoBanner && (
                 <div className="absolute top-2.5 inset-x-3 z-20 flex justify-center pointer-events-none">
                   <div className="pointer-events-auto bg-[#0F172A]/95 border border-[#16A34A]/50 text-white rounded-xl px-3 py-1.5 shadow-xl flex items-center gap-2.5 text-xs">
                     <CheckCircle2 className="w-4 h-4 text-[#4ADE80] shrink-0" />
                     <span className="truncate max-w-[220px] sm:max-w-[340px]">
-                      حُفظت: <strong>{undoBanner.title}</strong> ({undoBanner.room})
+                      أُضيفت: <strong>{undoBanner.title}</strong> ({undoBanner.room})
                     </span>
                     <button
                       type="button"
                       onClick={handleUndoLast}
-                      className="px-2 py-0.5 rounded-lg bg-[#0F5C4D] hover:bg-[#16A34A] text-white font-bold flex items-center gap-1 shrink-0"
+                      className="px-2 py-0.5 rounded-lg bg-[#0F5C4D] hover:bg-[#16A34A] text-white font-bold flex items-center gap-1 shrink-0 active:scale-95 transition-transform"
                     >
                       <RotateCcw className="w-3 h-3" />
                       <span>تراجع</span>
@@ -1448,7 +1735,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                 </div>
               )}
 
-              {/* Photo Top Utility Overlay (Filename + Sort + Skip + Discard) */}
+              {/* Photo Top Utility Bar */}
               <div className="px-3 py-1.5 bg-black/50 text-white/90 flex items-center justify-between gap-2 text-[11px] shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <ImageIcon className="w-3.5 h-3.5 text-[#34D399] shrink-0" />
@@ -1475,7 +1762,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                     <button
                       type="button"
                       onClick={handleSkipCurrent}
-                      className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10.5px] font-semibold flex items-center gap-1 transition-colors"
+                      className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[10.5px] font-semibold flex items-center gap-1 transition-colors active:scale-95"
                       title="تخطي هذه الصورة مؤقتاً والانتقال للتالية"
                     >
                       <SkipForward className="w-3 h-3" />
@@ -1485,7 +1772,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                   <button
                     type="button"
                     onClick={handleDiscardCurrent}
-                    className="px-2 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/40 text-red-200 text-[10.5px] font-semibold flex items-center gap-1 transition-colors"
+                    className="px-2 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/40 text-red-200 text-[10.5px] font-semibold flex items-center gap-1 transition-colors active:scale-95"
                     title="إزالة هذه الصورة من قائمة الفرز بدون تسجيل ملاحظة"
                   >
                     <Trash2 className="w-3 h-3" />
@@ -1494,7 +1781,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                 </div>
               </div>
 
-              {/* Main Focused Photo Canvas */}
+              {/* Main Focused Photo Canvas (Zero blocking spinner!) */}
               <div className="flex-1 min-h-0 relative flex items-center justify-center p-2">
                 {currentPhoto && (
                   <button
@@ -1504,8 +1791,10 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                     title="انقر لتكبير الصورة"
                   >
                     <img
+                      key={currentPhoto.id}
                       src={currentPhoto.previewUrl}
                       alt={currentPhoto.name}
+                      decoding="sync"
                       className="max-h-full max-w-full object-contain rounded-lg shadow-lg select-none"
                     />
                     <span className="absolute bottom-2 left-2 px-2 py-1 rounded-lg bg-black/65 text-white text-[10.5px] font-medium flex items-center gap-1 opacity-80 group-hover:opacity-100 transition-opacity">
@@ -1515,7 +1804,6 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                   </button>
                 )}
 
-                {/* Prev / Next Navigation Arrows */}
                 {queue.length > 1 && (
                   <>
                     <button
@@ -1524,7 +1812,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                         setCurrentIndex((idx) => (idx - 1 >= 0 ? idx - 1 : queue.length - 1));
                         setExtraSelectedIds([]);
                       }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center transition-colors"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center transition-all active:scale-90"
                       aria-label="الصورة السابقة"
                     >
                       <ChevronRight className="w-5 h-5" />
@@ -1535,39 +1823,44 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                         setCurrentIndex((idx) => (idx + 1 < queue.length ? idx + 1 : 0));
                         setExtraSelectedIds([]);
                       }}
-                      className="absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center transition-colors"
+                      className="absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center transition-all active:scale-90"
                       aria-label="الصورة التالية"
                     >
                       <ChevronLeft className="w-5 h-5" />
                     </button>
                   </>
                 )}
-
-                {saving && (
-                  <div className="absolute inset-0 bg-black/45 flex items-center justify-center z-20">
-                    <div className="bg-white dark:bg-[#131C24] text-[#0F172A] dark:text-[#F1F5F9] px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 text-xs font-bold">
-                      <Loader2 className="w-4 h-4 animate-spin text-[#0F5C4D]" />
-                      <span>جاري حفظ الملاحظة والصورة...</span>
-                    </div>
-                  </div>
-                )}
               </div>
 
-              {/* Compact Filmstrip (jump between photos OR tick + to attach extra angle to same note) */}
+              {/* Windowed Filmstrip (only renders nearby ~13 thumbnails for ultra-fast smooth rendering!) */}
               {queue.length > 1 && (
-                <div className="px-3 py-1.5 bg-black/65 border-t border-white/10 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
-                  {queue.map((item, idx) => {
-                    const isCurrent = idx === currentIndex;
+                <div className="px-3 py-1.5 bg-black/65 border-t border-white/10 flex items-center justify-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                  {filmstripWindow.start > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCurrentIndex(Math.max(0, filmstripWindow.start - 1));
+                        setExtraSelectedIds([]);
+                      }}
+                      className="h-11 px-2 rounded-lg bg-white/10 hover:bg-white/20 text-white/85 text-[10px] font-mono shrink-0"
+                      title="صور سابقة"
+                    >
+                      +{filmstripWindow.start}
+                    </button>
+                  )}
+
+                  {filmstripWindow.items.map(({ item, index }) => {
+                    const isCurrent = index === currentIndex;
                     const isExtra = extraSelectedIds.includes(item.id);
                     return (
                       <div key={item.id} className="relative shrink-0">
                         <button
                           type="button"
                           onClick={() => {
-                            setCurrentIndex(idx);
+                            setCurrentIndex(index);
                             setExtraSelectedIds((prev) => prev.filter((id) => id !== item.id));
                           }}
-                          className={`w-11 h-11 rounded-lg overflow-hidden border-2 transition-all block ${
+                          className={`w-11 h-11 rounded-lg overflow-hidden border-2 transition-all duration-100 block ${
                             isCurrent
                               ? 'border-[#34D399] scale-105 ring-2 ring-[#34D399]/40'
                               : isExtra
@@ -1579,8 +1872,9 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                           <img
                             src={item.previewUrl}
                             alt={item.name}
-                            className="w-full h-full object-cover"
+                            decoding="async"
                             loading="lazy"
+                            className="w-full h-full object-cover"
                           />
                         </button>
                         {!isCurrent && (
@@ -1590,7 +1884,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                               e.stopPropagation();
                               handleToggleExtraPhoto(item.id);
                             }}
-                            className={`absolute -top-1 -left-1 w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center shadow ${
+                            className={`absolute -top-1 -left-1 w-4 h-4 rounded-full text-[9px] font-bold flex items-center justify-center shadow transition-transform active:scale-90 ${
                               isExtra
                                 ? 'bg-[#FBBF24] text-[#0F172A]'
                                 : 'bg-black/80 text-white hover:bg-[#0F5C4D]'
@@ -1601,40 +1895,56 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                                 : 'إرفاق هذه الصورة أيضاً مع الملاحظة الحالية'
                             }
                           >
-                            {isExtra ? <Check className="w-2.5 h-2.5" /> : <Plus className="w-2.5 h-2.5" />}
+                            {isExtra ? (
+                              <Check className="w-2.5 h-2.5" />
+                            ) : (
+                              <Plus className="w-2.5 h-2.5" />
+                            )}
                           </button>
                         )}
                       </div>
                     );
                   })}
+
+                  {filmstripWindow.end < queue.length && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCurrentIndex(Math.min(queue.length - 1, filmstripWindow.end));
+                        setExtraSelectedIds([]);
+                      }}
+                      className="h-11 px-2 rounded-lg bg-white/10 hover:bg-white/20 text-white/85 text-[10px] font-mono shrink-0"
+                      title="صور لاحقة"
+                    >
+                      +{queue.length - filmstripWindow.end}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
           )}
         </div>
 
-        {/* 4. BOTTOM QUICK-ADD DEFECT PICKER — Exact same order & UX as FieldCameraQuickAddOverlay */}
+        {/* 4. BOTTOM QUICK-ADD DEFECT PICKER — Zero-wait instant 1-tap saving (exact FieldCameraQuickAddOverlay order!) */}
         {queue.length > 0 && (
           <div className="bg-white dark:bg-[#131C24] border-t border-[#E2E8F0] dark:border-[#243240] px-3 sm:px-4 pt-2.5 pb-3 pb-safe-3 shrink-0">
             <div className="max-w-3xl mx-auto space-y-2">
-              {/* Row 1: Freehand Title / Search Input + Save Button */}
+              {/* Row 1: Freehand Title / Search Input + Instant Save Button */}
               <form onSubmit={handleSubmitCustom} className="flex items-center gap-2">
                 <input
                   type="text"
                   value={titleInput}
                   onChange={(e) => setTitleInput(e.target.value)}
                   placeholder="العنوان أو ابحث بالكتابة..."
-                  disabled={saving}
                   className="flex-1 min-w-0 h-10 px-3 rounded-xl border border-[#CBD5E1] dark:border-[#243240] bg-[#F8F9FA] dark:bg-[#0B1117] text-xs font-medium text-[#0F172A] dark:text-[#F1F5F9] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#0F5C4D]"
                 />
                 {hasTypedTitle && (
                   <button
                     type="submit"
-                    disabled={saving}
-                    className="h-10 px-4 rounded-xl bg-[#0F5C4D] hover:bg-[#0B463B] text-white text-xs font-bold flex items-center gap-1 shrink-0 active:scale-95 transition-transform disabled:opacity-50"
+                    className="h-10 px-4 rounded-xl bg-[#0F5C4D] hover:bg-[#0B463B] text-white text-xs font-bold flex items-center gap-1 shrink-0 active:scale-95 transition-transform duration-100"
                   >
                     <Check className="w-4 h-4" />
-                    <span>{saving ? '...' : 'حفظ'}</span>
+                    <span>حفظ</span>
                   </button>
                 )}
               </form>
@@ -1648,9 +1958,8 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                       <button
                         key={item.key}
                         type="button"
-                        disabled={saving}
                         onClick={() => handleTapSuggestion(item)}
-                        className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-[11px] font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 active:scale-[0.97] transition-all ${
+                        className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-[11px] font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 active:scale-[0.95] transition-all duration-100 ${
                           isFlashed
                             ? 'border-[#16A34A] bg-[#DCFCE7] text-[#15803D]'
                             : item.isCustom
@@ -1670,9 +1979,8 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
 
                   <button
                     type="button"
-                    disabled={saving}
                     onClick={() => handleSubmitCustom()}
-                    className="min-h-[34px] px-2.5 py-1 rounded-xl border-2 border-[#9333EA] bg-[#FAF5FF] dark:bg-[#9333EA]/20 text-[#7E22CE] dark:text-[#E9D5FF] text-[11px] font-bold whitespace-nowrap shrink-0 flex items-center gap-1 active:scale-[0.97]"
+                    className="min-h-[34px] px-2.5 py-1 rounded-xl border-2 border-[#9333EA] bg-[#FAF5FF] dark:bg-[#9333EA]/20 text-[#7E22CE] dark:text-[#E9D5FF] text-[11px] font-bold whitespace-nowrap shrink-0 flex items-center gap-1 active:scale-[0.95] transition-transform duration-100"
                   >
                     <span>+ إضافة «{trimmedTitle}»</span>
                   </button>
@@ -1689,7 +1997,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                       key={sec}
                       type="button"
                       onClick={() => setSelectedSection(sec)}
-                      className={`h-8 rounded-lg text-[11px] font-bold transition-colors flex items-center justify-center gap-1 ${
+                      className={`h-8 rounded-lg text-[11px] font-bold transition-all duration-100 active:scale-[0.97] flex items-center justify-center gap-1 ${
                         active
                           ? 'bg-[#0F5C4D] text-white shadow-xs'
                           : count === 0
@@ -1718,7 +2026,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                           key={comp}
                           type="button"
                           onClick={() => setSelectedComponent(comp)}
-                          className={`min-h-[34px] px-2 py-1 rounded-lg border text-[11px] font-semibold leading-tight text-center transition-colors truncate ${
+                          className={`min-h-[34px] px-2 py-1 rounded-lg border text-[11px] font-semibold leading-tight text-center transition-all duration-100 active:scale-[0.96] truncate ${
                             isSelected
                               ? 'bg-[#0F172A] dark:bg-[#F1F5F9] border-[#0F172A] dark:border-[#F1F5F9] text-white dark:text-[#0F172A]'
                               : 'bg-[#F8F9FA] dark:bg-[#0B1117] border-[#E2E8F0] dark:border-[#243240] text-[#334155] dark:text-[#CBD5E1] hover:border-[#0F5C4D]'
@@ -1730,7 +2038,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                     })}
                   </div>
 
-                  {/* Row 4: Preset Finding Chips (1-tap instant save -> advances to next photo!) */}
+                  {/* Row 4: Preset Finding Chips (0ms instant advance + background save!) */}
                   {presetFindings.length > 0 && (
                     <div className="pt-1 border-t border-[#F1F4F6] dark:border-[#1E293B]">
                       <div
@@ -1747,9 +2055,8 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                             <button
                               key={key}
                               type="button"
-                              disabled={saving}
                               onClick={() => handleTapPreset(finding, idx)}
-                              className={`min-h-[36px] px-2.5 py-1.5 rounded-xl border text-right text-[11px] font-semibold leading-snug transition-all active:scale-[0.97] flex items-center justify-between gap-1.5 ${
+                              className={`min-h-[36px] px-2.5 py-1.5 rounded-xl border text-right text-[11px] font-semibold leading-snug transition-all duration-100 active:scale-[0.96] flex items-center justify-between gap-1.5 ${
                                 useHorizontalFindings ? 'max-w-[220px]' : ''
                               } ${
                                 isFlashed
