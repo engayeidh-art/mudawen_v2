@@ -9,6 +9,7 @@ import {
 } from '../../types/mudawwin';
 import {
   SECTIONS,
+  SECTION_COLORS,
   getPickerSpaceGroups,
   getFindingsForComponent,
   normalizeSection,
@@ -247,6 +248,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
     await onSaveCustom(clean, selectedSection, activeComponent);
   };
 
+  const sectionColor = SECTION_COLORS[selectedSection];
   const trimmedTitle = titleInput.trim();
   const hasTypedTitle = trimmedTitle.length > 0;
   const showSuggestions = trimmedTitle.length >= 2;
@@ -254,8 +256,20 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
   const useHorizontalFindings = presetFindings.length > 6;
 
   return (
+    <>
+    {/* Dim the camera behind; a tap there goes back to the camera (never snaps a photo) */}
     <div
-      className="fixed inset-x-0 bottom-0 z-[70] bg-white dark:bg-[#131C24] text-[#0F172A] dark:text-[#F1F5F9] rounded-t-3xl border-t border-[#E2E8F0] dark:border-[#243240] shadow-2xl px-3.5 pt-2.5 pb-safe-3 overflow-hidden"
+      className="fixed inset-0 z-[69] bg-black/35"
+      onClick={(e) => {
+        e.stopPropagation();
+        if (!saving) onClose();
+      }}
+      onPointerDown={(e) => e.stopPropagation()}
+      aria-hidden="true"
+    />
+    {/* Card raised off the bottom edge so the note chips sit in the thumb zone (mid / just below mid) */}
+    <div
+      className="fixed inset-x-2 bottom-[calc(17vh+env(safe-area-inset-bottom))] z-[70] max-h-[76vh] overflow-y-auto overscroll-contain bg-white dark:bg-[#131C24] text-[#0F172A] dark:text-[#F1F5F9] rounded-3xl border border-[#E2E8F0] dark:border-[#243240] shadow-2xl px-3.5 pt-2.5 pb-3"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="max-w-lg mx-auto space-y-2">
@@ -369,6 +383,14 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
                   type="button"
                   disabled={saving}
                   onClick={() => handleTapSuggestion(item)}
+                  style={
+                    !isFlashed && item.kind === 'library'
+                      ? {
+                          borderRightColor: SECTION_COLORS[normalizeSection(item.finding.section)].hex,
+                          borderRightWidth: 4,
+                        }
+                      : undefined
+                  }
                   className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-[11px] font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 active:scale-[0.97] transition-all ${
                     isFlashed
                       ? 'border-[#16A34A] bg-[#DCFCE7] text-[#15803D]'
@@ -409,12 +431,19 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
                 key={sec}
                 type="button"
                 onClick={() => onChangeSection(sec)}
-                className={`h-8 rounded-lg text-[11px] font-bold transition-colors flex items-center justify-center gap-1 ${
+                style={
                   active
-                    ? 'bg-[#0F5C4D] text-white shadow-xs'
+                    ? { backgroundColor: SECTION_COLORS[sec].hex }
+                    : count === 0
+                    ? undefined
+                    : { color: SECTION_COLORS[sec].hex }
+                }
+                className={`h-9 rounded-lg text-[11px] font-bold transition-colors flex items-center justify-center gap-1 ${
+                  active
+                    ? 'text-white shadow-xs'
                     : count === 0
                     ? 'text-[#94A3B8] dark:text-[#475569]'
-                    : 'text-[#334155] dark:text-[#CBD5E1]'
+                    : ''
                 }`}
               >
                 <span>{sec}</span>
@@ -434,7 +463,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
           <>
             <div
               className={`grid grid-cols-3 gap-1 ${
-                showAllSpaces ? 'max-h-[28vh] overflow-y-auto overscroll-contain' : ''
+                'max-h-[19vh] overflow-y-auto overscroll-contain'
               }`}
             >
               {filteredGroups.map((group) => (
@@ -451,9 +480,14 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
                     key={comp}
                     type="button"
                     onClick={() => onChangeComponent(comp)}
-                    className={`min-h-[34px] px-2 py-1 rounded-lg border text-[11px] font-semibold leading-tight text-center transition-colors truncate ${
+                    style={
                       isSelected
-                        ? 'bg-[#0F172A] dark:bg-[#F1F5F9] border-[#0F172A] dark:border-[#F1F5F9] text-white dark:text-[#0F172A]'
+                        ? { backgroundColor: sectionColor.hex, borderColor: sectionColor.hex }
+                        : { borderRightColor: sectionColor.hex }
+                    }
+                    className={`min-h-[36px] px-2 py-1 rounded-lg border border-r-[3px] text-[11px] font-semibold leading-tight text-center transition-colors truncate ${
+                      isSelected
+                        ? 'text-white'
                         : 'bg-[#F8F9FA] dark:bg-[#0B1117] border-[#E2E8F0] dark:border-[#243240] text-[#334155] dark:text-[#CBD5E1]'
                     }`}
                   >
@@ -484,12 +518,17 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
                         type="button"
                         disabled={saving}
                         onClick={() => handleTapPreset(finding, idx)}
-                        className={`min-h-[36px] px-2.5 py-1.5 rounded-xl border text-right text-[11px] font-semibold leading-snug transition-all active:scale-[0.97] flex items-center justify-between gap-1.5 ${
+                        style={
+                          isFlashed
+                            ? undefined
+                            : { borderRightColor: sectionColor.hex, backgroundColor: sectionColor.soft }
+                        }
+                        className={`min-h-[42px] px-2.5 py-1.5 rounded-xl border border-r-4 text-right text-[11px] font-semibold leading-snug transition-all active:scale-[0.97] flex items-center justify-between gap-1.5 ${
                           useHorizontalFindings ? 'max-w-[205px]' : ''
                         } ${
                           isFlashed
                             ? 'border-[#16A34A] bg-[#DCFCE7] dark:bg-[#16A34A]/25 text-[#15803D] dark:text-[#4ADE80]'
-                            : 'border-[#CBD5E1] dark:border-[#243240] bg-[#F8F9FA] dark:bg-[#0B1117] text-[#0F172A] dark:text-[#F1F5F9] hover:border-[#0F5C4D]'
+                            : 'border-[#CBD5E1] dark:border-[#243240] text-[#0F172A] dark:text-[#F1F5F9]'
                         }`}
                       >
                         <span className="line-clamp-2">{finding.title}</span>
@@ -504,5 +543,6 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
         )}
       </div>
     </div>
+    </>
   );
 };

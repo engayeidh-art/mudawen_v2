@@ -347,6 +347,18 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     );
   };
 
+  // Keep the last component open when moving to another floor/room, if it exists there
+  // for the active section (so repeated notes on the same component need no re-pick)
+  const keepComponentIfAvailable = (
+    spaceType: SpaceType,
+    comp: string | null | undefined,
+    sec: SectionName | null
+  ): boolean => {
+    if (!comp || !sec) return false;
+    if (!getPickerComponents(notesLibrary, spaceType, showAllSpaces).includes(comp)) return false;
+    return getFindingsForComponent(notesLibrary, comp).some((f) => normalizeSection(f.section) === sec);
+  };
+
   // Switch floor -> auto-select its first room (or itself if single-space)
   const handleSelectFloor = (floorName: string) => {
     const group = floorRoomTree.find((g) => g.floor === floorName);
@@ -358,7 +370,9 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     const nextSt = getRoomSpaceType(floorName, nextRoom);
     setSelectedFloor(floorName);
     setSelectedRoom(nextRoom);
-    setSelectedComponent(null);
+    if (!keepComponentIfAvailable(nextSt, selectedComponent, selectedQuickSection)) {
+      setSelectedComponent(null);
+    }
     setAddingRoom(false);
     if (selectedQuickSection && !spaceTypeHasSection(nextSt, selectedQuickSection)) {
       setSelectedQuickSection(null);
@@ -366,23 +380,29 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     if (!spaceTypeHasSection(nextSt, cameraQuickSection)) {
       const fallback = SECTIONS.find((s) => spaceTypeHasSection(nextSt, s)) || 'تشطيبات';
       setCameraQuickSection(fallback);
+      setCameraQuickComponent('');
+    } else if (!keepComponentIfAvailable(nextSt, cameraQuickComponent, cameraQuickSection)) {
+      setCameraQuickComponent('');
     }
-    setCameraQuickComponent('');
   };
 
   // Switch room (1 single tap) -> preserve section if supported in new room
   const handleSelectRoom = (roomName: string) => {
     const nextSt = getRoomSpaceType(selectedFloor, roomName);
     setSelectedRoom(roomName);
-    setSelectedComponent(null);
+    if (!keepComponentIfAvailable(nextSt, selectedComponent, selectedQuickSection)) {
+      setSelectedComponent(null);
+    }
     if (selectedQuickSection && !spaceTypeHasSection(nextSt, selectedQuickSection)) {
       setSelectedQuickSection(null);
     }
     if (!spaceTypeHasSection(nextSt, cameraQuickSection)) {
       const fallback = SECTIONS.find((s) => spaceTypeHasSection(nextSt, s)) || 'تشطيبات';
       setCameraQuickSection(fallback);
+      setCameraQuickComponent('');
+    } else if (!keepComponentIfAvailable(nextSt, cameraQuickComponent, cameraQuickSection)) {
+      setCameraQuickComponent('');
     }
-    setCameraQuickComponent('');
   };
 
   const activeRoomDefects = useMemo(
@@ -523,7 +543,6 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     if (!activeFloorObj) return;
     const rooms = activeFloorObj.rooms;
     const idx = rooms.indexOf(activeRoomName);
-    setSelectedComponent(null);
     if (!activeFloorObj.isSingleSpace && idx >= 0 && idx < rooms.length - 1) {
       handleSelectRoom(rooms[idx + 1]);
       return;

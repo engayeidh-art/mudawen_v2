@@ -1,11 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, Check } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowRight, Check, Search, X } from 'lucide-react';
 import { LibraryFindingItem, NotesLibraryData, SectionName, SpaceType } from '../../types/mudawwin';
 import {
   ACTION_TYPE_META,
   SECTIONS,
+  SECTION_COLORS,
   SECTION_META,
   getFindingsForComponent,
+  searchLibraryFindings,
   getPickerSpaceGroups,
   normalizeSection,
 } from '../../data/notesLibraryV5';
@@ -76,6 +78,10 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
   onSelectComponent,
   onInstantSaveFinding,
 }) => {
+  const [query, setQuery] = useState('');
+  const findingsBoxRef = useRef<HTMLDivElement>(null);
+  const searchBoxRef = useRef<HTMLDivElement>(null);
+
   const [cols, setCols] = useState<number>(() =>
     typeof window !== 'undefined' && window.matchMedia('(min-width: 640px)').matches ? 3 : 2
   );
@@ -135,6 +141,36 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
     );
   }, [notesLibrary, selectedComponent, selectedSection]);
 
+  // Quick search (2+ letters) across every finding of this room's components, all sections
+  const searchHits = useMemo(
+    () => searchLibraryFindings(notesLibrary, query, roomComponents, 12),
+    [notesLibrary, query, roomComponents]
+  );
+  const isSearching = query.trim().length >= 2;
+
+  // Bring the findings to the middle of the screen (thumb zone) when a component opens
+  useEffect(() => {
+    if (!selectedComponent || !selectedSection) return;
+    const id = window.requestAnimationFrame(() => {
+      const el = findingsBoxRef.current;
+      if (!el) return;
+      const top = el.getBoundingClientRect().top;
+      const target = window.innerHeight * 0.42;
+      if (Math.abs(top - target) > 40) window.scrollBy({ top: top - target, behavior: 'smooth' });
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [selectedComponent, selectedSection]);
+
+  // Same for search results while typing
+  useEffect(() => {
+    if (!isSearching) return;
+    const el = searchBoxRef.current;
+    if (!el) return;
+    const top = el.getBoundingClientRect().top;
+    const target = window.innerHeight * 0.3;
+    if (top > target + 40) window.scrollBy({ top: top - target, behavior: 'smooth' });
+  }, [isSearching]);
+
   // Chunk components into rows (per space group) so tapping any tile reveals its findings
   // DIRECTLY underneath its row
   const componentRowGroups = useMemo(() => {
@@ -151,10 +187,91 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
       .filter((g) => g.rows.length > 0);
   }, [sectionComponents, spaceGroups, cols]);
 
+  const searchBlock = (
+    <div ref={searchBoxRef} className="space-y-2">
+      <div className="relative">
+        <Search className="w-4 h-4 text-[#94A3B8] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          type="text"
+          inputMode="search"
+          enterKeyHint="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="ابحث بحرفين… (تسر، تشقق، فيش)"
+          className="w-full min-h-[42px] pr-9 pl-9 rounded-xl border border-[#CBD5E1] dark:border-[#243240] bg-[#F8F9FA] dark:bg-[#0B1117] text-sm text-[#0F172A] dark:text-[#F1F5F9] focus:outline-none focus:border-[#0F5C4D]"
+        />
+        {query && (
+          <button
+            type="button"
+            onClick={() => setQuery('')}
+            className="absolute left-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-[#64748B]"
+            aria-label="مسح البحث"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+      {isSearching && (
+        searchHits.length === 0 ? (
+          <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8] text-center py-2">
+            ما فيه نتيجة لـ «{query.trim()}» — جرّب كلمة ثانية أو سجّل ملاحظة جديدة.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-1.5">
+            {searchHits.map((hit) => {
+              const sec = normalizeSection(hit.finding.section);
+              const color = SECTION_COLORS[sec];
+              const itemKey = `${hit.component}::${sec}::${hit.index}`;
+              const isJustSaved = justSavedKey === itemKey;
+              const isSavingThis = savingPresetKey === itemKey;
+              return (
+                <button
+                  key={itemKey}
+                  type="button"
+                  disabled={Boolean(savingPresetKey)}
+                  onClick={() => onInstantSaveFinding(hit.component, hit.finding, itemKey)}
+                  style={{ borderRightColor: color.hex, backgroundColor: isJustSaved ? undefined : color.soft }}
+                  className={`text-right p-2.5 rounded-xl border border-r-4 transition-all active:scale-[0.98] flex items-center justify-between gap-2 ${
+                    isJustSaved
+                      ? 'border-[#16A34A] bg-[#DCFCE7] dark:bg-[#16A34A]/25'
+                      : 'border-[#E2E8F0] dark:border-[#243240]'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[#0F172A] dark:text-[#F1F5F9] leading-snug">
+                      {hit.finding.title}
+                    </div>
+                    <div className="text-[10px] mt-0.5 text-[#64748B] dark:text-[#94A3B8]">
+                      <span className="font-bold" style={{ color: color.hex }}>{sec}</span> · {hit.component}
+                    </div>
+                  </div>
+                  {isJustSaved ? (
+                    <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#16A34A] shrink-0">
+                      <Check className="w-4 h-4 stroke-[3]" />
+                      <span>تم</span>
+                    </span>
+                  ) : isSavingThis ? (
+                    <span className="text-[10px] text-[#64748B] shrink-0">...</span>
+                  ) : (
+                    <span className={`text-[11px] font-semibold shrink-0 ${ACTION_TYPE_META[hit.finding.actionType].textClass}`}>
+                      {hit.finding.actionType}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )
+      )}
+    </div>
+  );
+
   // Step 1: 4 Big Section Buttons (no section picked yet)
   if (selectedSection === null) {
     return (
       <div className="pt-2.5 border-t border-[#F1F4F6] dark:border-[#1E293B] space-y-2">
+        {searchBlock}
+        {!isSearching && (<>
         <div className="text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
           اختر القسم للتسجيل الفوري:
         </div>
@@ -170,13 +287,15 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
                   onSelectSection(sec);
                   onSelectComponent(null);
                 }}
-                className={`min-h-[72px] px-4 py-3 rounded-xl border border-[#CBD5E1] dark:border-[#243240] bg-[#F8F9FA] dark:bg-[#0B1117] ${accent.border} active:scale-[0.98] transition-all flex flex-col items-start justify-center gap-0.5 text-right ${
+                style={{ borderRightColor: SECTION_COLORS[sec].hex, backgroundColor: SECTION_COLORS[sec].soft }}
+                className={`min-h-[72px] px-4 py-3 rounded-xl border border-r-[6px] border-[#CBD5E1] dark:border-[#243240] ${accent.border} active:scale-[0.98] transition-all flex flex-col items-start justify-center gap-0.5 text-right ${
                   count === 0 ? 'opacity-55' : ''
                 }`}
               >
                 <div className="w-full flex items-baseline justify-between gap-2">
                   <span
-                    className={`text-base font-display font-bold ${SECTION_META[sec].colorClass} dark:text-[#F1F5F9]`}
+                    className="text-base font-display font-bold"
+                    style={{ color: SECTION_COLORS[sec].hex }}
                   >
                     {sec}
                   </span>
@@ -191,21 +310,25 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
             );
           })}
         </div>
+        </>)}
       </div>
     );
   }
 
   // Step 2 & 3: Selected Section active (other 3 hidden) -> Component Grid -> Inline Findings under tapped row
-  const accent = SECTION_ACCENT_STYLE[selectedSection];
+  const color = SECTION_COLORS[selectedSection];
 
   return (
     <div className="pt-2.5 border-t border-[#F1F4F6] dark:border-[#1E293B] space-y-2.5">
+      {searchBlock}
+      {!isSearching && (<>
       {/* Active Section Header + Back button to switch section */}
       <div
-        className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border ${accent.activeBg}`}
+        className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-r-[6px]"
+        style={{ borderColor: `${color.hex}55`, borderRightColor: color.hex, backgroundColor: color.soft }}
       >
         <div className="min-w-0">
-          <span className={`text-xs font-bold ${accent.badge}`}>{selectedSection}</span>
+          <span className="text-xs font-bold" style={{ color: color.hex }}>{selectedSection}</span>
           <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mr-1.5">
             · {SECTION_LONG_LABEL[selectedSection]}
           </span>
@@ -263,10 +386,15 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
                         key={comp.name}
                         type="button"
                         onClick={() => onSelectComponent(isSelected ? null : comp.name)}
-                        className={`min-h-[48px] px-3 py-2 rounded-xl border text-right transition-all active:scale-[0.98] flex items-center justify-between gap-1.5 ${
+                        style={
                           isSelected
-                            ? 'bg-[#0F5C4D] border-[#0F5C4D] text-white shadow-xs'
-                            : 'bg-[#F8F9FA] dark:bg-[#0B1117] border-[#E2E8F0] dark:border-[#243240] text-[#0F172A] dark:text-[#F1F5F9] hover:border-[#0F5C4D]'
+                            ? { backgroundColor: color.hex, borderColor: color.hex }
+                            : { borderRightColor: color.hex }
+                        }
+                        className={`min-h-[48px] px-3 py-2 rounded-xl border border-r-4 text-right transition-all active:scale-[0.98] flex items-center justify-between gap-1.5 ${
+                          isSelected
+                            ? 'text-white shadow-xs'
+                            : 'bg-[#F8F9FA] dark:bg-[#0B1117] border-[#E2E8F0] dark:border-[#243240] text-[#0F172A] dark:text-[#F1F5F9]'
                         }`}
                       >
                         <span className="text-xs font-semibold leading-snug">{comp.name}</span>
@@ -284,8 +412,15 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
 
                 {/* Findings appear DIRECTLY beneath the tapped component's row */}
                 {activeInThisRow && selectedFindings.length > 0 && (
-                  <div className="rounded-xl border border-[#0F5C4D]/35 bg-[#F0FDF4]/55 dark:bg-[#0D221B]/60 p-2.5 space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[#0F5C4D] dark:text-[#34D399]">
+                  <div
+                    ref={findingsBoxRef}
+                    className="rounded-xl border-2 p-2.5 space-y-2 scroll-mt-24"
+                    style={{ borderColor: `${color.hex}66`, backgroundColor: color.soft }}
+                  >
+                    <div
+                      className="flex items-center justify-between gap-2 text-[11px] font-semibold"
+                      style={{ color: color.hex }}
+                    >
                       <span>
                         ملاحظات «{activeInThisRow.name}» ({selectedFindings.length}) — اضغط للحفظ فوراً
                       </span>
@@ -312,10 +447,11 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
                             onClick={() =>
                               onInstantSaveFinding(activeInThisRow.name, finding, itemKey)
                             }
-                            className={`text-right p-2.5 rounded-xl border transition-all active:scale-[0.98] flex items-center justify-between gap-2 ${
+                            style={isJustSaved ? undefined : { borderRightColor: color.hex }}
+                            className={`min-h-[52px] text-right p-2.5 rounded-xl border border-r-4 transition-all active:scale-[0.98] flex items-center justify-between gap-2 ${
                               isJustSaved
                                 ? 'border-[#16A34A] bg-[#DCFCE7] dark:bg-[#16A34A]/25'
-                                : 'border-[#E2E8F0] dark:border-[#243240] bg-white dark:bg-[#131C24] hover:border-[#0F5C4D]'
+                                : 'border-[#E2E8F0] dark:border-[#243240] bg-white dark:bg-[#131C24]'
                             }`}
                           >
                             <div className="min-w-0">
@@ -351,6 +487,9 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
           ))}
         </div>
       )}
+      {/* Room to lift the open findings up to mid-screen even near the end of the list */}
+      {selectedComponent && <div aria-hidden="true" className="h-[40vh]" />}
+      </>)}
     </div>
   );
 };

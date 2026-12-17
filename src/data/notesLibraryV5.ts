@@ -61,6 +61,65 @@ export const SECTION_META: Record<
   },
 };
 
+/** Field picker colour per section (one colour = one section, so the eye finds it fast). */
+export const SECTION_COLORS: Record<SectionName, { hex: string; soft: string; darkText: string }> = {
+  إنشاء: { hex: '#0F766E', soft: '#0F766E14', darkText: '#5EEAD4' },
+  تشطيبات: { hex: '#7C3AED', soft: '#7C3AED14', darkText: '#C4B5FD' },
+  كهرباء: { hex: '#D97706', soft: '#D9770614', darkText: '#FCD34D' },
+  سباكة: { hex: '#2563EB', soft: '#2563EB14', darkText: '#93C5FD' },
+};
+
+/** Arabic-insensitive text for quick search (no tashkeel, أ/إ/آ = ا, ة = ه, ى = ي). */
+export function normalizeArabicSearch(text: string): string {
+  return (text || '')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .toLowerCase()
+    .trim();
+}
+
+export interface LibrarySearchHit {
+  component: string;
+  finding: LibraryFindingItem;
+  index: number;
+}
+
+/**
+ * Quick search over library findings (title, then component name), limited to `components`
+ * when given. Needs 2+ letters. Title matches come first.
+ */
+export function searchLibraryFindings(
+  library: NotesLibraryData,
+  query: string,
+  components?: string[],
+  limit = 12
+): LibrarySearchHit[] {
+  const q = normalizeArabicSearch(query);
+  if (q.length < 2) return [];
+  const allowed = components ? new Set(components) : null;
+  const titleHits: LibrarySearchHit[] = [];
+  const compHits: LibrarySearchHit[] = [];
+  const seen = new Set<string>();
+  for (const entry of library.components) {
+    if (allowed && !allowed.has(entry.component)) continue;
+    const compMatch = normalizeArabicSearch(entry.component).includes(q);
+    entry.findings.forEach((finding, index) => {
+      const key = `${entry.component}::${finding.title}`;
+      if (seen.has(key)) return;
+      if (normalizeArabicSearch(finding.title).includes(q)) {
+        seen.add(key);
+        titleHits.push({ component: entry.component, finding, index });
+      } else if (compMatch) {
+        seen.add(key);
+        compHits.push({ component: entry.component, finding, index });
+      }
+    });
+  }
+  return [...titleHits, ...compHits].slice(0, limit);
+}
+
 export const ACTION_TYPES: ActionType[] = ['طارئ', 'لازم', 'تكميلي'];
 
 export const ACTION_TYPE_META: Record<
