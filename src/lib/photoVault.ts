@@ -870,7 +870,7 @@ export function flushPendingPhotoUploads(
       if (onProgress) onProgress({ ...progress });
     }
 
-    autoSyncPausedAfterFailures = progress.stoppedEarly && failuresInRow >= AUTO_STOP_AFTER_FAILURES;
+    autoSyncPausedAfterFailures = failuresInRow >= AUTO_STOP_AFTER_FAILURES;
     return progress;
   })().finally(() => {
     runningFlush = null;
