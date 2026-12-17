@@ -39,7 +39,7 @@ import {
   SPACE_TYPES,
   actionTypeToLegacySeverity,
   buildFloorRoomTree,
-  getComponentsForSpaceType,
+  getPickerSpaceGroups,
   getDefaultFloorsForPropertyType,
   getFindingsForComponent,
   inferSpaceTypeFromRoom,
@@ -48,6 +48,7 @@ import {
   normalizeFindingType,
   normalizeSection,
 } from '../data/notesLibraryV5';
+import { useShowAllLibrary } from '../lib/customization';
 import {
   MAX_DEFECT_PHOTOS,
   addCustomPhrasebookTemplate,
@@ -261,6 +262,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
     () => buildFloorRoomTree(report, defects),
     [
       report.propertyType,
+      report.noRooms,
       report.customFloors,
       report.customRooms,
       report.hiddenFloors,
@@ -594,10 +596,18 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
   const activeRoomDefectCount = roomDefectCounts[activeRoomKey] || 0;
 
   // Room components & sections logic (identical to FieldCameraQuickAddOverlay)
-  const roomComponents = useMemo(
-    () => getComponentsForSpaceType(notesLibrary, activeRoomSpaceType),
-    [notesLibrary, activeRoomSpaceType]
+  // Whole library grouped by space type: always for projects without rooms, or via الإعدادات ← تخصيص
+  const showAllSpaces = useShowAllLibrary(report);
+  const spaceGroups = useMemo(
+    () => getPickerSpaceGroups(notesLibrary, activeRoomSpaceType, showAllSpaces),
+    [notesLibrary, activeRoomSpaceType, showAllSpaces]
   );
+  const roomComponents = useMemo(() => spaceGroups.flatMap((g) => g.components), [spaceGroups]);
+  const componentSpaceType = useMemo(() => {
+    const m = new Map<string, SpaceType>();
+    for (const g of spaceGroups) for (const c of g.components) m.set(c, g.type);
+    return m;
+  }, [spaceGroups]);
 
   const sectionCounts = useMemo(() => {
     const counts: Record<SectionName, number> = {
@@ -864,7 +874,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
     const clean = newFloorName.trim();
     if (!clean) return;
     const existing = report.customFloors || [];
-    const defaults = getDefaultFloorsForPropertyType(report.propertyType);
+    const defaults = getDefaultFloorsForPropertyType(report.propertyType, report.noRooms);
     const nextHiddenFloors = (report.hiddenFloors || []).filter((f) => f !== clean);
     const nextCustomFloors =
       !existing.includes(clean) && !defaults.some((f) => f.floor === clean)
@@ -2014,16 +2024,26 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
               {/* Row 3: Filtered Component Tiles */}
               {filteredComponents.length === 0 ? (
                 <div className="py-2 text-center text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-                  لا توجد مكوّنات لقسم «{selectedSection}» في ({activeRoomSpaceType}) — اختر قسماً آخر أو اكتب العنوان.
+                  {showAllSpaces
+                    ? `لا توجد مكوّنات لقسم «${selectedSection}» — اختر قسماً آخر أو اكتب العنوان.`
+                    : `لا توجد مكوّنات لقسم «${selectedSection}» في (${activeRoomSpaceType}) — اختر قسماً آخر أو اكتب العنوان.`}
                 </div>
               ) : (
                 <>
                   <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-1">
-                    {filteredComponents.map((comp) => {
+                    {filteredComponents.map((comp, idx) => {
                       const isSelected = activeComponent === comp;
+                      const st = componentSpaceType.get(comp);
+                      const startsGroup =
+                        showAllSpaces && (idx === 0 || componentSpaceType.get(filteredComponents[idx - 1]) !== st);
                       return (
+                        <React.Fragment key={comp}>
+                        {startsGroup && (
+                          <div className="col-span-full pt-1 text-[10px] font-bold text-[#0F5C4D] dark:text-[#34D399]">
+                            {st}
+                          </div>
+                        )}
                         <button
-                          key={comp}
                           type="button"
                           onClick={() => setSelectedComponent(comp)}
                           className={`min-h-[34px] px-2 py-1 rounded-lg border text-[11px] font-semibold leading-tight text-center transition-all duration-100 active:scale-[0.96] truncate ${
@@ -2034,6 +2054,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                         >
                           {comp}
                         </button>
+                        </React.Fragment>
                       );
                     })}
                   </div>

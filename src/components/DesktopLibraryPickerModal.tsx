@@ -13,7 +13,7 @@ import {
   ACTION_TYPE_META,
   FloorRoomGroup,
   SECTIONS,
-  getComponentsForSpaceType,
+  getPickerSpaceGroups,
   getDefectActionType,
   getDefectFindingType,
   getDefectSection,
@@ -43,6 +43,8 @@ interface DesktopLibraryPickerModalProps {
   initialFloor: string;
   initialRoom: string;
   roomSpaceTypes?: Record<string, SpaceType>;
+  /** Show the whole library grouped by space type (projects without rooms / account switch). */
+  showAllSpaces?: boolean;
   notesLibrary: NotesLibraryData;
   targetDefect?: DefectItem | null;
   onApply: (selection: DesktopLibrarySelection) => void;
@@ -55,6 +57,7 @@ export const DesktopLibraryPickerModal: React.FC<DesktopLibraryPickerModalProps>
   initialFloor,
   initialRoom,
   roomSpaceTypes,
+  showAllSpaces = false,
   notesLibrary,
   targetDefect,
   onApply,
@@ -95,18 +98,20 @@ export const DesktopLibraryPickerModal: React.FC<DesktopLibraryPickerModalProps>
 
   // Components that actually have findings in the selected section & active room spaceType
   const roomComponentsForSection = useMemo(() => {
-    const allowedInRoom = getComponentsForSpaceType(notesLibrary, activeSpaceType);
-    const list: { component: string; findings: LibraryFindingItem[] }[] = [];
-    for (const comp of allowedInRoom) {
-      const matching = getFindingsForComponent(notesLibrary, comp).filter(
-        (f) => normalizeSection(f.section) === selectedSection
-      );
-      if (matching.length > 0) {
-        list.push({ component: comp, findings: matching });
+    const groups = getPickerSpaceGroups(notesLibrary, activeSpaceType, showAllSpaces);
+    const list: { component: string; findings: LibraryFindingItem[]; spaceType: SpaceType }[] = [];
+    for (const g of groups) {
+      for (const comp of g.components) {
+        const matching = getFindingsForComponent(notesLibrary, comp).filter(
+          (f) => normalizeSection(f.section) === selectedSection
+        );
+        if (matching.length > 0) {
+          list.push({ component: comp, findings: matching, spaceType: g.type });
+        }
       }
     }
     return list;
-  }, [notesLibrary, activeSpaceType, selectedSection]);
+  }, [notesLibrary, activeSpaceType, selectedSection, showAllSpaces]);
 
   // Auto-select valid component whenever section or room changes
   useEffect(() => {
@@ -213,7 +218,7 @@ export const DesktopLibraryPickerModal: React.FC<DesktopLibraryPickerModalProps>
               </h3>
               <p className="text-[11px] text-[#64748B] truncate">
                 {selectedFloor === selectedRoom ? selectedFloor : `${selectedFloor} › ${selectedRoom}`} · نوع الفراغ:{' '}
-                <span className="font-medium text-[#0F5C4D]">{activeSpaceType}</span>
+                <span className="font-medium text-[#0F5C4D]">{showAllSpaces ? 'كل الفراغات' : activeSpaceType}</span>
               </p>
             </div>
           </div>
@@ -366,13 +371,21 @@ export const DesktopLibraryPickerModal: React.FC<DesktopLibraryPickerModalProps>
               </div>
               {roomComponentsForSection.length === 0 ? (
                 <div className="p-3 rounded-xl bg-[#F8F9FA] border border-[#E2E8F0] text-xs text-[#64748B] text-center">
-                  لا توجد ملاحظات مسجّلة في قسم «{selectedSection}» لنوع الفراغ «{activeSpaceType}». جرّب قسماً آخر.
+                  {showAllSpaces
+                    ? `لا توجد ملاحظات مسجّلة في قسم «${selectedSection}». جرّب قسماً آخر.`
+                    : `لا توجد ملاحظات مسجّلة في قسم «${selectedSection}» لنوع الفراغ «${activeSpaceType}». جرّب قسماً آخر.`}
                 </div>
               ) : (
                 <div className="flex flex-wrap gap-1.5">
-                  {roomComponentsForSection.map(({ component, findings }) => {
+                  {roomComponentsForSection.map(({ component, findings, spaceType }, idx) => {
                     const active = component === selectedComponent;
+                    const startsGroup =
+                      showAllSpaces && (idx === 0 || roomComponentsForSection[idx - 1].spaceType !== spaceType);
                     return (
+                      <React.Fragment key={component}>
+                      {startsGroup && (
+                        <div className="basis-full pt-1 text-[11px] font-bold text-[#0F5C4D]">{spaceType}</div>
+                      )}
                       <button
                         key={component}
                         type="button"
@@ -389,6 +402,7 @@ export const DesktopLibraryPickerModal: React.FC<DesktopLibraryPickerModalProps>
                         {component}{' '}
                         <span className="font-mono text-[10px] opacity-75">({findings.length})</span>
                       </button>
+                      </React.Fragment>
                     );
                   })}
                 </div>

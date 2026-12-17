@@ -100,6 +100,14 @@ export interface FollowUpVisit {
   createdAt: string;
 }
 
+/** Per-account customization switches (الإعدادات ← تخصيص). */
+export interface UserCustomization {
+  /** New projects are created without rooms: each floor is one space. */
+  newProjectsWithoutRooms?: boolean;
+  /** Show every library item/component/note in every project, not only the room's space type. */
+  showAllLibraryItems?: boolean;
+}
+
 export interface UserProfile {
   uid: string;
   email: string;
@@ -112,6 +120,7 @@ export interface UserProfile {
   stampDataUrl?: string;
   activeWorkspaceId?: string;
   reportTextDefaults?: ReportTextDefaults;
+  customization?: UserCustomization;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
@@ -178,6 +187,7 @@ export interface InspectionReport {
   followUpDate?: string;
   status: ReportStatus;
   groupingMode: GroupingMode;
+  noRooms?: boolean; // Project without rooms: each floor is one space, all library items shown
   customFloors?: string[]; // Custom engineer-added floors
   customRooms?: string[]; // Stored as "floor::room"
   hiddenFloors?: string[]; // Default floors explicitly removed by engineer (when empty)

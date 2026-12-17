@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Check, FileText, Lock, RotateCcw, Save } from 'lucide-react';
-import { ReportTextDefaults, UserProfile } from '../types/mudawwin';
+import { Check, FileText, Lock, RotateCcw, Save, SlidersHorizontal } from 'lucide-react';
+import { ReportTextDefaults, UserCustomization, UserProfile } from '../types/mudawwin';
 import { DEFAULT_REPORT_TEXT_DEFAULTS } from '../data/sbcCatalog';
 import { updateUnlockedProfileFields } from '../lib/mudawwinService';
 
@@ -59,6 +59,46 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
     }
   };
 
+  // Customization switches save right away (no Save button needed)
+  const [custom, setCustom] = useState<UserCustomization>(profile.customization || {});
+  const [savingCustom, setSavingCustom] = useState<keyof UserCustomization | null>(null);
+  useEffect(() => {
+    setCustom(profile.customization || {});
+  }, [profile.customization]);
+
+  const handleToggleCustom = async (key: keyof UserCustomization, label: string) => {
+    const prev = custom;
+    const next: UserCustomization = {
+      newProjectsWithoutRooms: Boolean(custom.newProjectsWithoutRooms),
+      showAllLibraryItems: Boolean(custom.showAllLibraryItems),
+      [key]: !custom[key],
+    };
+    setCustom(next);
+    setSavingCustom(key);
+    try {
+      await updateUnlockedProfileFields(profile.uid, { customization: next });
+      onToast(`${next[key] ? 'تم تشغيل' : 'تم إيقاف'} «${label}»`);
+    } catch (err) {
+      setCustom(prev);
+      onToast(err instanceof Error ? err.message : 'تعذر حفظ التخصيص');
+    } finally {
+      setSavingCustom(null);
+    }
+  };
+
+  const customOptions: { key: keyof UserCustomization; label: string; hint: string }[] = [
+    {
+      key: 'newProjectsWithoutRooms',
+      label: 'المشاريع الجديدة بدون غرف',
+      hint: 'كل دور يصير فراغاً واحداً وتُسجَّل الملاحظة على الدور مباشرة. تقدر تغيّرها لكل مشروع عند إنشائه، والمشاريع الحالية ما تتغير.',
+    },
+    {
+      key: 'showAllLibraryItems',
+      label: 'إظهار كل البنود في كل المشاريع',
+      hint: 'كل البنود والمكونات والملاحظات تظهر بنفس هيكلها (مجمّعة حسب الفراغ) في كل غرفة، بدل ما تُخفى حسب نوع الغرفة. تشتغل تلقائياً في المشاريع بدون غرف.',
+    },
+  ];
+
   const handleResetDefaults = () => {
     setTexts({ ...DEFAULT_REPORT_TEXT_DEFAULTS });
     onToast('تمت استعادة جميع النصوص الافتراضية — اضغط «حفظ الإعدادات» لتثبيتها');
@@ -97,6 +137,52 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
         >
           طلب تعديل الهوية
         </button>
+      </div>
+
+      {/* Customization (تخصيص) */}
+      <div className="bg-white border border-[#E2E8F0] rounded-2xl p-6 space-y-4">
+        <div className="flex items-center gap-2 pb-4 border-b border-[#E2E8F0]">
+          <SlidersHorizontal className="w-4 h-4 text-[#0F5C4D]" />
+          <div>
+            <h2 className="text-base font-display font-bold text-[#0F172A]">تخصيص</h2>
+            <p className="text-xs text-[#64748B]">
+              تنطبق على حسابك في المكتب والجوال. الأدوار والفراغات تبقى ظاهرة دائماً.
+            </p>
+          </div>
+        </div>
+        <div className="space-y-2.5">
+          {customOptions.map((opt) => {
+            const on = Boolean(custom[opt.key]);
+            return (
+              <button
+                key={opt.key}
+                type="button"
+                role="switch"
+                aria-checked={on}
+                disabled={savingCustom !== null}
+                onClick={() => handleToggleCustom(opt.key, opt.label)}
+                className="w-full flex items-start justify-between gap-4 p-3.5 rounded-xl border border-[#E2E8F0] hover:border-[#0F5C4D]/50 text-right transition-colors disabled:opacity-70"
+              >
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-[#0F172A]">{opt.label}</span>
+                  <span className="block text-xs text-[#64748B] mt-0.5 leading-relaxed">{opt.hint}</span>
+                </span>
+                <span
+                  className={`relative shrink-0 mt-0.5 w-10 h-6 rounded-full transition-colors ${
+                    on ? 'bg-[#0F5C4D]' : 'bg-[#CBD5E1]'
+                  }`}
+                  aria-hidden="true"
+                >
+                  <span
+                    className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
+                      on ? 'left-0.5' : 'left-[18px]'
+                    }`}
+                  />
+                </span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Report Texts Defaults Form */}

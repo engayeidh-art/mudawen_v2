@@ -46,6 +46,8 @@ export interface CapturedFieldPhoto {
 export interface CameraQuickAddConfig {
   floorRoomTree: FloorRoomGroup[];
   roomSpaceType: SpaceType;
+  /** Show the whole library grouped by space type (projects without rooms / account switch). */
+  showAllSpaces?: boolean;
   notesLibrary: NotesLibraryData;
   customPhrasebook: PhrasebookTemplate[];
   selectedSection: SectionName;
@@ -1478,6 +1480,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
           floor={floor}
           room={room}
           roomSpaceType={quickAdd.roomSpaceType}
+          showAllSpaces={quickAdd.showAllSpaces}
           notesLibrary={quickAdd.notesLibrary}
           customPhrasebook={quickAdd.customPhrasebook}
           photos={photos}

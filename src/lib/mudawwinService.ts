@@ -35,6 +35,7 @@ import {
   PublicReport,
   PublicVerification,
   ReportTextDefaults,
+  UserCustomization,
   SectionName,
   SubscriptionPlan,
   UserProfile,
@@ -330,6 +331,7 @@ export async function updateUnlockedProfileFields(
     specialty?: string;
     activeWorkspaceId?: string;
     reportTextDefaults?: ReportTextDefaults;
+    customization?: UserCustomization;
   }
 ): Promise<void> {
   const path = `users/${uid}`;
@@ -395,6 +397,7 @@ export async function createInspectionReport(
     clientId?: string;
     inspectionDate: string;
     withSampleDefects?: boolean;
+    noRooms?: boolean;
   }
 ): Promise<string> {
   const reportId = makeId('rep');
@@ -418,6 +421,7 @@ export async function createInspectionReport(
     followUpDate: '',
     status: 'draft' as const,
     groupingMode: 'room' as const,
+    noRooms: Boolean(initial.noRooms),
     customFloors: [],
     customRooms: [],
     roomSpaceTypes: {},
@@ -462,7 +466,7 @@ export async function createInspectionReport(
         reportId,
         workspaceId,
         floor: isApt ? 'الشقة' : 'الدور الأرضي',
-        room: isApt ? 'المجلس' : 'مجلس الرجال',
+        room: initial.noRooms ? (isApt ? 'الشقة' : 'الدور الأرضي') : isApt ? 'المجلس' : 'مجلس الرجال',
         component: 'الجدران والدهانات',
         category: 'إنشاء',
         section: 'إنشاء',
@@ -497,7 +501,7 @@ export async function createInspectionReport(
         reportId,
         workspaceId,
         floor: isApt ? 'الشقة' : 'الدور الأول',
-        room: 'دورة مياه 1',
+        room: initial.noRooms ? (isApt ? 'الشقة' : 'الدور الأول') : 'دورة مياه 1',
         component: 'الأسقف',
         category: 'سباكة',
         section: 'سباكة',

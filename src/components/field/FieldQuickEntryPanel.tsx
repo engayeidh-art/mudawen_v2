@@ -5,8 +5,8 @@ import {
   ACTION_TYPE_META,
   SECTIONS,
   SECTION_META,
-  getComponentsForSpaceType,
   getFindingsForComponent,
+  getPickerSpaceGroups,
   normalizeSection,
 } from '../../data/notesLibraryV5';
 
@@ -46,6 +46,8 @@ const SECTION_ACCENT_STYLE: Record<
 interface FieldQuickEntryPanelProps {
   notesLibrary: NotesLibraryData;
   roomSpaceType: SpaceType;
+  /** Show the whole library grouped by space type (projects without rooms / account switch). */
+  showAllSpaces?: boolean;
   selectedSection: SectionName | null;
   selectedComponent: string | null;
   justSavedKey: string | null;
@@ -65,6 +67,7 @@ interface FieldQuickEntryPanelProps {
 export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
   notesLibrary,
   roomSpaceType,
+  showAllSpaces = false,
   selectedSection,
   selectedComponent,
   justSavedKey,
@@ -86,11 +89,12 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
     return () => mq.removeEventListener('change', update);
   }, []);
 
-  // Strict SpaceType components for the current room
-  const roomComponents = useMemo(
-    () => getComponentsForSpaceType(notesLibrary, roomSpaceType),
-    [notesLibrary, roomSpaceType]
+  // Current room's SpaceType components — or the whole library grouped by space type
+  const spaceGroups = useMemo(
+    () => getPickerSpaceGroups(notesLibrary, roomSpaceType, showAllSpaces),
+    [notesLibrary, roomSpaceType, showAllSpaces]
   );
+  const roomComponents = useMemo(() => spaceGroups.flatMap((g) => g.components), [spaceGroups]);
 
   // Count how many components in this room's SpaceType have findings for each of the 4 sections
   const sectionComponentCounts = useMemo(() => {
@@ -131,14 +135,21 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
     );
   }, [notesLibrary, selectedComponent, selectedSection]);
 
-  // Chunk components into rows so tapping any tile reveals its findings DIRECTLY underneath its row
-  const componentRows = useMemo(() => {
-    const rows: { name: string; count: number }[][] = [];
-    for (let i = 0; i < sectionComponents.length; i += cols) {
-      rows.push(sectionComponents.slice(i, i + cols));
-    }
-    return rows;
-  }, [sectionComponents, cols]);
+  // Chunk components into rows (per space group) so tapping any tile reveals its findings
+  // DIRECTLY underneath its row
+  const componentRowGroups = useMemo(() => {
+    const countByName = new Map(sectionComponents.map((c) => [c.name, c]));
+    return spaceGroups
+      .map((g) => {
+        const items = g.components
+          .map((name) => countByName.get(name))
+          .filter((c): c is { name: string; count: number } => Boolean(c));
+        const rows: { name: string; count: number }[][] = [];
+        for (let i = 0; i < items.length; i += cols) rows.push(items.slice(i, i + cols));
+        return { type: g.type, rows };
+      })
+      .filter((g) => g.rows.length > 0);
+  }, [sectionComponents, spaceGroups, cols]);
 
   // Step 1: 4 Big Section Buttons (no section picked yet)
   if (selectedSection === null) {
@@ -215,7 +226,9 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
       {sectionComponents.length === 0 ? (
         <div className="rounded-xl border border-dashed border-[#CBD5E1] dark:border-[#334155] p-4 text-center space-y-2">
           <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-            لا توجد بنود جاهزة لقسم «{selectedSection}» في فراغ ({roomSpaceType}).
+            {showAllSpaces
+              ? `لا توجد بنود جاهزة لقسم «${selectedSection}».`
+              : `لا توجد بنود جاهزة لقسم «${selectedSection}» في فراغ (${roomSpaceType}).`}
           </p>
           <button
             type="button"
@@ -230,10 +243,17 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
         </div>
       ) : (
         <div className="space-y-2">
-          {componentRows.map((row, rowIdx) => {
+          {componentRowGroups.map((group) => (
+          <div key={group.type} className="space-y-2">
+          {showAllSpaces && (
+            <div className="pt-1 text-[11px] font-bold text-[#0F5C4D] dark:text-[#34D399]">
+              {group.type}
+            </div>
+          )}
+          {group.rows.map((row, rowIdx) => {
             const activeInThisRow = row.find((c) => c.name === selectedComponent);
             return (
-              <div key={`row-${rowIdx}`} className="space-y-2">
+              <div key={`row-${group.type}-${rowIdx}`} className="space-y-2">
                 {/* Component Tiles Row (2 cols on mobile, 3 cols on sm+) */}
                 <div className={`grid gap-2 ${cols === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
                   {row.map((comp) => {
@@ -327,6 +347,8 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
               </div>
             );
           })}
+          </div>
+          ))}
         </div>
       )}
     </div>

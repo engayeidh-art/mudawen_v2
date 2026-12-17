@@ -9,7 +9,7 @@ import {
 } from '../../types/mudawwin';
 import {
   SECTIONS,
-  getComponentsForSpaceType,
+  getPickerSpaceGroups,
   getFindingsForComponent,
   normalizeSection,
 } from '../../data/notesLibraryV5';
@@ -19,6 +19,8 @@ interface FieldCameraQuickAddOverlayProps {
   floor: string;
   room: string;
   roomSpaceType: SpaceType;
+  /** Show the whole library grouped by space type (projects without rooms / account switch). */
+  showAllSpaces?: boolean;
   notesLibrary: NotesLibraryData;
   customPhrasebook: PhrasebookTemplate[];
   photos: CapturedFieldPhoto[];
@@ -72,6 +74,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
   floor,
   room,
   roomSpaceType,
+  showAllSpaces = false,
   notesLibrary,
   customPhrasebook,
   photos,
@@ -91,10 +94,11 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
   const [flashedKey, setFlashedKey] = useState<string | null>(null);
 
   // Strict SpaceType components for the active room
-  const roomComponents = useMemo(
-    () => getComponentsForSpaceType(notesLibrary, roomSpaceType),
-    [notesLibrary, roomSpaceType]
+  const spaceGroups = useMemo(
+    () => getPickerSpaceGroups(notesLibrary, roomSpaceType, showAllSpaces),
+    [notesLibrary, roomSpaceType, showAllSpaces]
   );
+  const roomComponents = useMemo(() => spaceGroups.flatMap((g) => g.components), [spaceGroups]);
 
   // Count room components per section so the 4-section row stays accurate
   const sectionCounts = useMemo(() => {
@@ -122,6 +126,14 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
       )
     );
   }, [notesLibrary, roomComponents, selectedSection]);
+
+  // Same tiles, grouped under their space type when the whole library is shown
+  const filteredGroups = useMemo(() => {
+    const allowed = new Set(filteredComponents);
+    return spaceGroups
+      .map((g) => ({ type: g.type, components: g.components.filter((c) => allowed.has(c)) }))
+      .filter((g) => g.components.length > 0);
+  }, [spaceGroups, filteredComponents]);
 
   // Keep selectedComponent valid whenever room or section changes
   const activeComponent = useMemo(() => {
@@ -253,9 +265,11 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
             <span className="text-[11px] font-bold text-[#0F5C4D] dark:text-[#34D399] truncate">
               {floor === room ? floor : `${floor} · ${room}`}
             </span>
-            <span className="text-[10px] text-[#64748B] dark:text-[#94A3B8] shrink-0">
-              ({roomSpaceType})
-            </span>
+            {!showAllSpaces && (
+              <span className="text-[10px] text-[#64748B] dark:text-[#94A3B8] shrink-0">
+                ({roomSpaceType})
+              </span>
+            )}
             {photos.length > 0 && (
               <span className="px-1.5 py-0.5 rounded bg-[#0F5C4D]/10 text-[#0F5C4D] dark:text-[#34D399] text-[10px] font-mono font-bold shrink-0">
                 {photos.length} {photos.length === 1 ? 'صورة' : 'صور'}
@@ -412,12 +426,25 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
         {/* Row 3: Compact Component Tiles (STRICTLY current room SpaceType + selected section) */}
         {filteredComponents.length === 0 ? (
           <div className="py-2 text-center text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-            لا توجد مكوّنات لقسم «{selectedSection}» في ({roomSpaceType}) — اختر قسماً آخر أو اكتب العنوان.
+            {showAllSpaces
+              ? `لا توجد مكوّنات لقسم «${selectedSection}» — اختر قسماً آخر أو اكتب العنوان.`
+              : `لا توجد مكوّنات لقسم «${selectedSection}» في (${roomSpaceType}) — اختر قسماً آخر أو اكتب العنوان.`}
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-3 gap-1">
-              {filteredComponents.map((comp) => {
+            <div
+              className={`grid grid-cols-3 gap-1 ${
+                showAllSpaces ? 'max-h-[28vh] overflow-y-auto overscroll-contain' : ''
+              }`}
+            >
+              {filteredGroups.map((group) => (
+              <React.Fragment key={group.type}>
+              {showAllSpaces && (
+                <div className="col-span-3 pt-1 text-[10px] font-bold text-[#0F5C4D] dark:text-[#34D399]">
+                  {group.type}
+                </div>
+              )}
+              {group.components.map((comp) => {
                 const isSelected = activeComponent === comp;
                 return (
                   <button
@@ -434,6 +461,8 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
                   </button>
                 );
               })}
+              </React.Fragment>
+              ))}
             </div>
 
             {/* Row 4: Preset Finding Chips (1-tap instant save -> returns to live camera) */}

@@ -37,7 +37,7 @@ import {
   SPACE_TYPES,
   actionTypeToLegacySeverity,
   buildFloorRoomTree,
-  getComponentsForSpaceType,
+  getPickerComponents,
   getDefaultFloorsForPropertyType,
   getDefectActionType,
   getDefectFindingType,
@@ -50,6 +50,7 @@ import {
   normalizeFindingType,
   normalizeSection,
 } from '../../data/notesLibraryV5';
+import { useShowAllLibrary } from '../../lib/customization';
 import {
   MAX_DEFECT_PHOTOS,
   addCustomPhrasebookTemplate,
@@ -127,7 +128,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
 
   // Initial floor & room immediately active (no blocking rooms list screen)
   const initialDefaults = useMemo(
-    () => getDefaultFloorsForPropertyType(report.propertyType),
+    () => getDefaultFloorsForPropertyType(report.propertyType, report.noRooms),
     [report.propertyType]
   );
 
@@ -281,6 +282,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     () => buildFloorRoomTree(report, defects),
     [
       report.propertyType,
+      report.noRooms,
       report.customFloors,
       report.customRooms,
       report.hiddenFloors,
@@ -334,10 +336,12 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   };
 
   const activeRoomSpaceType = getRoomSpaceType(selectedFloor, activeRoomName);
+  // Whole library grouped by space type: always for projects without rooms, or via الإعدادات ← تخصيص
+  const showAllSpaces = useShowAllLibrary(report);
 
   // Helper: check if a room's spaceType has any components for a given section
   const spaceTypeHasSection = (spaceType: SpaceType, sec: SectionName): boolean => {
-    const comps = getComponentsForSpaceType(notesLibrary, spaceType);
+    const comps = getPickerComponents(notesLibrary, spaceType, showAllSpaces);
     return comps.some((c) =>
       getFindingsForComponent(notesLibrary, c).some((f) => normalizeSection(f.section) === sec)
     );
@@ -429,7 +433,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     const clean = newFloorName.trim();
     if (!clean) return;
     const existing = report.customFloors || [];
-    const defaults = getDefaultFloorsForPropertyType(report.propertyType);
+    const defaults = getDefaultFloorsForPropertyType(report.propertyType, report.noRooms);
     const nextHiddenFloors = (report.hiddenFloors || []).filter((f) => f !== clean);
     const nextCustomFloors =
       !existing.includes(clean) && !defaults.some((f) => f.floor === clean)
@@ -455,7 +459,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       onToast(`لا يمكن حذف «${floor}» لوجود ${floorDefectCount} ملاحظة مسجلة فيه`);
       return;
     }
-    const defaults = getDefaultFloorsForPropertyType(report.propertyType);
+    const defaults = getDefaultFloorsForPropertyType(report.propertyType, report.noRooms);
     const isDefault = defaults.some((f) => f.floor === floor);
     const nextCustomFloors = (report.customFloors || []).filter((f) => f !== floor);
     const nextCustomRooms = (report.customRooms || []).filter(
@@ -501,7 +505,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       return;
     }
     const key = `${floor}::${room}`;
-    const defaults = getDefaultFloorsForPropertyType(report.propertyType);
+    const defaults = getDefaultFloorsForPropertyType(report.propertyType, report.noRooms);
     const isDefaultRoom = defaults.some((f) => f.floor === floor && f.rooms.includes(room));
     const nextCustomRooms = (report.customRooms || []).filter((entry) => entry !== key);
     const nextHiddenRooms = isDefaultRoom
@@ -1306,6 +1310,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
             <FieldQuickEntryPanel
               notesLibrary={notesLibrary}
               roomSpaceType={activeRoomSpaceType}
+              showAllSpaces={showAllSpaces}
               selectedSection={selectedQuickSection}
               selectedComponent={selectedComponent}
               justSavedKey={justSavedKey}
@@ -1318,6 +1323,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
             <FieldDetailedEntryPanel
               notesLibrary={notesLibrary}
               roomSpaceType={activeRoomSpaceType}
+              showAllSpaces={showAllSpaces}
               selectedComponent={selectedComponent}
               justSavedKey={justSavedKey}
               savingPresetKey={savingPresetKey}
@@ -1662,6 +1668,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
               ? {
                   floorRoomTree,
                   roomSpaceType: activeRoomSpaceType,
+                  showAllSpaces,
                   notesLibrary,
                   customPhrasebook,
                   selectedSection: cameraQuickSection,

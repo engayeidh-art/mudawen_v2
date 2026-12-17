@@ -131,6 +131,13 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
   const [showNewVisit, setShowNewVisit] = useState(false);
   const [creatingVisit, setCreatingVisit] = useState(false);
   const [clientSearch, setClientSearch] = useState('');
+  const [visitNoRooms, setVisitNoRooms] = useState(() =>
+    Boolean(profile.customization?.newProjectsWithoutRooms)
+  );
+  // Follow the account setting (الإعدادات ← تخصيص) each time it changes
+  useEffect(() => {
+    setVisitNoRooms(Boolean(profile.customization?.newProjectsWithoutRooms));
+  }, [profile.customization?.newProjectsWithoutRooms]);
   const [visitForm, setVisitForm] = useState({
     title: '',
     propertyType: PROPERTY_TYPES[0],
@@ -298,8 +305,10 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
         clientId: visitForm.clientId,
         inspectionDate: new Date().toISOString().slice(0, 10),
         withSampleDefects: false,
+        noRooms: visitNoRooms,
       });
       setShowNewVisit(false);
+      setVisitNoRooms(Boolean(profile.customization?.newProjectsWithoutRooms));
       setClientSearch('');
       setVisitForm({
         title: '',
@@ -808,6 +817,32 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                       }`}
                     >
                       {t}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Rooms or no rooms (default from الإعدادات ← تخصيص) */}
+              <div>
+                <label className="block text-xs font-medium text-[#475569] dark:text-[#CBD5E1] mb-1.5">
+                  الغرف
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { v: false, label: 'بغرف' },
+                    { v: true, label: 'بدون غرف (الدور فراغ واحد)' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      onClick={() => setVisitNoRooms(opt.v)}
+                      className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold transition-colors ${
+                        visitNoRooms === opt.v
+                          ? 'bg-[#0F5C4D] text-white'
+                          : 'bg-[#F1F4F6] dark:bg-[#1E293B] text-[#334155] dark:text-[#CBD5E1]'
+                      }`}
+                    >
+                      {opt.label}
                     </button>
                   ))}
                 </div>
