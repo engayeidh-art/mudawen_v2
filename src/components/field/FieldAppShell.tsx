@@ -102,6 +102,22 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
     }
   });
 
+  // Night theme switch (الإعدادات ← تخصيص): turning it on/off also flips the field dark mode;
+  // the moon button still works for a one-off change
+  const nightTheme = Boolean(profile.customization?.nightTheme);
+  const prevNightRef = React.useRef<boolean | null>(null);
+  useEffect(() => {
+    if (prevNightRef.current === null) {
+      prevNightRef.current = nightTheme;
+      if (nightTheme) setDarkMode(true);
+      return;
+    }
+    if (prevNightRef.current !== nightTheme) {
+      prevNightRef.current = nightTheme;
+      setDarkMode(nightTheme);
+    }
+  }, [nightTheme]);
+
   // Camera shutter sound toggle (enabled by default, persisted in localStorage)
   const [shutterSoundEnabled, setShutterSoundEnabled] = useState<boolean>(() => {
     try {

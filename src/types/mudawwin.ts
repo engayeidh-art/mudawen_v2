@@ -106,6 +106,8 @@ export interface UserCustomization {
   newProjectsWithoutRooms?: boolean;
   /** Show every library item/component/note in every project, not only the room's space type. */
   showAllLibraryItems?: boolean;
+  /** Night (dark) theme for the office app; the phone app starts in its dark mode too. */
+  nightTheme?: boolean;
 }
 
 export interface UserProfile {

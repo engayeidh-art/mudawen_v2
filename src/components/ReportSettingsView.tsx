@@ -71,6 +71,7 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
     const next: UserCustomization = {
       newProjectsWithoutRooms: Boolean(custom.newProjectsWithoutRooms),
       showAllLibraryItems: Boolean(custom.showAllLibraryItems),
+      nightTheme: Boolean(custom.nightTheme),
       [key]: !custom[key],
     };
     setCustom(next);
@@ -96,6 +97,11 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
       key: 'showAllLibraryItems',
       label: 'إظهار كل البنود في كل المشاريع',
       hint: 'كل البنود والمكونات والملاحظات تظهر بنفس هيكلها (مجمّعة حسب الفراغ) في كل غرفة، بدل ما تُخفى حسب نوع الغرفة. تشتغل تلقائياً في المشاريع بدون غرف.',
+    },
+    {
+      key: 'nightTheme',
+      label: 'الثيم الليلي',
+      hint: 'ألوان داكنة مريحة للعين في المكتب، والجوال يفتح على الوضع الداكن. التقرير المطبوع يبقى أبيض.',
     },
   ];
 
@@ -174,7 +180,8 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
                   aria-hidden="true"
                 >
                   <span
-                    className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${
+                    style={{ backgroundColor: '#FFFFFF' }}
+                    className={`absolute top-0.5 w-5 h-5 rounded-full shadow transition-all ${
                       on ? 'left-0.5' : 'left-[18px]'
                     }`}
                   />

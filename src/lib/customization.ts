@@ -12,10 +12,12 @@ export function setAccountCustomization(next: UserCustomization | undefined): vo
   const clean: UserCustomization = {
     newProjectsWithoutRooms: Boolean(next?.newProjectsWithoutRooms),
     showAllLibraryItems: Boolean(next?.showAllLibraryItems),
+    nightTheme: Boolean(next?.nightTheme),
   };
   if (
     clean.newProjectsWithoutRooms === current.newProjectsWithoutRooms &&
-    clean.showAllLibraryItems === current.showAllLibraryItems
+    clean.showAllLibraryItems === current.showAllLibraryItems &&
+    clean.nightTheme === current.nightTheme
   ) {
     return;
   }

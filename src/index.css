@@ -94,3 +94,59 @@
     page-break-inside: avoid;
   }
 }
+
+/* ===== Night theme for the office (desk) app — الإعدادات ← تخصيص ← الثيم الليلي =====
+ * Remaps the light palette; the printable report (.keep-light) always stays white. */
+html.night { color-scheme: dark; background-color: #0B1117; color: #F1F5F9; }
+html.night body:not(.keep-light, .keep-light *) { background-color: #0B1117; }
+html.night .bg-white:not(.keep-light, .keep-light *) { background-color: #131C24; }
+html.night .bg-\[\#FFFFFF\]:not(.keep-light, .keep-light *) { background-color: #131C24; }
+html.night .bg-\[\#F8F9FA\]:not(.keep-light, .keep-light *) { background-color: #0F161D; }
+html.night .bg-\[\#F8FAFC\]:not(.keep-light, .keep-light *) { background-color: #0F161D; }
+html.night .bg-\[\#F1F5F9\]:not(.keep-light, .keep-light *) { background-color: #0F161D; }
+html.night .bg-\[\#F1F3F5\]:not(.keep-light, .keep-light *) { background-color: #0F161D; }
+html.night .bg-\[\#F1F4F6\]:not(.keep-light, .keep-light *) { background-color: #1E293B; }
+html.night .bg-\[\#E2E8F0\]:not(.keep-light, .keep-light *) { background-color: #243240; }
+html.night .bg-\[\#0F172A\]:not(.keep-light, .keep-light *) { background-color: #334155; }
+html.night .bg-\[\#F0FDF4\]:not(.keep-light, .keep-light *) { background-color: rgba(15,92,77,.22); }
+html.night .bg-\[\#ECFDF5\]:not(.keep-light, .keep-light *) { background-color: rgba(15,92,77,.22); }
+html.night .bg-\[\#0F5C4D\]\/10:not(.keep-light, .keep-light *) { background-color: rgba(52,211,153,.14); }
+html.night .bg-\[\#DCFCE7\]:not(.keep-light, .keep-light *) { background-color: rgba(22,163,74,.22); }
+html.night .bg-\[\#FEF2F2\]:not(.keep-light, .keep-light *) { background-color: rgba(220,38,38,.16); }
+html.night .bg-\[\#FFFBEB\]:not(.keep-light, .keep-light *) { background-color: rgba(217,119,6,.16); }
+html.night .bg-\[\#FEF3C7\]:not(.keep-light, .keep-light *) { background-color: rgba(217,119,6,.2); }
+html.night .bg-\[\#FAF5FF\]:not(.keep-light, .keep-light *) { background-color: rgba(147,51,234,.16); }
+html.night .bg-\[\#F3E8FF\]:not(.keep-light, .keep-light *) { background-color: rgba(147,51,234,.2); }
+html.night .bg-\[\#EFF6FF\]:not(.keep-light, .keep-light *) { background-color: rgba(37,99,235,.16); }
+html.night .hover\:bg-white:hover:not(.keep-light, .keep-light *) { background-color: #1E293B; }
+html.night .hover\:bg-\[\#F1F4F6\]:hover:not(.keep-light, .keep-light *) { background-color: #1E293B; }
+html.night .hover\:bg-\[\#F8F9FA\]:hover:not(.keep-light, .keep-light *) { background-color: #1E293B; }
+html.night .hover\:bg-\[\#E2E8F0\]:hover:not(.keep-light, .keep-light *) { background-color: #243240; }
+html.night .hover\:bg-\[\#FEF2F2\]:hover:not(.keep-light, .keep-light *) { background-color: rgba(220,38,38,.18); }
+html.night .hover\:bg-\[\#DCFCE7\]:hover:not(.keep-light, .keep-light *) { background-color: rgba(22,163,74,.22); }
+html.night .hover\:bg-\[\#F8FAFC\]:hover:not(.keep-light, .keep-light *) { background-color: #1E293B; }
+html.night .border-\[\#E2E8F0\]:not(.keep-light, .keep-light *) { border-color: #243240; }
+html.night .border-\[\#F1F4F6\]:not(.keep-light, .keep-light *) { border-color: #1E293B; }
+html.night .border-\[\#CBD5E1\]:not(.keep-light, .keep-light *) { border-color: #334155; }
+html.night .border-\[\#0F172A\]:not(.keep-light, .keep-light *) { border-color: #CBD5E1; }
+html.night .border-white:not(.keep-light, .keep-light *) { border-color: #131C24; }
+html.night .divide-\[\#E2E8F0\]:not(.keep-light, .keep-light *) > :not(:last-child) { border-color: #243240; }
+html.night .text-\[\#0F172A\]:not(.keep-light, .keep-light *) { color: #F1F5F9; }
+html.night .text-\[\#334155\]:not(.keep-light, .keep-light *) { color: #CBD5E1; }
+html.night .text-\[\#475569\]:not(.keep-light, .keep-light *) { color: #A3B1C2; }
+html.night .text-\[\#64748B\]:not(.keep-light, .keep-light *) { color: #94A3B8; }
+html.night .text-\[\#0F5C4D\]:not(.keep-light, .keep-light *) { color: #34D399; }
+html.night .text-\[\#15803D\]:not(.keep-light, .keep-light *) { color: #4ADE80; }
+html.night .text-\[\#16A34A\]:not(.keep-light, .keep-light *) { color: #4ADE80; }
+html.night .text-\[\#92400E\]:not(.keep-light, .keep-light *) { color: #FCD34D; }
+html.night .text-\[\#B45309\]:not(.keep-light, .keep-light *) { color: #FBBF24; }
+html.night .text-\[\#C2410C\]:not(.keep-light, .keep-light *) { color: #FDBA74; }
+html.night .text-\[\#1D4ED8\]:not(.keep-light, .keep-light *) { color: #93C5FD; }
+html.night .text-\[\#7E22CE\]:not(.keep-light, .keep-light *) { color: #D8B4FE; }
+html.night .text-\[\#DC2626\]:not(.keep-light, .keep-light *) { color: #F87171; }
+html.night .text-\[\#991B1B\]:not(.keep-light, .keep-light *) { color: #FCA5A5; }
+html.night .hover\:text-\[\#0F172A\]:hover:not(.keep-light, .keep-light *) { color: #F1F5F9; }
+html.night .hover\:text-\[\#0F5C4D\]:hover:not(.keep-light, .keep-light *) { color: #34D399; }
+html.night :is(input, select, textarea):not(.keep-light, .keep-light *) { background-color: #0B1117; color: #F1F5F9; border-color: #334155; }
+html.night :is(input, textarea)::placeholder { color: #64748B; }
+html.night :is(.bg-\[\#0F5C4D\], .bg-\[\#16A34A\], .bg-\[\#DC2626\]) { color: #FFFFFF; }

@@ -490,7 +490,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
   const issueDateStr = meta.firstIssuedAt ? meta.firstIssuedAt.slice(0, 10) : meta.inspectionDate || '—';
 
   return (
-    <div ref={containerRef} className="flex flex-col items-center gap-6">
+    <div ref={containerRef} className="keep-light flex flex-col items-center gap-6">
       {/* ==================== PAGE 1: COVER ==================== */}
       {(() => {
         const pNo = nextPage();

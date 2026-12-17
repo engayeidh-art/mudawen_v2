@@ -110,6 +110,14 @@ function MudawwinAppShell() {
   useEffect(() => {
     setAccountCustomization(profile?.customization);
   }, [profile?.customization]);
+  // Night theme (الإعدادات ← تخصيص) for the office app; the field app keeps its own dark switch
+  const nightTheme = Boolean(profile?.customization?.nightTheme);
+  useEffect(() => {
+    const html = document.documentElement;
+    const on = nightTheme && appMode !== 'field';
+    html.classList.toggle('night', on);
+    return () => html.classList.remove('night');
+  }, [nightTheme, appMode]);
   const [allWorkspaces, setAllWorkspaces] = useState<Workspace[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('');
 
