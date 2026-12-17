@@ -291,29 +291,13 @@ export async function exportPlatformZipBundle(
     compressionOptions: { level: 6 },
   });
 
-  const codePart = sanitizeZipSegment(docModel.meta.verifyCode || docModel.meta.id, 'report');
-  const draftPart = docModel.meta.verifyCode ? '' : 'مسودة_';
-  const fileName = `حزمة_مدون_${draftPart}${codePart}.zip`;
-
-  // Phones (iOS PWA / app shell) often ignore <a download> for blobs: prefer the share sheet.
-  const file = new File([blob], fileName, { type: 'application/zip' });
-  const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
-  const isTouch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
-  if (isTouch && nav.share && nav.canShare && nav.canShare({ files: [file] })) {
-    try {
-      await nav.share({ files: [file], title: fileName });
-      return;
-    } catch (err) {
-      if ((err as { name?: string })?.name === 'AbortError') return;
-    }
-  }
-
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
+  const codePart = sanitizeZipSegment(docModel.meta.verifyCode || docModel.meta.id, 'report');
   link.href = url;
-  link.download = fileName;
+  link.download = `حزمة_مدون_${codePart}.zip`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  URL.revokeObjectURL(url);
 }

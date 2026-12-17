@@ -1,15 +1,4 @@
-import {
-  DocumentReference,
-  disableNetwork,
-  doc,
-  enableNetwork,
-  getDoc,
-  getDocFromCache,
-  onSnapshot,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-} from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from './firebase';
 import { DefectItem, DefectPhoto, PhotoSyncState } from '../types/mudawwin';
 
@@ -452,13 +441,13 @@ async function syncResultBackToDefectDoc(
     const data = snap.data() as DefectItem;
 
     if (slot === 'after') {
-      await settleWithin(updateDoc(defRef, {
+      await updateDoc(defRef, {
         afterPhotoId: res.photoId,
         afterPhotoUrl: res.downloadUrl,
         afterPhotoStoragePath: res.storagePath,
         afterPhotoSyncState: res.syncState,
         updatedAt: serverTimestamp(),
-      }), PATCH_ACK_WAIT_MS);
+      });
       return;
     }
 
@@ -485,7 +474,7 @@ async function syncResultBackToDefectDoc(
       patch.photoSyncState = res.syncState;
     }
 
-    await settleWithin(updateDoc(defRef, patch), PATCH_ACK_WAIT_MS);
+    await updateDoc(defRef, patch);
   } catch (err) {
     console.warn('Deferred defect photo URL patch:', err);
   }
@@ -563,11 +552,19 @@ export async function saveCapturedDataUrlAndUpload(
   });
 
   if (navigator.onLine) {
-    startQueuedUpload(localRecord, queueContext)
-      .then((finalRes) => {
-        if (onSyncComplete) onSyncComplete(finalRes);
-      })
-      .catch((err) => console.warn('Photo upload will retry from queue:', err));
+    uploadSinglePhotoInBackground(localRecord, blob).then(async (finalRes) => {
+      // Check latest queue binding (defectId may have been bound while upload was in flight)
+      const qItem = await getQueueItem(photoId);
+      const targetDefectId = qItem?.defectId || queueContext?.defectId;
+      const targetSlot = qItem?.slot || queueContext?.slot || 'gallery';
+      if (finalRes.syncState === 'synced' || finalRes.syncState === 'fallback_synced') {
+        if (targetDefectId) {
+          await syncResultBackToDefectDoc(workspaceId, reportId, targetDefectId, targetSlot, finalRes);
+        }
+        await removePhotoFromQueue(photoId);
+      }
+      if (onSyncComplete) onSyncComplete(finalRes);
+    });
   }
 
   return {
@@ -644,94 +641,6 @@ export async function saveAndUploadPhotoSynced(
   return finalRes;
 }
 
-// ---------------------------------------------------------------------------
-// Upload engine
-//
-// Why this exists: Firestore's setDoc() promise only settles when the SERVER
-// acknowledges the write. In the field the phone often reports "online" while
-// the signal carries no data, and the old code awaited each photo forever, so
-// one stuck photo froze the whole queue and nothing retried when real internet
-// came back (navigator.onLine never flipped, so no "online" event fired).
-//
-// Now: every photo upload runs once per session (no duplicate 700KB writes),
-// the flush loop never waits on one photo for long, failed photos retry with
-// backoff, and an automatic loop retries every 30s while photos are waiting.
-// ---------------------------------------------------------------------------
-
-const PATCH_ACK_WAIT_MS = 5000;
-const ITEM_WAIT_MS = 60000;
-const FLUSH_CONCURRENCY = 3;
-const AUTO_SYNC_INTERVAL_MS = 30000;
-const RETRY_BASE_MS = 15000;
-const RETRY_MAX_MS = 5 * 60 * 1000;
-
-const inFlightUploads = new Map<string, Promise<UploadPhotoResult>>();
-const lastFailureAt = new Map<string, { at: number; failures: number }>();
-
-/** Resolves true if the promise settled (either way) within ms, false on timeout. Never rejects. */
-function settleWithin(p: Promise<unknown>, ms: number): Promise<boolean> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(false), ms);
-    p.then(
-      () => {
-        clearTimeout(timer);
-        resolve(true);
-      },
-      () => {
-        clearTimeout(timer);
-        resolve(true);
-      }
-    );
-  });
-}
-
-/** Waits until a document that sits in the local cache with pending writes is acknowledged by the server. */
-function waitForServerAck(ref: DocumentReference): Promise<void> {
-  return new Promise((resolve, reject) => {
-    let unsub: (() => void) | null = null;
-    let done = false;
-    const finish = (err?: unknown) => {
-      if (done) return;
-      done = true;
-      if (unsub) unsub();
-      if (err) reject(err);
-      else resolve();
-    };
-    unsub = onSnapshot(
-      ref,
-      { includeMetadataChanges: true },
-      (snap) => {
-        if (snap.exists() && !snap.metadata.hasPendingWrites) finish();
-      },
-      (err) => finish(err)
-    );
-    if (done && unsub) unsub();
-  });
-}
-
-async function writeMediaDoc(record: StoredLocalPhoto): Promise<void> {
-  const mediaDocRef = doc(db, 'workspaces', record.workspaceId, 'reports', record.reportId, 'media', record.id);
-  // If Firestore already holds this photo (queued from an earlier session, or already
-  // on the server), don't send another 700KB copy — just wait for / confirm it.
-  try {
-    const cached = await getDocFromCache(mediaDocRef);
-    if (cached.exists()) {
-      if (!cached.metadata.hasPendingWrites) return;
-      await waitForServerAck(mediaDocRef);
-      return;
-    }
-  } catch {
-    // not in local cache — upload below
-  }
-  await setDoc(mediaDocRef, {
-    workspaceId: record.workspaceId,
-    reportId: record.reportId,
-    dataUrl: record.dataUrl,
-    fileName: record.fileName.slice(0, 160),
-    createdAt: serverTimestamp(),
-  });
-}
-
 async function uploadSinglePhotoInBackground(
   record: StoredLocalPhoto,
   _existingBlob?: Blob
@@ -739,7 +648,14 @@ async function uploadSinglePhotoInBackground(
   // Store each compressed photo in its own independent Firestore document (workspaces/{ws}/reports/{rep}/media/{id})
   // keeping defect/report documents lightweight and ready for future Storage migration without losing any photo.
   try {
-    await writeMediaDoc(record);
+    const mediaDocRef = doc(db, 'workspaces', record.workspaceId, 'reports', record.reportId, 'media', record.id);
+    await setDoc(mediaDocRef, {
+      workspaceId: record.workspaceId,
+      reportId: record.reportId,
+      dataUrl: record.dataUrl,
+      fileName: record.fileName.slice(0, 160),
+      createdAt: serverTimestamp(),
+    });
     const mediaUrl = `media://${record.id}`;
     const updated: StoredLocalPhoto = {
       ...record,
@@ -767,173 +683,39 @@ async function uploadSinglePhotoInBackground(
 }
 
 /**
- * Starts (or joins) the single upload of one queued photo. When the server confirms it,
- * the bound defect document is patched with the media URL and the photo leaves the queue.
- * The returned promise can take as long as the network needs; callers that must not
- * block should race it against a timeout.
+ * Flushes queued offline photos to Firebase Storage / Firestore media subcollection
+ * whenever the phone or laptop reconnects to the internet, and automatically updates
+ * bound Firestore defect documents so Desktop Studio immediately gets the synced photos.
  */
-function startQueuedUpload(record: StoredLocalPhoto, fallbackContext?: PhotoQueueContext): Promise<UploadPhotoResult> {
-  const existing = inFlightUploads.get(record.id);
-  if (existing) return existing;
-
-  const job = (async () => {
-    const res = await uploadSinglePhotoInBackground(record);
-    if (res.syncState === 'synced' || res.syncState === 'fallback_synced') {
-      lastFailureAt.delete(record.id);
-      // Read the latest binding: the engineer may have tagged the photo while it uploaded.
-      const qItem = await getQueueItem(record.id);
-      const targetDefectId = qItem?.defectId || fallbackContext?.defectId;
-      const targetSlot = qItem?.slot || fallbackContext?.slot || 'gallery';
-      if (targetDefectId) {
-        await syncResultBackToDefectDoc(record.workspaceId, record.reportId, targetDefectId, targetSlot, res);
-      }
-      await removePhotoFromQueue(record.id);
-    } else {
-      const prev = lastFailureAt.get(record.id);
-      lastFailureAt.set(record.id, { at: Date.now(), failures: (prev?.failures || 0) + 1 });
-      notifyQueueListeners();
-    }
-    return res;
-  })().finally(() => {
-    inFlightUploads.delete(record.id);
-  });
-
-  inFlightUploads.set(record.id, job);
-  return job;
-}
-
-function isBackingOff(photoId: string): boolean {
-  const f = lastFailureAt.get(photoId);
-  if (!f) return false;
-  const wait = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.max(0, f.failures - 1));
-  return Date.now() - f.at < wait;
-}
-
-let runningFlush: Promise<number> | null = null;
-
-/**
- * Flushes queued offline photos to the Firestore media subcollection whenever the phone or
- * laptop reconnects, and updates bound defect documents so Desktop Studio gets the photos.
- * Only one flush runs at a time; extra calls join it. A photo the network is still sending
- * keeps uploading in the background while the flush moves on to the next one.
- */
-export function flushPendingPhotoUploads(
-  onPhotoSynced?: (res: UploadPhotoResult) => void,
-  options?: { ignoreBackoff?: boolean }
-): Promise<number> {
-  if (!navigator.onLine) return Promise.resolve(0);
-  if (runningFlush) return runningFlush;
-
-  runningFlush = (async () => {
-    const queue = await getPendingSyncQueue();
-    queue.sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0));
-    let syncedCount = 0;
-    let cursor = 0;
-
-    const worker = async () => {
-      while (cursor < queue.length) {
-        if (!navigator.onLine) return;
-        const item = queue[cursor++];
-        if (inFlightUploads.has(item.photoId)) continue;
-        if (!options?.ignoreBackoff && isBackingOff(item.photoId)) continue;
-        const local = await getLocalPhoto(item.photoId);
-        if (!local) {
-          await removePhotoFromQueue(item.photoId);
-          continue;
-        }
-        const job = startQueuedUpload(local, { defectId: item.defectId, slot: item.slot });
-        job
-          .then((res) => {
-            if (res.syncState === 'synced' || res.syncState === 'fallback_synced') {
-              syncedCount += 1;
-              if (onPhotoSynced) onPhotoSynced(res);
-            }
-          })
-          .catch(() => {});
-        await settleWithin(job, ITEM_WAIT_MS);
-      }
-    };
-
-    await Promise.all(Array.from({ length: FLUSH_CONCURRENCY }, () => worker()));
-    return syncedCount;
-  })().finally(() => {
-    runningFlush = null;
-  });
-
-  return runningFlush;
-}
-
-/**
- * Manual "sync now": restarts Firestore's connection (clears any long reconnect back-off
- * after the phone was offline) and retries every waiting photo right away.
- */
-export async function forcePhotoSyncNow(
-  onPhotoSynced?: (res: UploadPhotoResult) => void,
-  maxWaitMs = 45000
+export async function flushPendingPhotoUploads(
+  onPhotoSynced?: (res: UploadPhotoResult) => void
 ): Promise<number> {
   if (!navigator.onLine) return 0;
-  try {
-    await settleWithin(disableNetwork(db), 5000);
-    await settleWithin(enableNetwork(db), 5000);
-  } catch {
-    // ignore — flushing below still works on a healthy connection
-  }
-  lastFailureAt.clear();
-  let count = 0;
-  const flush = flushPendingPhotoUploads((res) => {
-    count += 1;
-    if (onPhotoSynced) onPhotoSynced(res);
-  }, { ignoreBackoff: true });
-  await settleWithin(flush, maxWaitMs);
-  return count;
-}
-
-let autoSyncUsers = 0;
-let autoSyncTimer: ReturnType<typeof setInterval> | null = null;
-const autoSyncCallbacks = new Set<(count: number) => void>();
-
-function runAutoSyncTick() {
-  if (!navigator.onLine) return;
-  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-  void getPendingSyncQueue().then((queue) => {
-    if (queue.length === 0) return;
-    let count = 0;
-    void flushPendingPhotoUploads(() => {
-      count += 1;
-    }).then(() => {
-      if (count > 0) autoSyncCallbacks.forEach((cb) => cb(count));
-    });
-  });
-}
-
-/**
- * Keeps retrying waiting photos while the app is open: every 30 seconds, and immediately
- * when the phone comes back online, the app returns to the foreground, or gains focus.
- * Returns a stop function. Safe to call from several screens at once.
- */
-export function startAutoPhotoSync(onSynced?: (count: number) => void): () => void {
-  if (onSynced) autoSyncCallbacks.add(onSynced);
-  autoSyncUsers += 1;
-  if (autoSyncUsers === 1 && typeof window !== 'undefined') {
-    autoSyncTimer = setInterval(runAutoSyncTick, AUTO_SYNC_INTERVAL_MS);
-    window.addEventListener('online', runAutoSyncTick);
-    window.addEventListener('focus', runAutoSyncTick);
-    window.addEventListener('pageshow', runAutoSyncTick);
-    document.addEventListener('visibilitychange', runAutoSyncTick);
-    runAutoSyncTick();
-  }
-  return () => {
-    if (onSynced) autoSyncCallbacks.delete(onSynced);
-    autoSyncUsers = Math.max(0, autoSyncUsers - 1);
-    if (autoSyncUsers === 0 && typeof window !== 'undefined') {
-      if (autoSyncTimer) clearInterval(autoSyncTimer);
-      autoSyncTimer = null;
-      window.removeEventListener('online', runAutoSyncTick);
-      window.removeEventListener('focus', runAutoSyncTick);
-      window.removeEventListener('pageshow', runAutoSyncTick);
-      document.removeEventListener('visibilitychange', runAutoSyncTick);
+  const queue = await getPendingSyncQueue();
+  let syncedCount = 0;
+  for (const item of queue) {
+    const local = await getLocalPhoto(item.photoId);
+    if (!local) {
+      await removePhotoFromQueue(item.photoId);
+      continue;
     }
-  };
+    const res = await uploadSinglePhotoInBackground(local);
+    if (res.syncState === 'synced' || res.syncState === 'fallback_synced') {
+      if (item.defectId) {
+        await syncResultBackToDefectDoc(
+          item.workspaceId,
+          item.reportId,
+          item.defectId,
+          item.slot || 'gallery',
+          res
+        );
+      }
+      await removePhotoFromQueue(item.photoId);
+      syncedCount += 1;
+      if (onPhotoSynced) onPhotoSynced(res);
+    }
+  }
+  return syncedCount;
 }
 
 /**
@@ -1108,85 +890,4 @@ export async function rotateStoredPhoto90(
     syncState: 'local',
     localPreviewUrl: finalDataUrl,
   };
-}
-
-function safeZipName(text: string, fallback: string): string {
-  const clean = (text || '')
-    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 60);
-  return clean || fallback;
-}
-
-/**
- * Emergency export: packs every photo still waiting to upload on THIS device into one ZIP
- * (one folder per report, file names carry the finding title when known), then opens the
- * phone's share sheet or downloads it. Works fully offline.
- */
-export async function exportPendingPhotosZip(
-  reportTitles: Record<string, string>
-): Promise<number> {
-  const queue = await getPendingSyncQueue();
-  if (queue.length === 0) return 0;
-  queue.sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0));
-
-  const { default: JSZip } = await import('jszip');
-  const zip = new JSZip();
-  const perFolderCount = new Map<string, number>();
-  let added = 0;
-
-  for (const item of queue) {
-    const local = await getLocalPhoto(item.photoId);
-    if (!local?.dataUrl) continue;
-
-    const folder = safeZipName(reportTitles[item.reportId] || '', `تقرير ${item.reportId.slice(0, 6)}`);
-    let defectTitle = '';
-    if (item.defectId) {
-      try {
-        const snap = await getDocFromCache(
-          doc(db, 'workspaces', item.workspaceId, 'reports', item.reportId, 'defects', item.defectId)
-        );
-        defectTitle = ((snap.data() as { title?: string } | undefined)?.title || '').trim();
-      } catch {
-        // defect not in local cache — keep generic name
-      }
-    }
-
-    const n = (perFolderCount.get(folder) || 0) + 1;
-    perFolderCount.set(folder, n);
-    const ext = local.dataUrl.startsWith('data:image/webp') ? 'webp' : 'jpg';
-    const base = defectTitle ? `${String(n).padStart(3, '0')} - ${safeZipName(defectTitle, 'ملاحظة')}` : `${String(n).padStart(3, '0')} - بدون ملاحظة`;
-    const base64 = local.dataUrl.split(',')[1] || '';
-    zip.file(`${folder}/${base}.${ext}`, base64, { base64: true });
-    added += 1;
-  }
-
-  if (added === 0) return 0;
-
-  const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
-  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
-  const fileName = `مدوّن_صور_معلّقة_${stamp}.zip`;
-  const file = new File([blob], fileName, { type: 'application/zip' });
-
-  const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
-  if (nav.share && nav.canShare && nav.canShare({ files: [file] })) {
-    try {
-      await nav.share({ files: [file], title: fileName });
-      return added;
-    } catch (err) {
-      if ((err as { name?: string })?.name === 'AbortError') return added;
-      // fall through to plain download
-    }
-  }
-
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-  return added;
 }

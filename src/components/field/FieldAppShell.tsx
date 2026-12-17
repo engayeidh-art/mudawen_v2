@@ -6,8 +6,6 @@ import {
   ClipboardList,
   Cloud,
   CloudOff,
-  Archive,
-  Loader2,
   Lock,
   LogOut,
   Monitor,
@@ -21,11 +19,9 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { auth, db } from '../../lib/firebase';
-import { collection, getDocs, getDocsFromCache } from 'firebase/firestore';
+import { auth } from '../../lib/firebase';
 import {
   ClientRecord,
-  DefectItem,
   InspectionReport,
   NotesLibraryData,
   PhrasebookTemplate,
@@ -45,9 +41,6 @@ import {
 } from '../../lib/mudawwinService';
 import {
   flushPendingPhotoUploads,
-  forcePhotoSyncNow,
-  exportPendingPhotosZip,
-  startAutoPhotoSync,
   getLocalPhoto,
   getPendingSyncQueue,
   subscribeSyncQueueChanges,
@@ -122,9 +115,6 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
   // Sync queue live state (photos + Firestore server writes)
   const [queueRows, setQueueRows] = useState<QueuePreviewRow[]>([]);
   const [syncingNow, setSyncingNow] = useState(false);
-  const [exportingPendingZip, setExportingPendingZip] = useState(false);
-  const [reportZipBusyId, setReportZipBusyId] = useState<string | null>(null);
-  const [reportZipStage, setReportZipStage] = useState('');
   const [inFlightWrites, setInFlightWrites] = useState<number>(() => getInFlightServerWritesCount());
 
   useEffect(() => {
@@ -236,14 +226,12 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
     setSyncingNow(true);
     try {
       const [count, writesSynced] = await Promise.all([
-        forcePhotoSyncNow(),
+        flushPendingPhotoUploads(),
         waitForServerSync(),
       ]);
       await refreshSyncQueue();
       if (count > 0) {
         onToast(`تمت مزامنة ${count} صورة والبيانات مع السيرفر بنجاح`);
-      } else if ((await getPendingSyncQueue()).length > 0) {
-        onToast('الرفع شغّال بالخلفية — خلّ التطبيق مفتوح وراح تكمل الصور تلقائياً');
       } else if (writesSynced) {
         onToast('السيرفر محدّث — جميع الزيارات والملاحظات والصور متزامنة');
       } else {
@@ -253,72 +241,6 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
       setSyncingNow(false);
     }
   }, [onToast, refreshSyncQueue]);
-
-  const handleExportPendingZip = useCallback(async () => {
-    setExportingPendingZip(true);
-    try {
-      const titles: Record<string, string> = {};
-      reports.forEach((r) => {
-        titles[r.id] = r.title;
-      });
-      const count = await exportPendingPhotosZip(titles);
-      onToast(count > 0 ? `تم تجهيز ملف مضغوط فيه ${count} صورة معلّقة` : 'لا توجد صور معلّقة على هذا الجهاز');
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'تعذّر تجهيز الملف المضغوط');
-    } finally {
-      setExportingPendingZip(false);
-    }
-  }, [reports, onToast]);
-
-  // Report data ZIP (photos folder per finding + Excel) for any report, draft or issued.
-  // Works offline: findings come from the local Firestore cache and photos from the phone's vault.
-  const handleExportReportZip = useCallback(
-    async (rep: InspectionReport) => {
-      if (reportZipBusyId) return;
-      setReportZipBusyId(rep.id);
-      setReportZipStage('جاري قراءة الملاحظات...');
-      try {
-        const defectsCol = collection(db, 'workspaces', workspace.id, 'reports', rep.id, 'defects');
-        let snap = await getDocsFromCache(defectsCol).catch(() => null);
-        if ((!snap || snap.empty) && navigator.onLine) {
-          snap = await getDocs(defectsCol);
-        }
-        const defects = (snap?.docs || [])
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<DefectItem, 'id'>) }) as DefectItem)
-          .sort((a, b) => (a.orderIndex || 0) - (b.orderIndex || 0));
-        const [{ buildReportDocument, normalizeInspectionReportMeta, resolveAllDocumentPhotos }, { exportPlatformZipBundle }] =
-          await Promise.all([import('../../lib/reportDocumentBuilder'), import('../../lib/reportExporters')]);
-        const docModel = buildReportDocument(
-          normalizeInspectionReportMeta(rep, profile),
-          defects,
-          rep.groupingMode || 'room'
-        );
-        const photoMap = await resolveAllDocumentPhotos(
-          docModel,
-          { workspaceId: workspace.id, reportId: rep.id, publicVerifyCode: rep.verifyCode || undefined },
-          (done, total) => {
-            if (total > 0) setReportZipStage(`تجهيز الصور (${done}/${total})...`);
-          }
-        );
-        await exportPlatformZipBundle(docModel, photoMap, (stage) => setReportZipStage(stage));
-        onToast(`تم تجهيز ملف ZIP للتقرير (${defects.length} ملاحظة)`);
-      } catch (err) {
-        onToast(err instanceof Error ? err.message : 'تعذّر تجهيز ملف ZIP للتقرير');
-      } finally {
-        setReportZipBusyId(null);
-        setReportZipStage('');
-      }
-    },
-    [reportZipBusyId, workspace.id, profile, onToast]
-  );
-
-  // Keep retrying waiting photos every 30s / on reconnect / when the app comes back to the foreground
-  useEffect(() => {
-    return startAutoPhotoSync((count) => {
-      refreshSyncQueue();
-      onToast(`تمت مزامنة ${count} صورة ميدانية تلقائياً مع السيرفر`);
-    });
-  }, [refreshSyncQueue, onToast]);
 
   useEffect(() => {
     if (isOnline) {
@@ -598,20 +520,6 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleExportReportZip(rep)}
-                            disabled={reportZipBusyId !== null}
-                            title="تحميل بيانات التقرير (ZIP)"
-                            className="px-2.5 py-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#243240] text-[#334155] dark:text-[#CBD5E1] text-[11px] font-bold flex items-center gap-1 disabled:opacity-50"
-                          >
-                            {reportZipBusyId === rep.id ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Archive className="w-3.5 h-3.5" />
-                            )}
-                            <span>{reportZipBusyId === rep.id ? reportZipStage || 'جاري التجهيز...' : 'ZIP'}</span>
-                          </button>
                           {rep.creditConsumed && (
                             <button
                               type="button"
@@ -698,19 +606,6 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                   <span className="text-[11px] font-mono tabular-nums text-[#D97706]">
                     {queueRows.length} صورة
                   </span>
-                </div>
-                <div className="p-3.5">
-                  <button
-                    type="button"
-                    onClick={handleExportPendingZip}
-                    disabled={exportingPendingZip}
-                    className="w-full min-h-[44px] rounded-xl border border-[#0F5C4D] text-[#0F5C4D] dark:text-[#5EEAD4] dark:border-[#5EEAD4] text-xs font-semibold flex items-center justify-center gap-2 disabled:opacity-50"
-                  >
-                    <span>{exportingPendingZip ? 'جاري تجهيز الملف...' : 'تحميل الصور المعلّقة (ZIP)'}</span>
-                  </button>
-                  <p className="text-[11px] text-[#64748B] mt-1.5 leading-relaxed">
-                    نسخة احتياطية من الصور اللي ما انرفعت بعد — تشتغل بدون نت، والصور تبقى بالطابور وتنرفع لحالها.
-                  </p>
                 </div>
                 {queueRows.map(({ item, previewUrl }) => (
                   <div key={item.photoId} className="p-3.5 flex items-center gap-3">
