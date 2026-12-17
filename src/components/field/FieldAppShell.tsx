@@ -41,6 +41,9 @@ import {
 } from '../../lib/mudawwinService';
 import {
   flushPendingPhotoUploads,
+  forcePhotoSyncNow,
+  exportPendingPhotosZip,
+  startAutoPhotoSync,
   getLocalPhoto,
   getPendingSyncQueue,
   subscribeSyncQueueChanges,
@@ -115,6 +118,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
   // Sync queue live state (photos + Firestore server writes)
   const [queueRows, setQueueRows] = useState<QueuePreviewRow[]>([]);
   const [syncingNow, setSyncingNow] = useState(false);
+  const [exportingPendingZip, setExportingPendingZip] = useState(false);
   const [inFlightWrites, setInFlightWrites] = useState<number>(() => getInFlightServerWritesCount());
 
   useEffect(() => {
@@ -226,12 +230,14 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
     setSyncingNow(true);
     try {
       const [count, writesSynced] = await Promise.all([
-        flushPendingPhotoUploads(),
+        forcePhotoSyncNow(),
         waitForServerSync(),
       ]);
       await refreshSyncQueue();
       if (count > 0) {
         onToast(`تمت مزامنة ${count} صورة والبيانات مع السيرفر بنجاح`);
+      } else if ((await getPendingSyncQueue()).length > 0) {
+        onToast('الرفع شغّال بالخلفية — خلّ التطبيق مفتوح وراح تكمل الصور تلقائياً');
       } else if (writesSynced) {
         onToast('السيرفر محدّث — جميع الزيارات والملاحظات والصور متزامنة');
       } else {
@@ -241,6 +247,30 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
       setSyncingNow(false);
     }
   }, [onToast, refreshSyncQueue]);
+
+  const handleExportPendingZip = useCallback(async () => {
+    setExportingPendingZip(true);
+    try {
+      const titles: Record<string, string> = {};
+      reports.forEach((r) => {
+        titles[r.id] = r.title;
+      });
+      const count = await exportPendingPhotosZip(titles);
+      onToast(count > 0 ? `تم تجهيز ملف مضغوط فيه ${count} صورة معلّقة` : 'لا توجد صور معلّقة على هذا الجهاز');
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'تعذّر تجهيز الملف المضغوط');
+    } finally {
+      setExportingPendingZip(false);
+    }
+  }, [reports, onToast]);
+
+  // Keep retrying waiting photos every 30s / on reconnect / when the app comes back to the foreground
+  useEffect(() => {
+    return startAutoPhotoSync((count) => {
+      refreshSyncQueue();
+      onToast(`تمت مزامنة ${count} صورة ميدانية تلقائياً مع السيرفر`);
+    });
+  }, [refreshSyncQueue, onToast]);
 
   useEffect(() => {
     if (isOnline) {
@@ -606,6 +636,19 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                   <span className="text-[11px] font-mono tabular-nums text-[#D97706]">
                     {queueRows.length} صورة
                   </span>
+                </div>
+                <div className="p-3.5">
+                  <button
+                    type="button"
+                    onClick={handleExportPendingZip}
+                    disabled={exportingPendingZip}
+                    className="w-full min-h-[44px] rounded-xl border border-[#0F5C4D] text-[#0F5C4D] dark:text-[#5EEAD4] dark:border-[#5EEAD4] text-xs font-semibold flex items-center justify-center gap-2 disabled:opacity-50"
+                  >
+                    <span>{exportingPendingZip ? 'جاري تجهيز الملف...' : 'تحميل الصور المعلّقة (ZIP)'}</span>
+                  </button>
+                  <p className="text-[11px] text-[#64748B] mt-1.5 leading-relaxed">
+                    نسخة احتياطية من الصور اللي ما انرفعت بعد — تشتغل بدون نت، والصور تبقى بالطابور وتنرفع لحالها.
+                  </p>
                 </div>
                 {queueRows.map(({ item, previewUrl }) => (
                   <div key={item.photoId} className="p-3.5 flex items-center gap-3">
