@@ -287,6 +287,11 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
   const handleExportReportZip = useCallback(
     async (rep: InspectionReport) => {
       if (reportZipBusyId) return;
+      // Report data ZIP is a paid deliverable: only for reports already issued (credit consumed).
+      if (!rep.creditConsumed || !rep.verifyCode) {
+        onToast('ملف ZIP للتقرير يتاح بعد إصدار التقرير (خصم 1 رصيد) من واجهة المكتب');
+        return;
+      }
       setReportZipBusyId(rep.id);
       setReportZipStage('جاري قراءة الملاحظات...');
       try {
@@ -610,6 +615,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
+                          {rep.creditConsumed && rep.verifyCode && (
                           <button
                             type="button"
                             onClick={() => handleExportReportZip(rep)}
@@ -624,6 +630,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                             )}
                             <span>{reportZipBusyId === rep.id ? reportZipStage || 'جاري التجهيز...' : 'ZIP'}</span>
                           </button>
+                          )}
                           {rep.creditConsumed && (
                             <button
                               type="button"
