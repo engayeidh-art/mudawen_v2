@@ -122,6 +122,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
   // Sync queue live state (photos + Firestore server writes)
   const [queueRows, setQueueRows] = useState<QueuePreviewRow[]>([]);
   const [syncingNow, setSyncingNow] = useState(false);
+  const [syncProgressText, setSyncProgressText] = useState('');
   const [exportingPendingZip, setExportingPendingZip] = useState(false);
   const [reportZipBusyId, setReportZipBusyId] = useState<string | null>(null);
   const [reportZipStage, setReportZipStage] = useState('');
@@ -230,27 +231,38 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
   // Auto-flush offline photo queue & confirm Firestore writes whenever the phone regains connection
   const handleManualSync = useCallback(async () => {
     if (!navigator.onLine) {
-      onToast('لا يوجد اتصال بالإنترنت حالياً — ملاحظاتك وصورك محفوظة بالجهاز بأمان');
+      onToast('فشل: لا يوجد اتصال بالإنترنت — الصور محفوظة بالجهاز بأمان');
       return;
     }
     setSyncingNow(true);
+    setSyncProgressText('يحاول الاتصال بالسيرفر...');
     try {
-      const [count, writesSynced] = await Promise.all([
-        forcePhotoSyncNow(),
+      const [p, writesSynced] = await Promise.all([
+        forcePhotoSyncNow((prog) => {
+          if (prog.total > 0) {
+            setSyncProgressText(
+              `يحاول رفع الصور ${Math.min(prog.done + 1, prog.total)} من ${prog.total}` +
+                (prog.synced > 0 ? ` · تم ${prog.synced}` : '') +
+                (prog.failed > 0 ? ` · فشل ${prog.failed}` : '')
+            );
+          }
+        }),
         waitForServerSync(),
       ]);
       await refreshSyncQueue();
-      if (count > 0) {
-        onToast(`تمت مزامنة ${count} صورة والبيانات مع السيرفر بنجاح`);
-      } else if ((await getPendingSyncQueue()).length > 0) {
-        onToast('الرفع شغّال بالخلفية — خلّ التطبيق مفتوح وراح تكمل الصور تلقائياً');
-      } else if (writesSynced) {
-        onToast('السيرفر محدّث — جميع الزيارات والملاحظات والصور متزامنة');
+      const left = (await getPendingSyncQueue()).length;
+      if (p.total === 0) {
+        onToast(writesSynced ? 'تم — كل شيء متزامن مع السيرفر' : 'فشل: الشبكة ضعيفة، البيانات ما وصلت السيرفر بعد');
+      } else if (left === 0) {
+        onToast(`تم رفع ${p.synced} صورة بنجاح ✅`);
+      } else if (p.synced > 0) {
+        onToast(`تم رفع ${p.synced} صورة، وفشل الباقي (${left}) — الشبكة ضعيفة، جرّب مرة ثانية`);
       } else {
-        onToast('ما زالت بعض التعديلات بانتظار استقرار الشبكة للمزامنة مع السيرفر');
+        onToast(`فشل الرفع — ${left} صورة ما زالت بالجهاز. تأكد من النت وجرّب مرة ثانية`);
       }
     } finally {
       setSyncingNow(false);
+      setSyncProgressText('');
     }
   }, [onToast, refreshSyncQueue]);
 
@@ -323,10 +335,10 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
   useEffect(() => {
     if (isOnline) {
       flushPendingPhotoUploads()
-        .then((count) => {
+        .then((p) => {
           refreshSyncQueue();
-          if (count > 0) {
-            onToast(`تمت مزامنة ${count} صورة ميدانية تلقائياً مع السيرفر`);
+          if (p.synced > 0) {
+            onToast(`تمت مزامنة ${p.synced} صورة ميدانية تلقائياً مع السيرفر`);
           }
         })
         .catch(() => {});
@@ -685,7 +697,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                 className="w-full min-h-[46px] rounded-xl bg-[#0F5C4D] text-white text-xs font-semibold flex items-center justify-center gap-2 hover:bg-[#0B463B] disabled:opacity-50"
               >
                 <RefreshCw className={`w-4 h-4 ${syncingNow ? 'animate-spin' : ''}`} />
-                <span>{syncingNow ? 'جاري التحديث مع السيرفر...' : 'مزامنة الآن مع السيرفر'}</span>
+                <span>{syncingNow ? syncProgressText || 'يحاول...' : 'مزامنة الآن مع السيرفر'}</span>
               </button>
             </div>
 

@@ -659,14 +659,18 @@ export async function saveAndUploadPhotoSynced(
 // ---------------------------------------------------------------------------
 
 const PATCH_ACK_WAIT_MS = 5000;
-const ITEM_WAIT_MS = 60000;
+const ITEM_WAIT_MS = 30000;
+/** After this many failed photos in a row, automatic retries stop until the inspector presses sync. */
+const AUTO_STOP_AFTER_FAILURES = 2;
 const FLUSH_CONCURRENCY = 3;
 const AUTO_SYNC_INTERVAL_MS = 30000;
-const RETRY_BASE_MS = 15000;
-const RETRY_MAX_MS = 5 * 60 * 1000;
 
 const inFlightUploads = new Map<string, Promise<UploadPhotoResult>>();
-const lastFailureAt = new Map<string, { at: number; failures: number }>();
+let autoSyncPausedAfterFailures = false;
+
+export function isAutoPhotoSyncPaused(): boolean {
+  return autoSyncPausedAfterFailures;
+}
 
 /** Resolves true if the promise settled (either way) within ms, false on timeout. Never rejects. */
 function settleWithin(p: Promise<unknown>, ms: number): Promise<boolean> {
@@ -779,7 +783,6 @@ function startQueuedUpload(record: StoredLocalPhoto, fallbackContext?: PhotoQueu
   const job = (async () => {
     const res = await uploadSinglePhotoInBackground(record);
     if (res.syncState === 'synced' || res.syncState === 'fallback_synced') {
-      lastFailureAt.delete(record.id);
       // Read the latest binding: the engineer may have tagged the photo while it uploaded.
       const qItem = await getQueueItem(record.id);
       const targetDefectId = qItem?.defectId || fallbackContext?.defectId;
@@ -789,8 +792,6 @@ function startQueuedUpload(record: StoredLocalPhoto, fallbackContext?: PhotoQueu
       }
       await removePhotoFromQueue(record.id);
     } else {
-      const prev = lastFailureAt.get(record.id);
-      lastFailureAt.set(record.id, { at: Date.now(), failures: (prev?.failures || 0) + 1 });
       notifyQueueListeners();
     }
     return res;
@@ -802,60 +803,75 @@ function startQueuedUpload(record: StoredLocalPhoto, fallbackContext?: PhotoQueu
   return job;
 }
 
-function isBackingOff(photoId: string): boolean {
-  const f = lastFailureAt.get(photoId);
-  if (!f) return false;
-  const wait = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.max(0, f.failures - 1));
-  return Date.now() - f.at < wait;
+export interface FlushProgress {
+  total: number;
+  done: number;
+  synced: number;
+  failed: number;
+  stoppedEarly: boolean;
 }
 
-let runningFlush: Promise<number> | null = null;
+let runningFlush: Promise<FlushProgress> | null = null;
 
 /**
- * Flushes queued offline photos to the Firestore media subcollection whenever the phone or
- * laptop reconnects, and updates bound defect documents so Desktop Studio gets the photos.
- * Only one flush runs at a time; extra calls join it. A photo the network is still sending
- * keeps uploading in the background while the flush moves on to the next one.
+ * Uploads queued photos one after another (oldest first). Each photo gets at most 30s;
+ * a photo that doesn't finish in time counts as failed (Firestore may still deliver it
+ * later in the background). After 2 failures in a row the flush stops, so a dead
+ * connection doesn't keep burning battery. Only one flush runs at a time.
  */
 export function flushPendingPhotoUploads(
   onPhotoSynced?: (res: UploadPhotoResult) => void,
-  options?: { ignoreBackoff?: boolean }
-): Promise<number> {
-  if (!navigator.onLine) return Promise.resolve(0);
+  onProgress?: (p: FlushProgress) => void
+): Promise<FlushProgress> {
+  const empty: FlushProgress = { total: 0, done: 0, synced: 0, failed: 0, stoppedEarly: false };
+  if (!navigator.onLine) return Promise.resolve(empty);
   if (runningFlush) return runningFlush;
 
   runningFlush = (async () => {
     const queue = await getPendingSyncQueue();
     queue.sort((x, y) => (x.createdAt || 0) - (y.createdAt || 0));
-    let syncedCount = 0;
-    let cursor = 0;
+    const progress: FlushProgress = { ...empty, total: queue.length };
+    let failuresInRow = 0;
+    if (onProgress) onProgress({ ...progress });
 
-    const worker = async () => {
-      while (cursor < queue.length) {
-        if (!navigator.onLine) return;
-        const item = queue[cursor++];
-        if (inFlightUploads.has(item.photoId)) continue;
-        if (!options?.ignoreBackoff && isBackingOff(item.photoId)) continue;
-        const local = await getLocalPhoto(item.photoId);
-        if (!local) {
-          await removePhotoFromQueue(item.photoId);
-          continue;
-        }
-        const job = startQueuedUpload(local, { defectId: item.defectId, slot: item.slot });
-        job
-          .then((res) => {
-            if (res.syncState === 'synced' || res.syncState === 'fallback_synced') {
-              syncedCount += 1;
-              if (onPhotoSynced) onPhotoSynced(res);
-            }
-          })
-          .catch(() => {});
-        await settleWithin(job, ITEM_WAIT_MS);
+    for (const item of queue) {
+      if (!navigator.onLine || failuresInRow >= AUTO_STOP_AFTER_FAILURES) {
+        progress.stoppedEarly = true;
+        break;
       }
-    };
+      const local = await getLocalPhoto(item.photoId);
+      if (!local) {
+        await removePhotoFromQueue(item.photoId);
+        progress.total = Math.max(0, progress.total - 1);
+        continue;
+      }
+      const job = startQueuedUpload(local, { defectId: item.defectId, slot: item.slot });
+      let result: UploadPhotoResult | null = null;
+      const settled = await settleWithin(
+        job.then((r) => {
+          result = r;
+        }),
+        ITEM_WAIT_MS
+      );
+      const ok =
+        settled &&
+        result !== null &&
+        ((result as UploadPhotoResult).syncState === 'synced' ||
+          (result as UploadPhotoResult).syncState === 'fallback_synced');
+      progress.done += 1;
+      if (ok) {
+        progress.synced += 1;
+        failuresInRow = 0;
+        if (onPhotoSynced && result) onPhotoSynced(result);
+      } else {
+        progress.failed += 1;
+        failuresInRow += 1;
+      }
+      if (onProgress) onProgress({ ...progress });
+    }
 
-    await Promise.all(Array.from({ length: FLUSH_CONCURRENCY }, () => worker()));
-    return syncedCount;
+    autoSyncPausedAfterFailures = progress.stoppedEarly && failuresInRow >= AUTO_STOP_AFTER_FAILURES;
+    return progress;
   })().finally(() => {
     runningFlush = null;
   });
@@ -865,43 +881,34 @@ export function flushPendingPhotoUploads(
 
 /**
  * Manual "sync now": restarts Firestore's connection (clears any long reconnect back-off
- * after the phone was offline) and retries every waiting photo right away.
+ * after the phone was offline), resumes automatic retries, and uploads the waiting photos,
+ * reporting progress so the inspector sees it trying and a clear result at the end.
  */
 export async function forcePhotoSyncNow(
-  onPhotoSynced?: (res: UploadPhotoResult) => void,
-  maxWaitMs = 45000
-): Promise<number> {
-  if (!navigator.onLine) return 0;
-  try {
-    await settleWithin(disableNetwork(db), 5000);
-    await settleWithin(enableNetwork(db), 5000);
-  } catch {
-    // ignore — flushing below still works on a healthy connection
-  }
-  lastFailureAt.clear();
-  let count = 0;
-  const flush = flushPendingPhotoUploads((res) => {
-    count += 1;
-    if (onPhotoSynced) onPhotoSynced(res);
-  }, { ignoreBackoff: true });
-  await settleWithin(flush, maxWaitMs);
-  return count;
+  onProgress?: (p: FlushProgress) => void
+): Promise<FlushProgress> {
+  if (!navigator.onLine) return { total: 0, done: 0, synced: 0, failed: 0, stoppedEarly: true };
+  autoSyncPausedAfterFailures = false;
+  await settleWithin(disableNetwork(db), 5000);
+  await settleWithin(enableNetwork(db), 5000);
+  if (runningFlush) await runningFlush;
+  return flushPendingPhotoUploads(undefined, onProgress);
 }
 
 let autoSyncUsers = 0;
 let autoSyncTimer: ReturnType<typeof setInterval> | null = null;
 const autoSyncCallbacks = new Set<(count: number) => void>();
 
-function runAutoSyncTick() {
+function runAutoSyncTick(ev?: Event) {
   if (!navigator.onLine) return;
+  // The phone just reconnected: give automatic retries another chance.
+  if (ev && ev.type === 'online') autoSyncPausedAfterFailures = false;
+  if (autoSyncPausedAfterFailures) return;
   if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
   void getPendingSyncQueue().then((queue) => {
     if (queue.length === 0) return;
-    let count = 0;
-    void flushPendingPhotoUploads(() => {
-      count += 1;
-    }).then(() => {
-      if (count > 0) autoSyncCallbacks.forEach((cb) => cb(count));
+    void flushPendingPhotoUploads().then((p) => {
+      if (p.synced > 0) autoSyncCallbacks.forEach((cb) => cb(p.synced));
     });
   });
 }
@@ -915,7 +922,7 @@ export function startAutoPhotoSync(onSynced?: (count: number) => void): () => vo
   if (onSynced) autoSyncCallbacks.add(onSynced);
   autoSyncUsers += 1;
   if (autoSyncUsers === 1 && typeof window !== 'undefined') {
-    autoSyncTimer = setInterval(runAutoSyncTick, AUTO_SYNC_INTERVAL_MS);
+    autoSyncTimer = setInterval(() => runAutoSyncTick(), AUTO_SYNC_INTERVAL_MS);
     window.addEventListener('online', runAutoSyncTick);
     window.addEventListener('focus', runAutoSyncTick);
     window.addEventListener('pageshow', runAutoSyncTick);
