@@ -26,6 +26,7 @@ const PROJECT = arg('project', 'mudawen-f8185');
 const FROM = arg('from', 'ai-studio-0c0dae57-1534-45e8-a81d-824e4b201f87');
 const TO = arg('to', '(default)');
 const APPLY = process.argv.includes('--apply');
+const FAST = process.argv.includes('--fast'); // no reads on TARGET: create() refuses existing docs
 const SKIP = new Set((arg('skip', '') || '').split(',').filter(Boolean)); // e.g. --skip plans
 
 const app = initializeApp({ credential: applicationDefault(), projectId: PROJECT });
@@ -110,6 +111,13 @@ async function handleDoc(srcDoc, top) {
     movedReports.push(`${path}  ←  ${data.title}`);
   }
   const dstRef = dst.doc(path);
+  if (FAST) {
+    stats.missing++;
+    perTop[top].missing++;
+    if (APPLY) { writer.create(dstRef, data); stats.copied++; }
+    for (const sub of await srcDoc.ref.listCollections()) await walkCollection(sub, top);
+    return;
+  }
   const dstSnap = await dstRef.get();
   if (!dstSnap.exists) {
     stats.missing++;
@@ -133,6 +141,7 @@ await buildRemap();
 if (APPLY) {
   writer = dst.bulkWriter();
   writer.onWriteError((e) => {
+    if (e.code === 6) { stats.copied--; stats.alreadyThere = (stats.alreadyThere || 0) + 1; return false; } // ALREADY_EXISTS: left untouched
     console.error('write failed:', e.documentRef.path, e.message);
     return false;
   });
