@@ -15,6 +15,8 @@ import {
   normalizeSection,
 } from '../../data/notesLibraryV5';
 import { CapturedFieldPhoto } from './ContinuousCameraView';
+import { ReuseNote } from '../../lib/clientProjects';
+import { FieldReuseNotes, ReuseTab } from './FieldReuseNotes';
 
 interface FieldCameraQuickAddOverlayProps {
   floor: string;
@@ -36,6 +38,10 @@ interface FieldCameraQuickAddOverlayProps {
   onAddAnotherShot: () => void;
   onRemovePhoto: (photoId: string) => void;
   onClose: () => void;
+  /** «تم رصدها» (this report) and «سابقة» (client project) one-tap lists. */
+  recordedNotes?: ReuseNote[];
+  pastNotes?: ReuseNote[];
+  pastLabel?: string;
 }
 
 function normalizeArabicText(text: string): string {
@@ -90,8 +96,12 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
   onAddAnotherShot,
   onRemovePhoto,
   onClose,
+  recordedNotes = [],
+  pastNotes = [],
+  pastLabel,
 }) => {
   const [titleInput, setTitleInput] = useState('');
+  const [reuseTab, setReuseTab] = useState<ReuseTab>(null);
   const [flashedKey, setFlashedKey] = useState<string | null>(null);
 
   // Strict SpaceType components for the active room
@@ -422,6 +432,26 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
           </div>
         )}
 
+        {/* «تم رصدها» / «سابقة»: one tap records a note already seen, with this photo */}
+        {!showSuggestions && (
+          <FieldReuseNotes
+            compact
+            recorded={recordedNotes}
+            past={pastNotes}
+            pastLabel={pastLabel}
+            tab={reuseTab}
+            onTab={setReuseTab}
+            disabled={saving}
+            justSavedKey={flashedKey}
+            onPick={async (item) => {
+              if (saving) return;
+              setFlashedKey(item.key);
+              await onSavePreset(item.component, item.finding);
+            }}
+          />
+        )}
+
+        {!reuseTab && (<>
         {/* Row 2: 4 Sections Strip (إنشاء / تشطيبات / كهرباء / سباكة) */}
         <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#F1F4F6] dark:bg-[#0B1117]">
           {SECTIONS.map((sec) => {
@@ -551,6 +581,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
             )}
           </>
         )}
+        </>)}
       </div>
     </div>
     </>

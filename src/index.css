@@ -150,3 +150,26 @@ html.night .hover\:text-\[\#0F5C4D\]:hover:not(.keep-light, .keep-light *) { col
 html.night :is(input, select, textarea):not(.keep-light, .keep-light *) { background-color: #0B1117; color: #F1F5F9; border-color: #334155; }
 html.night :is(input, textarea)::placeholder { color: #64748B; }
 html.night :is(.bg-\[\#0F5C4D\], .bg-\[\#16A34A\], .bg-\[\#DC2626\]) { color: #FFFFFF; }
+
+/* Big buttons / one-hand mode (الإعدادات ← تخصيص): phone screens only, html.big-ui is set by the field app */
+html.big-ui .text-\[9px\] { font-size: 11px; }
+html.big-ui .text-\[9\.5px\] { font-size: 11.5px; }
+html.big-ui .text-\[10px\] { font-size: 12px; }
+html.big-ui .text-\[10\.5px\] { font-size: 12.5px; }
+html.big-ui .text-\[11px\] { font-size: 13px; }
+html.big-ui .text-xs { font-size: 0.875rem; line-height: 1.3rem; }
+html.big-ui .text-sm { font-size: 1rem; line-height: 1.45rem; }
+html.big-ui .min-h-\[30px\] { min-height: 38px; }
+html.big-ui .min-h-\[34px\] { min-height: 44px; }
+html.big-ui .min-h-\[36px\] { min-height: 46px; }
+html.big-ui .min-h-\[38px\] { min-height: 48px; }
+html.big-ui .min-h-\[40px\] { min-height: 50px; }
+html.big-ui .min-h-\[42px\] { min-height: 52px; }
+html.big-ui .min-h-\[44px\] { min-height: 52px; }
+html.big-ui .min-h-\[46px\] { min-height: 54px; }
+html.big-ui .min-h-\[48px\] { min-height: 56px; }
+html.big-ui button.h-7, html.big-ui label.h-7 { height: 2.25rem; }
+html.big-ui button.h-8, html.big-ui label.h-8 { height: 2.5rem; }
+html.big-ui button.h-9, html.big-ui label.h-9 { height: 2.75rem; }
+html.big-ui button.h-11, html.big-ui input.h-11 { height: 3.25rem; }
+html.big-ui input.h-9, html.big-ui input.h-10 { height: 2.75rem; }

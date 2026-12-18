@@ -1,19 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { Check, FileText, Lock, RotateCcw, Save, SlidersHorizontal } from 'lucide-react';
-import { ReportTextDefaults, UserCustomization, UserProfile } from '../types/mudawwin';
+import { NotesLibraryData, ReportTextDefaults, UserCustomization, UserProfile } from '../types/mudawwin';
 import { DEFAULT_REPORT_TEXT_DEFAULTS } from '../data/sbcCatalog';
 import { updateUnlockedProfileFields } from '../lib/mudawwinService';
+import { normalizeCustomization } from '../lib/customization';
+import { ClientProjectsSettings } from './ClientProjectsSettings';
 
 interface ReportSettingsViewProps {
   profile: UserProfile;
   onOpenIdentityModal: () => void;
   onToast: (msg: string) => void;
+  notesLibrary?: NotesLibraryData;
 }
 
 export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
   profile,
   onOpenIdentityModal,
   onToast,
+  notesLibrary,
 }) => {
   const [specialty, setSpecialty] = useState(profile.specialty || '');
   const [texts, setTexts] = useState<ReportTextDefaults>({
@@ -69,9 +73,7 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
   const handleToggleCustom = async (key: keyof UserCustomization, label: string) => {
     const prev = custom;
     const next: UserCustomization = {
-      newProjectsWithoutRooms: Boolean(custom.newProjectsWithoutRooms),
-      showAllLibraryItems: Boolean(custom.showAllLibraryItems),
-      nightTheme: Boolean(custom.nightTheme),
+      ...normalizeCustomization(custom),
       [key]: !custom[key],
     };
     setCustom(next);
@@ -102,6 +104,16 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
       key: 'nightTheme',
       label: 'الثيم الليلي',
       hint: 'ألوان داكنة مريحة للعين في المكتب، والجوال يفتح على الوضع الداكن. التقرير المطبوع يبقى أبيض.',
+    },
+    {
+      key: 'voiceNotes',
+      label: 'الوضع الصوتي',
+      hint: 'بعد ما تحفظ الملاحظة في الجوال يطلع لك مسجّل: تسجيل، إعادة، حفظ. التسجيل ينحفظ مع الملاحظة وتسمعه في المكتب. تقدر تتخطاه.',
+    },
+    {
+      key: 'bigButtons',
+      label: 'أزرار كبيرة (يد وحدة)',
+      hint: 'خط أكبر وأزرار أعرض في الجوال، أسهل بإصبع واحد وتحت الشمس.',
     },
   ];
 
@@ -190,6 +202,9 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
             );
           })}
         </div>
+        {notesLibrary && (
+          <ClientProjectsSettings uid={profile.uid} notesLibrary={notesLibrary} onToast={onToast} />
+        )}
       </div>
 
       {/* Report Texts Defaults Form */}

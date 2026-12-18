@@ -50,7 +50,18 @@ import {
   normalizeFindingType,
   normalizeSection,
 } from '../../data/notesLibraryV5';
-import { useShowAllLibrary } from '../../lib/customization';
+import { useAccountCustomization, useShowAllLibrary } from '../../lib/customization';
+import { auth } from '../../lib/firebase';
+import {
+  ReuseNote,
+  buildPastNotes,
+  buildRecordedNotes,
+  subscribeClientProjects,
+} from '../../lib/clientProjects';
+import { saveDefectVoiceNote } from '../../lib/voiceNotes';
+import { ClientProject } from '../../types/mudawwin';
+import { VoiceNotePlayer } from '../VoiceNotePlayer';
+import { FieldVoiceRecorderSheet } from './FieldVoiceRecorderSheet';
 import {
   MAX_DEFECT_PHOTOS,
   addCustomPhrasebookTemplate,
@@ -184,6 +195,35 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   const [savingPresetKey, setSavingPresetKey] = useState<string | null>(null);
   const [undoBanner, setUndoBanner] = useState<QuickSavedUndoState | null>(null);
   const undoTimerRef = useRef<number | null>(null);
+
+  // Voice mode (الإعدادات ← تخصيص): recorder pops up after each saved note
+  const accountCustom = useAccountCustomization();
+  const [voiceTarget, setVoiceTarget] = useState<{ id: string; title: string } | null>(null);
+  const [voiceSaving, setVoiceSaving] = useState(false);
+  const promptVoiceFor = (defectId: string, title: string) => {
+    if (accountCustom.voiceNotes) setVoiceTarget({ id: defectId, title });
+  };
+  const handleSaveVoice = async (blob: Blob, mimeType: string, durationSec: number) => {
+    if (!voiceTarget) return;
+    setVoiceSaving(true);
+    try {
+      await saveDefectVoiceNote(workspace.id, report.id, voiceTarget.id, blob, mimeType, durationSec);
+      onToast('تم حفظ الملاحظة الصوتية');
+      setVoiceTarget(null);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'تعذر حفظ التسجيل');
+    } finally {
+      setVoiceSaving(false);
+    }
+  };
+
+  // Client projects (الإعدادات ← تخصيص) for «سابقة»
+  const [clientProjects, setClientProjects] = useState<ClientProject[]>([]);
+  useEffect(() => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    return subscribeClientProjects(uid, setClientProjects);
+  }, []);
 
   // Lightbox state
   const [lightboxState, setLightboxState] = useState<{
@@ -338,6 +378,26 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   const activeRoomSpaceType = getRoomSpaceType(selectedFloor, activeRoomName);
   // Whole library grouped by space type: always for projects without rooms, or via الإعدادات ← تخصيص
   const showAllSpaces = useShowAllLibrary(report);
+
+  // «تم رصدها»: notes already in this report · «سابقة»: the linked client project's past notes
+  const recordedNotes = useMemo(() => buildRecordedNotes(defects), [defects]);
+  const linkedProject = useMemo(
+    () => clientProjects.find((p) => p.id === report.clientProjectId) || null,
+    [clientProjects, report.clientProjectId]
+  );
+  const pastNotes = useMemo(() => buildPastNotes(linkedProject), [linkedProject]);
+  const pastLabel = linkedProject?.name || report.clientProjectName || undefined;
+  const handleLinkProject = (projectId: string) => {
+    const p = clientProjects.find((x) => x.id === projectId);
+    if (!p) return;
+    updateReportFields(workspace.id, report.id, {
+      clientProjectId: p.id,
+      clientProjectName: p.name,
+    }).catch(() => {});
+    onToast(`تم ربط التقرير بمشروع «${p.name}»`);
+  };
+  const handleReusePick = (item: ReuseNote) =>
+    handleInstantSavePresetFinding(item.component, item.finding, item.key);
 
   // Helper: check if a room's spaceType has any components for a given section
   const spaceTypeHasSection = (spaceType: SpaceType, sec: SectionName): boolean => {
@@ -679,6 +739,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       undoTimerRef.current = window.setTimeout(() => {
         setUndoBanner(null);
       }, 6500);
+      promptVoiceFor(newDefectId, finding.title);
     } finally {
       setSavingPresetKey(null);
     }
@@ -766,6 +827,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     undoTimerRef.current = window.setTimeout(() => {
       setUndoBanner(null);
     }, 5500);
+    promptVoiceFor(newDefectId, finding.title);
   };
 
   // Camera-First instant save for personal phrasebook template (preserves isCustom if still uncompleted)
@@ -842,6 +904,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     undoTimerRef.current = window.setTimeout(() => {
       setUndoBanner(null);
     }, 5500);
+    promptVoiceFor(newDefectId, template.title);
   };
 
   // Camera-First instant save for custom typed title (marks isCustom: true + adds to personal phrasebook if new!)
@@ -941,6 +1004,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     undoTimerRef.current = window.setTimeout(() => {
       setUndoBanner(null);
     }, 5500);
+    promptVoiceFor(newDefectId, cleanTitle);
   };
 
   const handleCameraDone = async (captured: CapturedFieldPhoto[]) => {
@@ -1098,31 +1162,54 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
           <div className="max-w-3xl mx-auto px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {floorRoomTree.map((group) => {
               const floorDefects = defects.filter((d) => d.floor === group.floor).length;
-              const floorClean = group.rooms.filter((rm) =>
-                cleanRoomSet.has(`${group.floor}::${rm}`)
+              // Progress: a space is done once it has a note or is marked clean (سليم)
+              const spaces = group.rooms.length > 0 ? group.rooms : [group.floor];
+              const doneSpaces = spaces.filter(
+                (rm) =>
+                  cleanRoomSet.has(`${group.floor}::${rm}`) ||
+                  (roomDefectCounts[`${group.floor}::${rm}`] || 0) > 0
               ).length;
+              const allDone = doneSpaces === spaces.length;
+              const pct = Math.round((doneSpaces / spaces.length) * 100);
               const isActive = selectedFloor === group.floor;
               return (
                 <button
                   key={group.floor}
                   type="button"
                   onClick={() => handleSelectFloor(group.floor)}
-                  className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 ${
+                  title={`${doneSpaces} من ${spaces.length} فراغ`}
+                  className={`relative overflow-hidden min-h-[36px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 ${
                     isActive
                       ? 'bg-[#0F5C4D] text-white'
                       : 'bg-[#F1F4F6] dark:bg-[#1E293B] text-[#334155] dark:text-[#CBD5E1]'
                   }`}
                 >
                   <span>{group.floor}</span>
-                  {(floorDefects > 0 || floorClean > 0) && (
+                  {spaces.length > 1 || doneSpaces > 0 ? (
                     <span
                       className={`font-mono text-[10px] tabular-nums ${
-                        isActive ? 'text-white/85' : 'text-[#64748B] dark:text-[#94A3B8]'
+                        allDone
+                          ? isActive
+                            ? 'text-white'
+                            : 'text-[#16A34A] dark:text-[#4ADE80]'
+                          : isActive
+                          ? 'text-white/85'
+                          : 'text-[#64748B] dark:text-[#94A3B8]'
                       }`}
                     >
-                      {floorDefects > 0 ? floorDefects : `✓${floorClean}`}
+                      {allDone ? '✓' : ''}
+                      {spaces.length > 1 ? `${doneSpaces}/${spaces.length}` : ''}
+                      {floorDefects > 0 ? ` · ${floorDefects}` : ''}
                     </span>
-                  )}
+                  ) : null}
+                  {/* Floor progress bar */}
+                  <span
+                    aria-hidden="true"
+                    className={`absolute bottom-0 right-0 h-[3px] ${
+                      allDone ? 'bg-[#16A34A]' : isActive ? 'bg-white/80' : 'bg-[#0F5C4D]/70'
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
                 </button>
               );
             })}
@@ -1356,6 +1443,14 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
               onSelectComponent={setSelectedComponent}
               onInstantSaveFinding={handleInstantSavePresetFinding}
               onAddOtherNote={handleAddOtherNote}
+              reuse={{
+                recorded: recordedNotes,
+                past: pastNotes,
+                pastLabel,
+                projects: clientProjects.map((p) => ({ id: p.id, name: p.name })),
+                onLinkProject: handleLinkProject,
+                onPick: handleReusePick,
+              }}
             />
           ) : (
             <FieldDetailedEntryPanel
@@ -1494,6 +1589,13 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
                       <p className="text-xs text-[#475569] dark:text-[#CBD5E1] leading-relaxed whitespace-pre-line line-clamp-2">
                         {defect.description}
                       </p>
+                    )}
+                    {defect.voiceNote && (
+                      <VoiceNotePlayer
+                        workspaceId={workspace.id}
+                        reportId={report.id}
+                        voiceNote={defect.voiceNote}
+                      />
                     )}
                   </div>
 
@@ -1728,6 +1830,9 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
                   onSavePhrasebookTemplate: handleCameraQuickSavePhrasebookTemplate,
                   onSaveCustom: handleCameraQuickSaveCustom,
                   onUndoLastSave: handleUndoQuickSave,
+                  recordedNotes,
+                  pastNotes,
+                  pastLabel,
                 }
               : undefined
           }
@@ -1738,6 +1843,17 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
               setTargetDefectId(null);
             }
           }}
+        />
+      )}
+
+      {/* Voice mode: recorder after a saved note (record / redo / save, or skip) */}
+      {voiceTarget && (
+        <FieldVoiceRecorderSheet
+          key={voiceTarget.id}
+          title={voiceTarget.title}
+          saving={voiceSaving}
+          onSave={handleSaveVoice}
+          onClose={() => setVoiceTarget(null)}
         />
       )}
 

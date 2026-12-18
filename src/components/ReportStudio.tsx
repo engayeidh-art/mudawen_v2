@@ -1,3 +1,4 @@
+import { VoiceNotePlayer } from './VoiceNotePlayer';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, onSnapshot, orderBy, query } from 'firebase/firestore';
 import {
@@ -3445,6 +3446,14 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                 <span className="text-[11px] font-semibold text-[#16A34A] shrink-0">
                                   معتمدة ✓
                                 </span>
+                              )}
+                              {defect.voiceNote && (
+                                <VoiceNotePlayer
+                                  workspaceId={workspace.id}
+                                  reportId={report.id}
+                                  voiceNote={defect.voiceNote}
+                                  className="shrink-0"
+                                />
                               )}
                             </div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#64748B]">

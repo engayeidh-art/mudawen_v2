@@ -8,19 +8,24 @@ import { InspectionReport, UserCustomization } from '../types/mudawwin';
 let current: UserCustomization = {};
 const listeners = new Set<() => void>();
 
+const CUSTOM_KEYS: (keyof UserCustomization)[] = [
+  'newProjectsWithoutRooms',
+  'showAllLibraryItems',
+  'nightTheme',
+  'voiceNotes',
+  'bigButtons',
+];
+
+/** Every switch as a plain boolean (missing → false). */
+export function normalizeCustomization(next: UserCustomization | undefined): UserCustomization {
+  const clean: UserCustomization = {};
+  for (const key of CUSTOM_KEYS) clean[key] = Boolean(next?.[key]);
+  return clean;
+}
+
 export function setAccountCustomization(next: UserCustomization | undefined): void {
-  const clean: UserCustomization = {
-    newProjectsWithoutRooms: Boolean(next?.newProjectsWithoutRooms),
-    showAllLibraryItems: Boolean(next?.showAllLibraryItems),
-    nightTheme: Boolean(next?.nightTheme),
-  };
-  if (
-    clean.newProjectsWithoutRooms === current.newProjectsWithoutRooms &&
-    clean.showAllLibraryItems === current.showAllLibraryItems &&
-    clean.nightTheme === current.nightTheme
-  ) {
-    return;
-  }
+  const clean = normalizeCustomization(next);
+  if (CUSTOM_KEYS.every((key) => clean[key] === current[key])) return;
   current = clean;
   listeners.forEach((l) => l());
 }

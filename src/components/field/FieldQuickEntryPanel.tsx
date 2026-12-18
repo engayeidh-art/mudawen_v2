@@ -11,6 +11,17 @@ import {
   getPickerSpaceGroups,
   normalizeSection,
 } from '../../data/notesLibraryV5';
+import { ReuseNote } from '../../lib/clientProjects';
+import { FieldReuseNotes, ReuseTab } from './FieldReuseNotes';
+
+export interface QuickPanelReuseProps {
+  recorded: ReuseNote[];
+  past: ReuseNote[];
+  pastLabel?: string;
+  projects?: { id: string; name: string }[];
+  onLinkProject?: (projectId: string) => void;
+  onPick: (item: ReuseNote) => void;
+}
 
 const SECTION_LONG_LABEL: Record<SectionName, string> = {
   إنشاء: 'الإنشاء والعزل',
@@ -59,6 +70,8 @@ interface FieldQuickEntryPanelProps {
   onInstantSaveFinding: (component: string, finding: LibraryFindingItem, key: string) => void;
   /** Section with no components: record a free note under «أخرى» (by writing or with the camera). */
   onAddOtherNote?: (section: SectionName, via: 'write' | 'camera') => void;
+  /** «تم رصدها» / «سابقة» chips next to the sections. */
+  reuse?: QuickPanelReuseProps;
 }
 
 /**
@@ -80,8 +93,10 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
   onSelectComponent,
   onInstantSaveFinding,
   onAddOtherNote,
+  reuse,
 }) => {
   const [query, setQuery] = useState('');
+  const [reuseTab, setReuseTab] = useState<ReuseTab>(null);
   const findingsBoxRef = useRef<HTMLDivElement>(null);
   const searchBoxRef = useRef<HTMLDivElement>(null);
 
@@ -269,12 +284,29 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
     </div>
   );
 
+  const reuseBlock = reuse ? (
+    <FieldReuseNotes
+      recorded={reuse.recorded}
+      past={reuse.past}
+      pastLabel={reuse.pastLabel}
+      projects={reuse.projects}
+      onLinkProject={reuse.onLinkProject}
+      tab={reuseTab}
+      onTab={setReuseTab}
+      onPick={reuse.onPick}
+      disabled={Boolean(savingPresetKey)}
+      justSavedKey={justSavedKey}
+      savingKey={savingPresetKey}
+    />
+  ) : null;
+
   // Step 1: 4 Big Section Buttons (no section picked yet)
   if (selectedSection === null) {
     return (
       <div className="pt-2.5 border-t border-[#F1F4F6] dark:border-[#1E293B] space-y-2">
         {searchBlock}
-        {!isSearching && (<>
+        {!isSearching && reuseBlock}
+        {!isSearching && !reuseTab && (<>
         <div className="text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
           اختر القسم للتسجيل الفوري:
         </div>
@@ -324,7 +356,8 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
   return (
     <div className="pt-2.5 border-t border-[#F1F4F6] dark:border-[#1E293B] space-y-2.5">
       {searchBlock}
-      {!isSearching && (<>
+      {!isSearching && reuseBlock}
+      {!isSearching && !reuseTab && (<>
       {/* Active Section Header + Back button to switch section */}
       <div
         className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-r-[6px]"

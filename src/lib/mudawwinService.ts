@@ -398,6 +398,8 @@ export async function createInspectionReport(
     inspectionDate: string;
     withSampleDefects?: boolean;
     noRooms?: boolean;
+    clientProjectId?: string;
+    clientProjectName?: string;
   }
 ): Promise<string> {
   const reportId = makeId('rep');
@@ -422,6 +424,12 @@ export async function createInspectionReport(
     status: 'draft' as const,
     groupingMode: 'room' as const,
     noRooms: Boolean(initial.noRooms),
+    ...(initial.clientProjectId
+      ? {
+          clientProjectId: initial.clientProjectId,
+          clientProjectName: (initial.clientProjectName || '').slice(0, 80),
+        }
+      : {}),
     customFloors: [],
     customRooms: [],
     roomSpaceTypes: {},

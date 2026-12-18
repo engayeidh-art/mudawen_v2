@@ -716,6 +716,7 @@ function MudawwinAppShell() {
               profile={profile}
               onOpenIdentityModal={openIdentityModal}
               onToast={showToast}
+              notesLibrary={notesLibrary}
             />
           ) : activeTab === 'admin' && isPlatformOwner ? (
             <PlatformAdminConsole
