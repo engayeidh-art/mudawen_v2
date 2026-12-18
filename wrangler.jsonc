@@ -7,15 +7,26 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/", "/__/*", "/.well-known/*", "/api", "/api/*", "/r/*"]
+    "run_worker_first": ["/", "/__/*", "/.well-known/*", "/api", "/api/*", "/r/*", "/m/*"]
   },
   "vars": {
     // <project-id>.firebaseapp.com of the Firebase project in firebase-applet-config.json
-    "FIREBASE_AUTH_HOST": "mudawen-f8185.firebaseapp.com"
+    "FIREBASE_AUTH_HOST": "mudawen-f8185.firebaseapp.com",
+    // Photo storage (worker/media.js): who may read/upload is checked against this Firebase project
+    "FIREBASE_PROJECT_ID": "mudawen-f8185",
+    "FIRESTORE_DATABASE_ID": "ai-studio-0c0dae57-1534-45e8-a81d-824e4b201f87"
   },
+  // Photos and voice notes (was: inside Firestore media documents)
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "mudawen-media" }],
   // Pull-request previews (Cloudflare Workers Builds): same auth host, no old-app binding.
   "previews": {
-    "vars": { "FIREBASE_AUTH_HOST": "mudawen-f8185.firebaseapp.com" }
+    "vars": {
+      "FIREBASE_AUTH_HOST": "mudawen-f8185.firebaseapp.com",
+      "FIREBASE_PROJECT_ID": "mudawen-f8185",
+      "FIRESTORE_DATABASE_ID": "ai-studio-0c0dae57-1534-45e8-a81d-824e4b201f87"
+    },
+    // Previews write test photos to a separate bucket, never the live one.
+    "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "mudawen-media-preview" }]
   },
   "services": [{ "binding": "OLD", "service": "home-inspector-v3" }]
 }
