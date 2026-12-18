@@ -1,5 +1,4 @@
-import { doc, getDoc } from 'firebase/firestore';
-import { db } from './firebase';
+import { db, doc, getDoc } from './db';
 import { DefectVoiceNote } from '../types/mudawwin';
 import { updateDefectItem } from './mudawwinService';
 import { getLocalPhoto, saveLocalMediaAndUpload } from './photoVault';

@@ -1,6 +1,7 @@
 import * as XLSX from 'xlsx';
 import {
   collection,
+  db,
   deleteDoc,
   doc,
   onSnapshot,
@@ -8,8 +9,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
-} from 'firebase/firestore';
-import { db } from './firebase';
+} from './db';
 import {
   ClientProject,
   ClientProjectFinding,

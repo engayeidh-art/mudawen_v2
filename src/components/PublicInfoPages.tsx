@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { collection, getDocs, limit, query } from 'firebase/firestore';
+import { collection, db, getDocs, limit, query } from '../lib/db';
 import {
   ArrowRight,
   Check,
@@ -10,7 +10,6 @@ import {
   ShieldCheck,
   Tag,
 } from 'lucide-react';
-import { db } from '../lib/firebase';
 import { PromoOffer, SubscriptionPlan } from '../types/mudawwin';
 import { CONTACT_EMAIL, SiteFooter } from './SiteFooter';
 

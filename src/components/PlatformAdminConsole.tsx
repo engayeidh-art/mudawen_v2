@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { collection, limit, onSnapshot, query } from 'firebase/firestore';
+import { collection, db, limit, onSnapshot, query } from '../lib/db';
 import {
   AlertTriangle,
   BookOpen,
@@ -21,7 +21,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { handleFirestoreError, OperationType } from '../lib/firebase';
 import { MediaMoveToR2Panel } from './MediaMoveToR2Panel';
 import {
   InspectionReport,

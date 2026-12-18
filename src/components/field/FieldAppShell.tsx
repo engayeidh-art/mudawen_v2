@@ -23,8 +23,8 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { auth, db } from '../../lib/firebase';
-import { collection, getDocs, getDocsFromCache } from 'firebase/firestore';
+import { auth } from '../../lib/firebase';
+import { collection, db, getDocs, getDocsFromCache } from '../../lib/db';
 import { subscribeClientProjects } from '../../lib/clientProjects';
 import {
   ClientProject,

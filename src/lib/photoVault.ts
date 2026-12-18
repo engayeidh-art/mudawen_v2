@@ -1,4 +1,5 @@
 import {
+  db,
   DocumentReference,
   disableNetwork,
   doc,
@@ -9,8 +10,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
-} from 'firebase/firestore';
-import { db } from './firebase';
+} from './db';
 import { fetchCloudMediaDataUrl, fetchPublicMediaDataUrl, uploadMediaToCloud } from './mediaStore';
 import { DefectItem, DefectPhoto, PhotoSyncState } from '../types/mudawwin';
 

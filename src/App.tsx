@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
-import { collection, doc, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
+import { collection, db, doc, limit, onSnapshot, orderBy, query, where } from './lib/db';
 import {
   BookOpen,
   CreditCard,
@@ -14,7 +14,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { auth, db, handleFirestoreError, OperationType } from './lib/firebase';
+import { auth, handleFirestoreError, OperationType } from './lib/firebase';
 import {
   ClientRecord,
   InspectionReport,
