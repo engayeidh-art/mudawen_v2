@@ -91,6 +91,8 @@ interface ContinuousCameraViewProps {
   room: string;
   mode?: 'defect' | 'after' | 'append';
   targetLabel?: string;
+  /** Header text in single-shot mode (default «صورة بعد الإصلاح»). */
+  afterTitle?: string;
   initialPhotos?: CapturedFieldPhoto[];
   maxPhotos?: number;
   shutterSoundEnabled?: boolean;
@@ -111,6 +113,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
   room,
   mode = 'defect',
   targetLabel,
+  afterTitle,
   initialPhotos = [],
   maxPhotos = MAX_DEFECT_PHOTOS,
   shutterSoundEnabled = true,
@@ -1018,7 +1021,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
                 )}
                 <span className="truncate">
                   {mode === 'after'
-                    ? 'صورة بعد الإصلاح'
+                    ? afterTitle || 'صورة بعد الإصلاح'
                     : mode === 'append'
                     ? 'إضافة صور للملاحظة'
                     : floor === room

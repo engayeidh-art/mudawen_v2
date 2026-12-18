@@ -9,6 +9,7 @@ import {
   Cloud,
   CloudOff,
   Columns2,
+  ListChecks,
   Moon,
   Pencil,
   Plus,
@@ -62,6 +63,9 @@ import { saveDefectVoiceNote } from '../../lib/voiceNotes';
 import { ClientProject } from '../../types/mudawwin';
 import { VoiceNotePlayer } from '../VoiceNotePlayer';
 import { FieldVoiceRecorderSheet } from './FieldVoiceRecorderSheet';
+import { FieldCoverageView } from './FieldCoverageView';
+import { CoverageItem, buildCoverage } from '../../lib/coverage';
+import { SoundComponentMark } from '../../types/mudawwin';
 import {
   MAX_DEFECT_PHOTOS,
   addCustomPhrasebookTemplate,
@@ -181,7 +185,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
 
   // Continuous camera + modal states (Camera-First: opens immediately on entering inspection!)
   const [cameraOpen, setCameraOpen] = useState(true);
-  const [cameraPurpose, setCameraPurpose] = useState<'new' | 'append' | 'after' | 'sheet'>('new');
+  const [cameraPurpose, setCameraPurpose] = useState<'new' | 'append' | 'after' | 'sheet' | 'sound'>('new');
   const [cameraQuickSection, setCameraQuickSection] = useState<SectionName>('تشطيبات');
   const [cameraQuickComponent, setCameraQuickComponent] = useState<string>('');
   const [targetDefectId, setTargetDefectId] = useState<string | null>(null);
@@ -378,6 +382,49 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   const activeRoomSpaceType = getRoomSpaceType(selectedFloor, activeRoomName);
   // Whole library grouped by space type: always for projects without rooms, or via الإعدادات ← تخصيص
   const showAllSpaces = useShowAllLibrary(report);
+
+  // Full coverage mode (الإعدادات ← تخصيص): every item in each space gets a note, a sound photo or «غير موجود»
+  const fullCoverage = Boolean(accountCustom.fullCoverage);
+  const [coverageOpen, setCoverageOpen] = useState(false);
+  const [soundTarget, setSoundTarget] = useState<CoverageItem | null>(null);
+  const [leaveWarnOpen, setLeaveWarnOpen] = useState(false);
+  const coverage = useMemo(
+    () =>
+      fullCoverage
+        ? buildCoverage(
+            floorRoomTree,
+            notesLibrary,
+            defects,
+            report.soundComponents,
+            getRoomSpaceType,
+            Boolean(report.noRooms)
+          )
+        : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [fullCoverage, floorRoomTree, notesLibrary, defects, report.soundComponents, report.roomSpaceTypes, report.noRooms]
+  );
+  const coverageMissing = coverage.reduce((n, s) => n + s.missing, 0);
+  const saveSoundMark = (key: string, mark: SoundComponentMark | null) => {
+    const next = { ...(report.soundComponents || {}) };
+    if (mark) next[key] = mark;
+    else delete next[key];
+    updateReportFields(workspace.id, report.id, { soundComponents: next }).catch(() =>
+      onToast('تعذر حفظ التغطية')
+    );
+  };
+  const handleCoveragePhoto = (item: CoverageItem) => {
+    setSoundTarget(item);
+    setTargetDefectId(null);
+    setCameraPurpose('sound');
+    setCameraOpen(true);
+  };
+  const handleBack = () => {
+    if (fullCoverage && coverageMissing > 0) {
+      setLeaveWarnOpen(true);
+      return;
+    }
+    onBack();
+  };
 
   // «تم رصدها»: notes already in this report · «سابقة»: the linked client project's past notes
   const recordedNotes = useMemo(() => buildRecordedNotes(defects), [defects]);
@@ -1010,6 +1057,22 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   const handleCameraDone = async (captured: CapturedFieldPhoto[]) => {
     setCameraOpen(false);
 
+    // 0. Full coverage: sound (سليم) photo of an item with no note
+    if (cameraPurpose === 'sound') {
+      const shot = captured[0];
+      if (shot && soundTarget) {
+        saveSoundMark(soundTarget.key, {
+          photoId: shot.id,
+          photoUrl: shot.downloadUrl || `local://${shot.id}`,
+          at: Date.now(),
+        });
+        onToast(`تم تصوير «${soundTarget.component}» سليم`);
+      }
+      setSoundTarget(null);
+      setCameraPurpose('new');
+      return;
+    }
+
     // 1. Follow-up "after repair" photo (revisit only)
     if (cameraPurpose === 'after' && targetDefect) {
       const shot = captured[0];
@@ -1107,7 +1170,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
         <div className="max-w-3xl mx-auto px-3 h-[50px] flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={onBack}
+            onClick={handleBack}
             className="min-w-[42px] min-h-[42px] rounded-xl flex items-center justify-center text-[#334155] dark:text-[#CBD5E1] active:bg-[#F1F4F6] dark:active:bg-[#1E293B]"
             aria-label="العودة للزيارات"
           >
@@ -1123,6 +1186,21 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
           </div>
 
           <div className="flex items-center gap-0.5 shrink-0">
+            {fullCoverage && (
+              <button
+                type="button"
+                onClick={() => setCoverageOpen(true)}
+                className={`min-h-[34px] px-2.5 rounded-xl flex items-center gap-1 text-[11px] font-semibold border ${
+                  coverageMissing === 0
+                    ? 'bg-[#ECFDF5] dark:bg-[#052E16]/50 border-[#16A34A]/30 text-[#16A34A]'
+                    : 'bg-[#FEF3C7] dark:bg-[#291C0B] border-[#D97706]/40 text-[#B45309] dark:text-[#FCD34D]'
+                }`}
+                title="التغطية الكاملة"
+              >
+                <ListChecks className="w-3.5 h-3.5" />
+                <span>{coverageMissing === 0 ? '✓' : `باقي ${coverageMissing}`}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenSyncTab}
@@ -1793,12 +1871,29 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
         <ContinuousCameraView
           workspaceId={workspace.id}
           reportId={report.id}
-          floor={selectedFloor}
-          room={activeRoomName}
-          mode={cameraPurpose === 'after' ? 'after' : cameraPurpose === 'append' ? 'append' : 'defect'}
-          targetLabel={targetDefect?.title || editingDefect?.title}
+          floor={cameraPurpose === 'sound' && soundTarget ? soundTarget.floor : selectedFloor}
+          room={cameraPurpose === 'sound' && soundTarget ? soundTarget.room : activeRoomName}
+          mode={
+            cameraPurpose === 'after' || cameraPurpose === 'sound'
+              ? 'after'
+              : cameraPurpose === 'append'
+              ? 'append'
+              : 'defect'
+          }
+          afterTitle={cameraPurpose === 'sound' ? 'صورة سليم' : undefined}
+          targetLabel={
+            cameraPurpose === 'sound' && soundTarget
+              ? `${soundTarget.component} · ${
+                  soundTarget.floor === soundTarget.room
+                    ? soundTarget.floor
+                    : `${soundTarget.floor} · ${soundTarget.room}`
+                }`
+              : targetDefect?.title || editingDefect?.title
+          }
           initialPhotos={
-            cameraPurpose === 'after' || cameraPurpose === 'append' ? [] : snappedPhotos
+            cameraPurpose === 'after' || cameraPurpose === 'append' || cameraPurpose === 'sound'
+              ? []
+              : snappedPhotos
           }
           maxPhotos={cameraMaxPhotos}
           shutterSoundEnabled={shutterSoundEnabled}
@@ -1839,11 +1934,65 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
           onDone={handleCameraDone}
           onClose={() => {
             setCameraOpen(false);
+            if (cameraPurpose === 'sound') {
+              setSoundTarget(null);
+              setCameraPurpose('new');
+            }
             if (cameraPurpose !== 'sheet') {
               setTargetDefectId(null);
             }
           }}
         />
+      )}
+
+      {/* Full coverage screen (separate from recording) */}
+      {fullCoverage && coverageOpen && (
+        <FieldCoverageView
+          spaces={coverage}
+          currentFloor={selectedFloor}
+          currentRoom={activeRoomName}
+          workspaceId={workspace.id}
+          reportId={report.id}
+          onPhotograph={handleCoveragePhoto}
+          onNotPresent={(item) => saveSoundMark(item.key, { notPresent: true, at: Date.now() })}
+          onUndo={(item) => saveSoundMark(item.key, null)}
+          onClose={() => setCoverageOpen(false)}
+        />
+      )}
+
+      {/* Leaving with items still not covered */}
+      {leaveWarnOpen && (
+        <div className="fixed inset-0 z-[90] bg-black/55 flex items-end sm:items-center justify-center p-3" dir="rtl">
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#131C24] p-4 space-y-3 mb-[12vh] sm:mb-0">
+            <div className="text-sm font-bold">باقي {coverageMissing} بند ما تصوّر</div>
+            <div className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
+              فيه بنود ما سجّلت لها ملاحظة ولا صوّرتها سليمة. صوّرها قبل ما تطلع من العقار.
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setLeaveWarnOpen(false);
+                  onBack();
+                }}
+                className="min-h-[44px] rounded-xl border border-[#CBD5E1] dark:border-[#334155] text-xs font-semibold"
+              >
+                اطلع على أي حال
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLeaveWarnOpen(false);
+                  setCameraOpen(false);
+                  setCoverageOpen(true);
+                }}
+                className="min-h-[44px] rounded-xl bg-[#0F5C4D] text-white text-xs font-bold"
+              >
+                عرض الباقي
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Voice mode: recorder after a saved note (record / redo / save, or skip) */}

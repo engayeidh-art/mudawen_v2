@@ -14,6 +14,7 @@ const CUSTOM_KEYS: (keyof UserCustomization)[] = [
   'nightTheme',
   'voiceNotes',
   'bigButtons',
+  'fullCoverage',
 ];
 
 /** Every switch as a plain boolean (missing → false). */

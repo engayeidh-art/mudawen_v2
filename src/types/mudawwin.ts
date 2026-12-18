@@ -112,6 +112,16 @@ export interface UserCustomization {
   voiceNotes?: boolean;
   /** Big buttons and larger text on the phone, easier with one hand and in the sun. */
   bigButtons?: boolean;
+  /** Full coverage: before leaving, every library item in each space has a note, a sound photo, or «غير موجود». */
+  fullCoverage?: boolean;
+}
+
+/** Full coverage mode: an item photographed as sound (سليم) or marked as not present. */
+export interface SoundComponentMark {
+  photoId?: string;
+  photoUrl?: string;
+  notPresent?: boolean;
+  at: number;
 }
 
 /** Voice clip recorded on the phone for a note (audio lives in the report's media docs). */
@@ -228,6 +238,7 @@ export interface InspectionReport {
   noRooms?: boolean; // Project without rooms: each floor is one space, all library items shown
   clientProjectId?: string; // Client project (الإعدادات ← تخصيص) whose past notes are offered while recording
   clientProjectName?: string;
+  soundComponents?: Record<string, SoundComponentMark>; // "floor::room::component" → sound photo / not present (full coverage mode)
   customFloors?: string[]; // Custom engineer-added floors
   customRooms?: string[]; // Stored as "floor::room"
   hiddenFloors?: string[]; // Default floors explicitly removed by engineer (when empty)

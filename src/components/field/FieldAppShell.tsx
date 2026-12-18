@@ -130,7 +130,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
 
   // Phone switches for voice mode + big buttons (same account customization as the office)
   const accountCustom = useAccountCustomization();
-  const togglePhoneCustom = (key: 'voiceNotes' | 'bigButtons') => {
+  const togglePhoneCustom = (key: 'voiceNotes' | 'bigButtons' | 'fullCoverage') => {
     const next = { ...normalizeCustomization(profile.customization), ...normalizeCustomization(accountCustom) };
     next[key] = !accountCustom[key];
     setAccountCustomization(next);
@@ -769,6 +769,15 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
               >
                 <span>{accountCustom.bigButtons ? 'أزرار كبيرة (مفعّل)' : 'أزرار كبيرة (مطفأ)'}</span>
                 <Hand className={`w-4 h-4 ${accountCustom.bigButtons ? 'text-[#0F5C4D] dark:text-[#34D399]' : 'text-[#64748B]'}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => togglePhoneCustom('fullCoverage')}
+                className="w-full min-h-[46px] px-4 rounded-xl border border-[#E2E8F0] dark:border-[#243240] text-xs font-semibold flex items-center justify-between"
+              >
+                <span>{accountCustom.fullCoverage ? 'التغطية الكاملة (مفعّل)' : 'التغطية الكاملة (مطفأ)'}</span>
+                <ClipboardCheck className={`w-4 h-4 ${accountCustom.fullCoverage ? 'text-[#0F5C4D] dark:text-[#34D399]' : 'text-[#64748B]'}`} />
               </button>
 
               <button
