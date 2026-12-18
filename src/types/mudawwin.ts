@@ -238,6 +238,7 @@ export interface InspectionReport {
   noRooms?: boolean; // Project without rooms: each floor is one space, all library items shown
   clientProjectId?: string; // Client project (الإعدادات ← تخصيص) whose past notes are offered while recording
   clientProjectName?: string;
+  dismissedMergeKeys?: string[]; // «تجاهل» on merge suggestions, kept across reloads (group key + note ids)
   soundComponents?: Record<string, SoundComponentMark>; // "floor::room::component" → sound photo / not present (full coverage mode)
   customFloors?: string[]; // Custom engineer-added floors
   customRooms?: string[]; // Stored as "floor::room"

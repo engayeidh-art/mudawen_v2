@@ -505,7 +505,20 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   const [mergePreviewItems, setMergePreviewItems] = useState<DefectItem[] | null>(null);
   const [bulkAssignField, setBulkAssignField] = useState<'section' | 'actionType' | 'findingType' | 'room'>('section');
   const [bulkAssignValue, setBulkAssignValue] = useState<string>(SECTIONS[0]);
-  const [dismissedMergeKeys, setDismissedMergeKeys] = useState<Set<string>>(() => new Set());
+  // «تجاهل» is saved on the report so ignored suggestions don't come back after a reload.
+  // The key holds the note ids: a new similar note brings the suggestion back on purpose.
+  const dismissedMergeKeys = useMemo(
+    () => new Set(report.dismissedMergeKeys || []),
+    [report.dismissedMergeKeys]
+  );
+  const mergeSuggestionKey = (groupKey: string, items: DefectItem[]) =>
+    `${groupKey}|${items.map((d) => d.id).sort().join(',')}`;
+  const dismissMergeSuggestion = (key: string) => {
+    const next = Array.from(new Set([...(report.dismissedMergeKeys || []), key])).slice(-200);
+    updateReportFields(workspace.id, report.id, { dismissedMergeKeys: next }).catch(() =>
+      onToast('تعذر حفظ التجاهل')
+    );
+  };
   const [rotatingPhotoKey, setRotatingPhotoKey] = useState<string | null>(null);
   const [movePhotoModal, setMovePhotoModal] = useState<{
     sourceDefect: DefectItem;
@@ -1274,7 +1287,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
 
     const suggestions: { key: string; reason: string; items: DefectItem[] }[] = [];
     for (const grp of groups.values()) {
-      if (grp.items.length < 2 || dismissedMergeKeys.has(grp.key)) continue;
+      if (grp.items.length < 2) continue;
       // Check similarity of title/description within same floor+room+component
       const similar: DefectItem[] = [];
       for (let i = 0; i < grp.items.length; i++) {
@@ -1293,7 +1306,8 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
         }
       }
       if (similar.length >= 2) {
-        suggestions.push({ key: grp.key, reason: grp.reason, items: similar });
+        const key = mergeSuggestionKey(grp.key, similar);
+        if (!dismissedMergeKeys.has(key)) suggestions.push({ key, reason: grp.reason, items: similar });
       }
     }
     return suggestions;
@@ -3234,9 +3248,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              setDismissedMergeKeys((prev) => new Set([...Array.from(prev), sug.key]))
-                            }
+                            onClick={() => dismissMergeSuggestion(sug.key)}
                             className="px-2.5 py-1.5 rounded-lg border border-[#CBD5E1] text-[#64748B] text-[11px] hover:text-[#0F172A]"
                           >
                             تجاهل
