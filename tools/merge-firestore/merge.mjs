@@ -1,4 +1,5 @@
 // One-off merge of two Firestore databases in the same Firebase project.
+// Default direction: (default) [free-tier, capped] -> ai-studio-… [billed, used by the live app].
 //
 // Copies every document (and every subcollection) from SOURCE into TARGET.
 // A document that already exists in TARGET is NEVER overwritten: it is skipped
@@ -23,8 +24,10 @@ const arg = (name, def) => {
   return i > -1 ? process.argv[i + 1] : def;
 };
 const PROJECT = arg('project', 'mudawen-f8185');
-const FROM = arg('from', 'ai-studio-0c0dae57-1534-45e8-a81d-824e4b201f87');
-const TO = arg('to', '(default)');
+// (default) is the project's FREE-TIER database (hard cap 50k reads/day even with billing);
+// the live app uses the billed ai-studio database, so old data is copied INTO it.
+const FROM = arg('from', '(default)');
+const TO = arg('to', 'ai-studio-0c0dae57-1534-45e8-a81d-824e4b201f87');
 const APPLY = process.argv.includes('--apply');
 const FAST = process.argv.includes('--fast'); // no reads on TARGET: create() refuses existing docs
 const SKIP = new Set((arg('skip', '') || '').split(',').filter(Boolean)); // e.g. --skip plans
@@ -36,7 +39,7 @@ const dst = getFirestore(app, TO);
 // Users who exist in BOTH databases with a different active workspace got a fresh
 // workspace in SOURCE. Their SOURCE workspace content is moved into their TARGET
 // workspace (the one the app shows them), and every workspaceId value is rewritten.
-const NEW_TAG = 'جديد - ';
+const NEW_TAG = arg('tag', ''); // optional prefix for moved report titles, e.g. --tag 'قديم - '
 const movedReports = [];
 const REMAP = new Map(); // source workspace id -> target workspace id
 const SKIP_SUBCOLS = new Set(['members', 'creditLedger']); // stay with the old workspace
@@ -106,7 +109,7 @@ async function handleDoc(srcDoc, top) {
   const data = REMAP.size ? remapValue(srcDoc.data()) : srcDoc.data();
   // Moved reports get a «جديد» tag in their title so the inspector spots them
   // (client-facing publicReports keep their title).
-  if (path !== srcPath && /^workspaces\/[^/]+\/reports\/[^/]+$/.test(path) && typeof data.title === 'string' && !data.title.startsWith(NEW_TAG)) {
+  if (NEW_TAG && path !== srcPath && /^workspaces\/[^/]+\/reports\/[^/]+$/.test(path) && typeof data.title === 'string' && !data.title.startsWith(NEW_TAG)) {
     data.title = NEW_TAG + data.title;
     movedReports.push(`${path}  ←  ${data.title}`);
   }
