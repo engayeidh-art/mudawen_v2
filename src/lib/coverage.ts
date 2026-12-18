@@ -58,7 +58,11 @@ export function coverageComponentsFor(
   return out;
 }
 
-/** Per space: which items have a note, a sound photo, «غير موجود», or are still missing. */
+/**
+ * Per floor: which items have a note, a sound photo, «غير موجود», or are still missing.
+ * Each item counts once per floor (union of the items of the floor's spaces), so the same
+ * item isn't asked for again in every room: a villa goes from ~260 to ~94.
+ */
 export function buildCoverage(
   tree: FloorRoomGroup[],
   library: NotesLibraryData,
@@ -68,28 +72,46 @@ export function buildCoverage(
   noRooms: boolean
 ): CoverageSpace[] {
   const noted = new Set(
-    defects.filter((d) => d.component).map((d) => coverageKey(d.floor, d.room, d.component || ''))
+    defects.filter((d) => d.component).map((d) => `${d.floor}::${d.component}`)
   );
+  // Any mark on this floor for the item (also older per-room marks)
+  const floorMark = (floor: string, component: string): SoundComponentMark | undefined => {
+    const direct = marks?.[coverageKey(floor, floor, component)];
+    if (direct) return direct;
+    if (!marks) return undefined;
+    const hit = Object.keys(marks).find(
+      (k) => k.startsWith(`${floor}::`) && k.endsWith(`::${component}`)
+    );
+    return hit ? marks[hit] : undefined;
+  };
+
   const spaces: CoverageSpace[] = [];
   for (const g of tree) {
     const rooms = g.isSingleSpace || g.rooms.length === 0 ? [g.floor] : g.rooms;
+    const comps: string[] = [];
+    const seen = new Set<string>();
     for (const room of rooms) {
       const type = getSpaceType(g.floor, room);
-      const comps = coverageComponentsFor(library, type, Boolean(noRooms && g.isSingleSpace));
-      const items: CoverageItem[] = comps.map((component) => {
-        const key = coverageKey(g.floor, room, component);
-        const mark = marks?.[key];
-        const status: CoverageStatus = noted.has(key)
-          ? 'noted'
-          : mark?.notPresent
-          ? 'absent'
-          : mark?.photoId
-          ? 'photo'
-          : 'missing';
-        return { key, floor: g.floor, room, component, status, mark };
-      });
-      spaces.push({ floor: g.floor, room, items, missing: items.filter((i) => i.status === 'missing').length });
+      for (const c of coverageComponentsFor(library, type, Boolean(noRooms && g.isSingleSpace))) {
+        if (!seen.has(c)) {
+          seen.add(c);
+          comps.push(c);
+        }
+      }
     }
+    const items: CoverageItem[] = comps.map((component) => {
+      const key = coverageKey(g.floor, g.floor, component);
+      const mark = floorMark(g.floor, component);
+      const status: CoverageStatus = noted.has(`${g.floor}::${component}`)
+        ? 'noted'
+        : mark?.notPresent
+        ? 'absent'
+        : mark?.photoId
+        ? 'photo'
+        : 'missing';
+      return { key, floor: g.floor, room: g.floor, component, status, mark };
+    });
+    spaces.push({ floor: g.floor, room: g.floor, items, missing: items.filter((i) => i.status === 'missing').length });
   }
   return spaces;
 }

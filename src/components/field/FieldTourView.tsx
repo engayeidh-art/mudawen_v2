@@ -1950,12 +1950,21 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
         <FieldCoverageView
           spaces={coverage}
           currentFloor={selectedFloor}
-          currentRoom={activeRoomName}
+          currentRoom={selectedFloor}
           workspaceId={workspace.id}
           reportId={report.id}
           onPhotograph={handleCoveragePhoto}
           onNotPresent={(item) => saveSoundMark(item.key, { notPresent: true, at: Date.now() })}
-          onUndo={(item) => saveSoundMark(item.key, null)}
+          onUndo={(item) => {
+            const legacy = Object.keys(report.soundComponents || {}).filter(
+              (k) => k.startsWith(`${item.floor}::`) && k.endsWith(`::${item.component}`)
+            );
+            const next = { ...(report.soundComponents || {}) };
+            legacy.forEach((k) => delete next[k]);
+            updateReportFields(workspace.id, report.id, { soundComponents: next }).catch(() =>
+              onToast('تعذر حفظ التغطية')
+            );
+          }}
           onClose={() => setCoverageOpen(false)}
         />
       )}
