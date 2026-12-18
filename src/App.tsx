@@ -28,8 +28,10 @@ import {
 } from './types/mudawwin';
 import { DEFAULT_NOTES_LIBRARY_V5, normalizeLoadedLibrary } from './data/notesLibraryV5';
 import {
+  acceptWorkspaceInvite,
   checkIsPlatformAdmin,
   ensurePlatformDefaultsSeeded,
+  setActiveWorkspace,
   submitIdentityChangeRequest,
 } from './lib/mudawwinService';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -45,6 +47,7 @@ import { FieldAppShell } from './components/field/FieldAppShell';
 import { SiteFooter } from './components/SiteFooter';
 import { ReportSettingsView } from './components/ReportSettingsView';
 import { setAccountCustomization } from './lib/customization';
+import { getSubscriptionStatus, setSubscriberActive, useIsSubscriber } from './lib/subscription';
 import { PublicInfoPageId, PublicInfoPages } from './components/PublicInfoPages';
 
 type AppTab = 'reports' | 'clients' | 'phrasebook' | 'billing' | 'settings' | 'admin';
@@ -110,8 +113,10 @@ function MudawwinAppShell() {
   useEffect(() => {
     setAccountCustomization(profile?.customization);
   }, [profile?.customization]);
-  // Night theme (الإعدادات ← تخصيص) for the office app; the field app keeps its own dark switch
-  const nightTheme = Boolean(profile?.customization?.nightTheme);
+  // Night theme (الإعدادات ← تخصيص) for the office app; the field app keeps its own dark switch.
+  // Customization is for monthly subscribers only (see lib/subscription.ts).
+  const isSubscriber = useIsSubscriber();
+  const nightTheme = isSubscriber && Boolean(profile?.customization?.nightTheme);
   useEffect(() => {
     const html = document.documentElement;
     const on = nightTheme && appMode !== 'field';
@@ -222,6 +227,27 @@ function MudawwinAppShell() {
     return () => {
       active = false;
     };
+  }, [authReady, user]);
+
+  // Team invitations for this email («الشركة والفريق»): a subscriber invited this account
+  const [teamInvites, setTeamInvites] = useState<Workspace[]>([]);
+  const [acceptingInvite, setAcceptingInvite] = useState<string | null>(null);
+  useEffect(() => {
+    const email = (user?.email || '').toLowerCase();
+    if (!authReady || !user || !email || !user.emailVerified) {
+      setTeamInvites([]);
+      return;
+    }
+    return onSnapshot(
+      query(collection(db, 'workspaces'), where('invitedEmails', 'array-contains', email), limit(5)),
+      (snap) =>
+        setTeamInvites(
+          snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<Workspace, 'id'>) }))
+            .filter((w) => !(w.memberIds || []).includes(user.uid))
+        ),
+      () => setTeamInvites([])
+    );
   }, [authReady, user]);
 
   // Seed default plans & bank settings once when platform owner logs in
@@ -392,6 +418,18 @@ function MudawwinAppShell() {
     [allWorkspaces, activeWorkspaceId]
   );
 
+  // Active monthly subscription of the current workspace → unlocks subscriber-only features everywhere
+  const subscriptionStatus = useMemo(() => getSubscriptionStatus(activeWorkspace, plans), [activeWorkspace, plans]);
+  useEffect(() => {
+    setSubscriberActive(subscriptionStatus.isSubscriber);
+    if (!subscriptionStatus.expiresAtMs || !subscriptionStatus.isSubscriber) return;
+    // Lock again the moment the 30-day period ends, even if the app stays open
+    const msLeft = subscriptionStatus.expiresAtMs - Date.now();
+    if (msLeft > 2147483000) return;
+    const t = window.setTimeout(() => setSubscriberActive(false), Math.max(0, msLeft));
+    return () => window.clearTimeout(t);
+  }, [subscriptionStatus.isSubscriber, subscriptionStatus.expiresAtMs]);
+
   const activeReport = useMemo(
     () => reports.find((r) => r.id === activeReportId) || null,
     [reports, activeReportId]
@@ -492,10 +530,56 @@ function MudawwinAppShell() {
     );
   }
 
+  const handleAcceptInvite = async (ws: Workspace) => {
+    if (!user?.email) return;
+    setAcceptingInvite(ws.id);
+    try {
+      await acceptWorkspaceInvite(ws, profile, user.email);
+      setActiveWorkspaceId(ws.id);
+      showToast(`انضممت إلى فريق «${ws.companyName || ws.name}»`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'تعذر قبول الدعوة');
+    } finally {
+      setAcceptingInvite(null);
+    }
+  };
+
+  const handleSwitchWorkspace = (wsId: string) => {
+    setActiveWorkspaceId(wsId);
+    setActiveReportId(null);
+    setActiveWorkspace(profile.uid, wsId).catch(() => {});
+  };
+
+  const invitesBanner =
+    teamInvites.length > 0 ? (
+      <div className="no-print fixed top-3 left-3 right-3 sm:left-auto sm:right-6 sm:max-w-md z-50 space-y-2">
+        {teamInvites.map((ws) => (
+          <div
+            key={ws.id}
+            className="bg-white dark:bg-[#131C24] border border-[#0F5C4D]/40 rounded-2xl shadow-lg p-4 flex items-center justify-between gap-3"
+          >
+            <div className="text-xs text-[#0F172A] dark:text-[#F1F5F9] leading-relaxed">
+              <div className="font-semibold">دعوة للانضمام إلى فريق «{ws.companyName || ws.name}»</div>
+              <div className="text-[#64748B] dark:text-[#94A3B8]">تشتغل كفاحص تحت حسابهم ورصيدهم.</div>
+            </div>
+            <button
+              type="button"
+              disabled={acceptingInvite !== null}
+              onClick={() => handleAcceptInvite(ws)}
+              className="shrink-0 min-h-[40px] px-4 rounded-xl bg-[#0F5C4D] text-white text-xs font-semibold disabled:opacity-50"
+            >
+              {acceptingInvite === ws.id ? '...' : 'قبول'}
+            </button>
+          </div>
+        ))}
+      </div>
+    ) : null;
+
   // 4.5. Mobile Field App Mode («مدوّن — الميدان»)
   if (appMode === 'field') {
     return (
       <>
+        {invitesBanner}
         <FieldAppShell
           profile={profile}
           workspace={activeWorkspace}
@@ -507,6 +591,8 @@ function MudawwinAppShell() {
           pendingReportIds={pendingReportIds}
           onSwitchToDesktop={() => switchAppMode('desktop')}
           onToast={showToast}
+          workspaces={allWorkspaces}
+          onSwitchWorkspace={handleSwitchWorkspace}
         />
         {toast && (
           <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:top-16 sm:bottom-auto left-4 right-4 sm:left-auto sm:right-4 sm:max-w-sm z-50 no-print pointer-events-none bg-[#0F172A] dark:bg-[#F1F5F9] text-white dark:text-[#0F172A] text-xs font-medium px-4 py-3 rounded-xl shadow-lg text-center">
@@ -549,6 +635,7 @@ function MudawwinAppShell() {
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] flex text-[#0F172A]">
+      {invitesBanner}
       {/* Fixed Right RTL Sidebar (260px) */}
       <aside className="no-print w-[260px] bg-white border-l border-[#E2E8F0] flex flex-col justify-between shrink-0 sticky top-0 h-screen">
         <div>
@@ -564,9 +651,23 @@ function MudawwinAppShell() {
               <div className="text-[11px] text-[#64748B] mt-0.5 flex items-center justify-between">
                 <span>الرصيد المتبقي</span>
                 <span className="font-mono font-semibold text-[#0F5C4D] tabular-nums">
-                  {activeWorkspace.reportCredits} تقرير
+                  {subscriptionStatus.usableCredits} تقرير
                 </span>
               </div>
+              {allWorkspaces.length > 1 && (
+                <select
+                  value={activeWorkspace.id}
+                  onChange={(e) => handleSwitchWorkspace(e.target.value)}
+                  className="mt-2 w-full px-2 py-1.5 rounded-lg border border-[#CBD5E1] bg-white text-[11px] text-[#0F172A]"
+                  aria-label="الحساب"
+                >
+                  {allWorkspaces.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.ownerId === profile.uid ? `حسابي (${w.name})` : `فريق ${w.companyName || w.name}`}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             <nav className="space-y-1">
@@ -717,6 +818,8 @@ function MudawwinAppShell() {
               onOpenIdentityModal={openIdentityModal}
               onToast={showToast}
               notesLibrary={notesLibrary}
+              workspace={activeWorkspace}
+              onOpenBilling={() => setActiveTab('billing')}
             />
           ) : activeTab === 'admin' && isPlatformOwner ? (
             <PlatformAdminConsole

@@ -13,6 +13,7 @@ import {
 } from '../types/mudawwin';
 import { DEFAULT_BILLING_SETTINGS, DEFAULT_PLANS_SEED } from '../data/sbcCatalog';
 import { submitBankTransferRequest } from '../lib/mudawwinService';
+import { SUBSCRIBER_PERKS, formatExpiryDate, getSubscriptionStatus } from '../lib/subscription';
 
 interface BillingViewProps {
   workspace: Workspace;
@@ -52,6 +53,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
       : (DEFAULT_PLANS_SEED as SubscriptionPlan[]);
 
   const bank = billingSettings || (DEFAULT_BILLING_SETTINGS as PlatformBillingSettings);
+  const sub = getSubscriptionStatus(workspace, plans);
 
   useEffect(() => {
     const path = `workspaces/${workspace.id}/creditLedger`;
@@ -162,6 +164,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
         <h1 className="text-2xl font-display font-bold text-[#0F172A]">الاشتراكات والباقات ورصيد التقارير</h1>
         <p className="text-sm text-[#475569] mt-1">
           يُخصم رصيد التقرير مرة واحدة فقط عند أول إصدار، وإعادة الإصدار بعد التعديل أو المتابعة مجانية دائماً.
+          تقارير الباقة الشهرية صالحة 30 يوم، وتقارير الحزم ما تنتهي.
         </p>
       </div>
 
@@ -170,6 +173,13 @@ export const BillingView: React.FC<BillingViewProps> = ({
         <div>
           <div className="text-xs text-[#64748B]">الباقة الحالية</div>
           <div className="text-lg font-display font-bold text-[#0F172A] mt-1">{workspace.planName}</div>
+          <div className={`text-xs mt-1 font-medium ${sub.isSubscriber ? 'text-[#0F5C4D]' : 'text-[#64748B]'}`}>
+            {sub.isSubscriber
+              ? `مشترك · ينتهي ${formatExpiryDate(sub.expiresAtMs)} (باقي ${sub.daysLeft} يوم)`
+              : sub.expiresAtMs
+                ? `انتهى الاشتراك الشهري ${formatExpiryDate(sub.expiresAtMs)}`
+                : 'غير مشترك في الباقة الشهرية'}
+          </div>
           <div className="text-xs text-[#64748B] mt-1">
             م. {profile.fullName} · عضوية <span className="font-mono text-[#0F172A]">{profile.sceNumber}</span>
           </div>
@@ -177,9 +187,24 @@ export const BillingView: React.FC<BillingViewProps> = ({
         <div>
           <div className="text-xs text-[#64748B]">رصيد التقارير المتاح</div>
           <div className="text-3xl font-mono font-bold tabular-nums text-[#0F5C4D] mt-1">
-            {workspace.reportCredits}
+            {sub.usableCredits}
           </div>
-          <div className="text-xs text-[#64748B] mt-1">محمي خادمياً ولا يتأثر بإعادة الإصدار</div>
+          <div className="text-xs text-[#475569] mt-1 space-y-0.5">
+            {sub.isSubscriber && (
+              <div>
+                من الباقة الشهرية: <span className="font-mono font-semibold">{sub.monthlyCredits}</span> (تنتهي{' '}
+                {formatExpiryDate(sub.expiresAtMs)})
+              </div>
+            )}
+            <div>
+              من الحزم: <span className="font-mono font-semibold">{sub.packCredits}</span> (ما تنتهي)
+            </div>
+            {sub.expiredMonthlyCredits > 0 && (
+              <div className="text-[#B45309]">
+                {sub.expiredMonthlyCredits} تقرير شهري انتهت صلاحيتها مع نهاية الشهر
+              </div>
+            )}
+          </div>
         </div>
         <div>
           <div className="text-xs text-[#64748B]">وسائل الدفع المتاحة</div>
@@ -222,8 +247,15 @@ export const BillingView: React.FC<BillingViewProps> = ({
                 </div>
               </div>
 
+              {plan.billingPeriod === 'monthly' && (
+                <div className="text-[11px] text-[#475569] -mt-2">التقارير صالحة 30 يوم من التفعيل</div>
+              )}
+
               <ul className="space-y-2 text-xs text-[#334155]">
-                {(plan.features || []).map((feat, i) => (
+                {(plan.billingPeriod === 'monthly'
+                  ? [...(plan.features || []), ...SUBSCRIBER_PERKS.filter((p) => !(plan.features || []).includes(p))]
+                  : plan.features || []
+                ).map((feat, i) => (
                   <li key={i} className="flex items-start gap-2">
                     <Check className="w-3.5 h-3.5 text-[#0F5C4D] mt-0.5 shrink-0" />
                     <span>{feat}</span>

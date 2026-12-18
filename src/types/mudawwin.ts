@@ -204,6 +204,14 @@ export interface Workspace {
   reportCredits: number;
   maxMembers: number;
   subscriptionExpiresAt?: string;
+  /** Reports from the monthly plan (part of reportCredits); they expire at monthlyCreditsExpireAt. */
+  monthlyCredits?: number;
+  /** End of the current monthly period (30 days); also when subscriber-only features lock again. */
+  monthlyCreditsExpireAt?: Timestamp | null;
+  /** Company logo on the report cover (subscribers), small PNG/JPEG data URL. */
+  companyLogoDataUrl?: string;
+  /** Name shown next to the logo on the report cover. */
+  companyName?: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
@@ -350,6 +358,8 @@ export interface PublicReport {
   engineerPhone?: string;
   engineerSpecialty?: string;
   officeName?: string;
+  companyLogoDataUrl?: string;
+  companyName?: string;
   defectCount?: number;
   criticalCount?: number;
   resolvedCount?: number;
@@ -457,7 +467,7 @@ export interface CreditLedgerEntry {
   id: string;
   workspaceId: string;
   reportId?: string;
-  type: 'initial_publish' | 'reissue_free' | 'purchase_approved' | 'admin_adjustment' | 'trial_grant';
+  type: 'initial_publish' | 'reissue_free' | 'purchase_approved' | 'admin_adjustment' | 'trial_grant' | 'monthly_expired';
   delta: number;
   description: string;
   actorUid: string;

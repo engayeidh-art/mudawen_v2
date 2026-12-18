@@ -43,6 +43,8 @@ import {
 } from '../lib/notesLibraryExcel';
 import {
   adminAdjustWorkspaceCredits,
+  adminEndMonthlySubscription,
+  adminGrantMonthlySubscription,
   adminApproveBankTransfer,
   adminDeleteOffer,
   adminDeletePlan,
@@ -58,6 +60,7 @@ import {
   adminUpdateLockedReportDetails,
   computeAuthoritativePaymentFromCatalog,
 } from '../lib/mudawwinService';
+import { formatExpiryDate, getSubscriptionStatus } from '../lib/subscription';
 
 interface PlatformAdminConsoleProps {
   adminUid: string;
@@ -586,9 +589,54 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
                   <div>
                     <div className="text-sm font-semibold text-[#0F172A]">{ws.name}</div>
                     <div className="text-[#64748B] mt-0.5">
-                      {ws.planName} · الرصيد الحالي: <strong className="font-mono text-[#0F5C4D]">{ws.reportCredits}</strong>
+                      {ws.planName} · الرصيد الحالي: <strong className="font-mono text-[#0F5C4D]">{getSubscriptionStatus(ws, plans).usableCredits}</strong>
                     </div>
+                    {(() => {
+                      const st = getSubscriptionStatus(ws, plans);
+                      return (
+                        <div className="text-[#64748B] mt-0.5">
+                          {st.isSubscriber
+                            ? `مشترك حتى ${formatExpiryDate(st.expiresAtMs)} · شهري ${st.monthlyCredits} · حزم ${st.packCredits}`
+                            : `غير مشترك · حزم ${st.packCredits}${st.expiredMonthlyCredits ? ` · ${st.expiredMonthlyCredits} شهري منتهي` : ''}`}
+                          {' · '}فاحصين {(ws.memberIds || []).length}/{ws.maxMembers || 1}
+                        </div>
+                      );
+                    })()}
                   </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const credits = window.prompt('اشتراك شهري 30 يوم. كم تقرير شهري تضيف؟ (0 = بدون تقارير، يفتح المميزات بس)', '0');
+                      if (credits === null) return;
+                      try {
+                        await adminGrantMonthlySubscription(ws, 30, Number(credits) || 0, adminUid);
+                        onToast(`تم تفعيل الاشتراك الشهري لـ ${ws.name}`);
+                      } catch (err) {
+                        onToast(err instanceof Error ? err.message : 'تعذر التفعيل');
+                      }
+                    }}
+                    className="px-3.5 py-1.5 rounded-xl border border-[#0F5C4D] text-[#0F5C4D] text-xs font-medium hover:bg-[#0F5C4D]/5"
+                  >
+                    {getSubscriptionStatus(ws, plans).isSubscriber ? 'تمديد 30 يوم' : 'تفعيل اشتراك 30 يوم'}
+                  </button>
+                  {getSubscriptionStatus(ws, plans).isSubscriber && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!window.confirm(`إنهاء اشتراك ${ws.name} الآن؟ تقاريره الشهرية المتبقية تنتهي.`)) return;
+                        try {
+                          await adminEndMonthlySubscription(ws, adminUid);
+                          onToast('تم إنهاء الاشتراك');
+                        } catch (err) {
+                          onToast(err instanceof Error ? err.message : 'تعذر الإنهاء');
+                        }
+                      }}
+                      className="px-3.5 py-1.5 rounded-xl border border-[#DC2626]/40 text-[#DC2626] text-xs font-medium hover:bg-[#FEF2F2]"
+                    >
+                      إنهاء الاشتراك
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -600,6 +648,7 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
                   >
                     تعديل الرصيد
                   </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1087,6 +1136,17 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
                     className="w-full px-2.5 py-2 rounded-xl border border-[#CBD5E1] text-xs font-mono"
                   />
                 </div>
+              </div>
+              <div>
+                <label className="text-[11px] text-[#64748B]">عدد الفاحصين تحت الحساب (للاشتراك الشهري)</label>
+                <input
+                  type="number"
+                  dir="ltr"
+                  min={1}
+                  value={editingPlan.maxMembers ?? 1}
+                  onChange={(e) => setEditingPlan({ ...editingPlan, maxMembers: Number(e.target.value) })}
+                  className="w-full px-2.5 py-2 rounded-xl border border-[#CBD5E1] text-xs font-mono"
+                />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <select

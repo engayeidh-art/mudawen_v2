@@ -46,6 +46,7 @@ import {
   setAccountCustomization,
   useAccountCustomization,
 } from '../../lib/customization';
+import { SUBSCRIBERS_ONLY_MSG, getSubscriptionStatus, useIsSubscriber } from '../../lib/subscription';
 import {
   createInspectionReport,
   updateUnlockedProfileFields,
@@ -87,6 +88,9 @@ interface FieldAppShellProps {
   pendingReportIds?: Set<string>;
   onSwitchToDesktop: () => void;
   onToast: (msg: string) => void;
+  /** Own account + teams this engineer joined (subscriber team inspectors). */
+  workspaces?: Workspace[];
+  onSwitchWorkspace?: (workspaceId: string) => void;
 }
 
 const DARK_MODE_STORAGE_KEY = 'mudawwin_field_dark_mode_v1';
@@ -103,6 +107,8 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
   pendingReportIds,
   onSwitchToDesktop,
   onToast,
+  workspaces = [],
+  onSwitchWorkspace,
 }) => {
   const isOnline = useOnlineStatus();
   const [activeTab, setActiveTab] = useState<FieldTab>('visits');
@@ -121,7 +127,11 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
 
   // Night theme switch (الإعدادات ← تخصيص): turning it on/off also flips the field dark mode;
   // the moon button still works for a one-off change
-  const nightTheme = Boolean(profile.customization?.nightTheme);
+  // Customization is for monthly subscribers: without a subscription every switch reads as off
+  const accountCustom = useAccountCustomization();
+  const isSubscriber = useIsSubscriber();
+  const subStatus = getSubscriptionStatus(workspace);
+  const nightTheme = Boolean(accountCustom.nightTheme);
   const prevNightRef = React.useRef<boolean | null>(null);
   useEffect(() => {
     if (prevNightRef.current === null) {
@@ -136,8 +146,11 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
   }, [nightTheme]);
 
   // Phone switches for voice mode + big buttons (same account customization as the office)
-  const accountCustom = useAccountCustomization();
   const togglePhoneCustom = (key: 'voiceNotes' | 'bigButtons' | 'fullCoverage') => {
+    if (!isSubscriber) {
+      onToast(SUBSCRIBERS_ONLY_MSG);
+      return;
+    }
     const next = { ...normalizeCustomization(profile.customization), ...normalizeCustomization(accountCustom) };
     next[key] = !accountCustom[key];
     setAccountCustomization(next);
@@ -191,13 +204,11 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
   const [visitProjectId, setVisitProjectId] = useState('');
   useEffect(() => subscribeClientProjects(profile.uid, setClientProjects), [profile.uid]);
 
-  const [visitNoRooms, setVisitNoRooms] = useState(() =>
-    Boolean(profile.customization?.newProjectsWithoutRooms)
-  );
+  const [visitNoRooms, setVisitNoRooms] = useState(() => Boolean(accountCustom.newProjectsWithoutRooms));
   // Follow the account setting (الإعدادات ← تخصيص) each time it changes
   useEffect(() => {
-    setVisitNoRooms(Boolean(profile.customization?.newProjectsWithoutRooms));
-  }, [profile.customization?.newProjectsWithoutRooms]);
+    setVisitNoRooms(Boolean(accountCustom.newProjectsWithoutRooms));
+  }, [accountCustom.newProjectsWithoutRooms]);
   const [visitForm, setVisitForm] = useState({
     title: '',
     propertyType: PROPERTY_TYPES[0],
@@ -449,13 +460,13 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
         clientId: visitForm.clientId,
         inspectionDate: new Date().toISOString().slice(0, 10),
         withSampleDefects: false,
-        noRooms: visitNoRooms,
-        clientProjectId: visitProjectId || undefined,
+        noRooms: isSubscriber && visitNoRooms,
+        clientProjectId: (isSubscriber && visitProjectId) || undefined,
         clientProjectName: clientProjects.find((p) => p.id === visitProjectId)?.name,
       });
       setVisitProjectId('');
       setShowNewVisit(false);
-      setVisitNoRooms(Boolean(profile.customization?.newProjectsWithoutRooms));
+      setVisitNoRooms(Boolean(accountCustom.newProjectsWithoutRooms));
       setClientSearch('');
       setVisitForm({
         title: '',
@@ -841,9 +852,32 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                 <div className="pt-2 mt-2 border-t border-[#E2E8F0] dark:border-[#243240] flex items-center justify-between">
                   <span>{workspace.planName}</span>
                   <span className="font-mono font-semibold tabular-nums text-[#0F5C4D] dark:text-[#34D399]">
-                    {workspace.reportCredits} رصيد متبقي
+                    {subStatus.usableCredits} رصيد متبقي
                   </span>
                 </div>
+                {subStatus.isSubscriber && (
+                  <div className="text-[11px]">
+                    {subStatus.monthlyCredits} من الباقة الشهرية (باقي {subStatus.daysLeft} يوم) · {subStatus.packCredits} من الحزم
+                  </div>
+                )}
+                {workspaces.length > 1 && onSwitchWorkspace && (
+                  <div className="pt-2 flex flex-wrap gap-1.5">
+                    {workspaces.map((w) => (
+                      <button
+                        key={w.id}
+                        type="button"
+                        onClick={() => onSwitchWorkspace(w.id)}
+                        className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold ${
+                          w.id === workspace.id
+                            ? 'bg-[#0F5C4D] text-white'
+                            : 'bg-[#F1F4F6] dark:bg-[#1E293B] text-[#334155] dark:text-[#CBD5E1]'
+                        }`}
+                      >
+                        {w.ownerId === profile.uid ? 'حسابي' : `فريق ${w.companyName || w.name}`}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -882,7 +916,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                 onClick={() => togglePhoneCustom('voiceNotes')}
                 className="w-full min-h-[46px] px-4 rounded-xl border border-[#E2E8F0] dark:border-[#243240] text-xs font-semibold flex items-center justify-between"
               >
-                <span>{accountCustom.voiceNotes ? 'الوضع الصوتي (مفعّل)' : 'الوضع الصوتي (مطفأ)'}</span>
+                <span>{!isSubscriber ? `${'الوضع الصوتي'} · للمشتركين` : accountCustom.voiceNotes ? 'الوضع الصوتي (مفعّل)' : 'الوضع الصوتي (مطفأ)'}</span>
                 <Mic className={`w-4 h-4 ${accountCustom.voiceNotes ? 'text-[#0F5C4D] dark:text-[#34D399]' : 'text-[#64748B]'}`} />
               </button>
 
@@ -891,7 +925,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                 onClick={() => togglePhoneCustom('bigButtons')}
                 className="w-full min-h-[46px] px-4 rounded-xl border border-[#E2E8F0] dark:border-[#243240] text-xs font-semibold flex items-center justify-between"
               >
-                <span>{accountCustom.bigButtons ? 'أزرار كبيرة (مفعّل)' : 'أزرار كبيرة (مطفأ)'}</span>
+                <span>{!isSubscriber ? `${'أزرار كبيرة'} · للمشتركين` : accountCustom.bigButtons ? 'أزرار كبيرة (مفعّل)' : 'أزرار كبيرة (مطفأ)'}</span>
                 <Hand className={`w-4 h-4 ${accountCustom.bigButtons ? 'text-[#0F5C4D] dark:text-[#34D399]' : 'text-[#64748B]'}`} />
               </button>
 
@@ -900,7 +934,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                 onClick={() => togglePhoneCustom('fullCoverage')}
                 className="w-full min-h-[46px] px-4 rounded-xl border border-[#E2E8F0] dark:border-[#243240] text-xs font-semibold flex items-center justify-between"
               >
-                <span>{accountCustom.fullCoverage ? 'التغطية الكاملة (مفعّل)' : 'التغطية الكاملة (مطفأ)'}</span>
+                <span>{!isSubscriber ? `${'التغطية الكاملة'} · للمشتركين` : accountCustom.fullCoverage ? 'التغطية الكاملة (مفعّل)' : 'التغطية الكاملة (مطفأ)'}</span>
                 <ClipboardCheck className={`w-4 h-4 ${accountCustom.fullCoverage ? 'text-[#0F5C4D] dark:text-[#34D399]' : 'text-[#64748B]'}`} />
               </button>
 
@@ -1025,7 +1059,8 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                 </div>
               </div>
 
-              {/* Rooms or no rooms (default from الإعدادات ← تخصيص) */}
+              {/* Rooms or no rooms (default from الإعدادات ← تخصيص) — subscribers */}
+              {isSubscriber && (
               <div>
                 <label className="block text-xs font-medium text-[#475569] dark:text-[#CBD5E1] mb-1.5">
                   الغرف
@@ -1050,9 +1085,10 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                   ))}
                 </div>
               </div>
+              )}
 
-              {/* Client project: its past notes show under «سابقة» while recording */}
-              {clientProjects.length > 0 && (
+              {/* Client project: its past notes show under «سابقة» while recording — subscribers */}
+              {isSubscriber && clientProjects.length > 0 && (
                 <div>
                   <label className="block text-xs font-medium text-[#475569] dark:text-[#CBD5E1] mb-1.5">
                     مشروع العميل (اختياري)

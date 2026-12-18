@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Check, FolderOpen, ListChecks, X } from 'lucide-react';
 import { SECTION_COLORS, normalizeSection } from '../../data/notesLibraryV5';
 import { ReuseNote, filterReuseNotes } from '../../lib/clientProjects';
+import { useIsSubscriber } from '../../lib/subscription';
 
 export type ReuseTab = 'recorded' | 'past' | null;
 
@@ -45,6 +46,9 @@ export const FieldReuseNotes: React.FC<FieldReuseNotesProps> = ({
   const [filter, setFilter] = useState('');
   const items = tab === 'recorded' ? recorded : tab === 'past' ? past : [];
   const shown = useMemo(() => filterReuseNotes(items, filter), [items, filter]);
+  // «تم رصدها» / «سابقة» are for monthly subscribers
+  const isSubscriber = useIsSubscriber();
+  if (!isSubscriber) return null;
 
   const showLinkPicker = past.length === 0 && !pastLabel && projects.length > 0 && Boolean(onLinkProject);
   if (recorded.length === 0 && past.length === 0 && !showLinkPicker) return null;
