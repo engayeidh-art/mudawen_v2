@@ -8,6 +8,7 @@
 //
 //   node merge.mjs                       # dry run, prints counts + conflicts
 //   node merge.mjs --apply               # copy missing docs into TARGET
+//   node merge.mjs --apply --skip plans  # leave whole top-level collections out
 //
 // Options: --project mudawen-f8185 --from <db id> --to "(default)"
 // Auth: run in Google Cloud Shell (already signed in) or after
@@ -25,6 +26,7 @@ const PROJECT = arg('project', 'mudawen-f8185');
 const FROM = arg('from', 'ai-studio-0c0dae57-1534-45e8-a81d-824e4b201f87');
 const TO = arg('to', '(default)');
 const APPLY = process.argv.includes('--apply');
+const SKIP = new Set((arg('skip', '') || '').split(',').filter(Boolean)); // e.g. --skip plans
 
 const app = initializeApp({ credential: applicationDefault(), projectId: PROJECT });
 const src = getFirestore(app, FROM);
@@ -83,6 +85,7 @@ if (APPLY) {
   });
 }
 for (const col of await src.listCollections()) {
+  if (SKIP.has(col.id)) { console.log(`skip ${col.id}`); continue; }
   console.log(`… ${col.id}`);
   await walkCollection(col, col.id);
 }
