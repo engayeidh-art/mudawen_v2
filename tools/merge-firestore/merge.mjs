@@ -32,7 +32,43 @@ const app = initializeApp({ credential: applicationDefault(), projectId: PROJECT
 const src = getFirestore(app, FROM);
 const dst = getFirestore(app, TO);
 
-const stats = { scanned: 0, missing: 0, copied: 0, identical: 0, conflicts: 0 };
+// Users who exist in BOTH databases with a different active workspace got a fresh
+// workspace in SOURCE. Their SOURCE workspace content is moved into their TARGET
+// workspace (the one the app shows them), and every workspaceId value is rewritten.
+const NEW_TAG = 'جديد - ';
+const movedReports = [];
+const REMAP = new Map(); // source workspace id -> target workspace id
+const SKIP_SUBCOLS = new Set(['members', 'creditLedger']); // stay with the old workspace
+async function buildRemap() {
+  for (const u of (await src.collection('users').get()).docs) {
+    const t = await dst.doc(u.ref.path).get();
+    if (!t.exists) continue;
+    const from = u.get('activeWorkspaceId'), to = t.get('activeWorkspaceId');
+    if (!from || !to || from === to) continue;
+    const ws = await src.doc(`workspaces/${from}`).get();
+    const members = ws.get('memberIds') || [];
+    if (!ws.exists || members.length !== 1 || members[0] !== u.id) {
+      console.log(`!! ${u.id}: ${from} is shared or missing, NOT remapped`);
+      continue;
+    }
+    REMAP.set(from, to);
+    console.log(`remap user ${u.id}: workspace ${from} -> ${to}`);
+  }
+}
+const isPlain = (v) => v && typeof v === 'object' && (Array.isArray(v) || Object.getPrototypeOf(v) === Object.prototype);
+function remapValue(v) {
+  if (typeof v === 'string') return REMAP.get(v) ?? v;
+  if (Array.isArray(v)) return v.map(remapValue);
+  if (isPlain(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, remapValue(x)]));
+  return v; // Timestamp, GeoPoint, refs, bytes stay as they are
+}
+function remapPath(path) {
+  const m = path.match(/^workspaces\/([^/]+)(\/.*)?$/);
+  if (!m || !REMAP.has(m[1])) return path;
+  return `workspaces/${REMAP.get(m[1])}${m[2] || ''}`;
+}
+
+const stats = { scanned: 0, missing: 0, copied: 0, identical: 0, conflicts: 0, remapped: 0 };
 const conflicts = [];
 const perTop = {};
 let writer = null;
@@ -56,17 +92,33 @@ async function handleDoc(srcDoc, top) {
   stats.scanned++;
   perTop[top] ??= { scanned: 0, missing: 0, conflicts: 0 };
   perTop[top].scanned++;
-  const path = srcDoc.ref.path;
+  const srcPath = srcDoc.ref.path;
+  const m = srcPath.match(/^workspaces\/([^/]+)(?:\/([^/]+))?/);
+  if (m && REMAP.has(m[1])) {
+    if (!m[2]) { // the fresh workspace doc itself: not copied, only its content
+      for (const sub of await srcDoc.ref.listCollections()) if (!SKIP_SUBCOLS.has(sub.id)) await walkCollection(sub, top);
+      return;
+    }
+  }
+  const path = remapPath(srcPath);
+  if (path !== srcPath) stats.remapped++;
+  const data = REMAP.size ? remapValue(srcDoc.data()) : srcDoc.data();
+  // Moved reports get a «جديد» tag in their title so the inspector spots them
+  // (client-facing publicReports keep their title).
+  if (path !== srcPath && /^workspaces\/[^/]+\/reports\/[^/]+$/.test(path) && typeof data.title === 'string' && !data.title.startsWith(NEW_TAG)) {
+    data.title = NEW_TAG + data.title;
+    movedReports.push(`${path}  ←  ${data.title}`);
+  }
   const dstRef = dst.doc(path);
   const dstSnap = await dstRef.get();
   if (!dstSnap.exists) {
     stats.missing++;
     perTop[top].missing++;
     if (APPLY) {
-      writer.create(dstRef, srcDoc.data()); // create() fails if it appeared meanwhile: never overwrites
+      writer.create(dstRef, data); // create() fails if it appeared meanwhile: never overwrites
       stats.copied++;
     }
-  } else if (same(dstSnap.data(), srcDoc.data())) {
+  } else if (same(dstSnap.data(), data)) {
     stats.identical++;
   } else {
     stats.conflicts++;
@@ -77,6 +129,7 @@ async function handleDoc(srcDoc, top) {
 }
 
 console.log(`${APPLY ? 'APPLY' : 'DRY RUN'}  project=${PROJECT}  from=${FROM}  to=${TO}`);
+await buildRemap();
 if (APPLY) {
   writer = dst.bulkWriter();
   writer.onWriteError((e) => {
@@ -92,6 +145,7 @@ for (const col of await src.listCollections()) {
 if (writer) await writer.close();
 
 console.table(perTop);
+if (movedReports.length) console.log(`Reports moved into the old workspace (${movedReports.length}):\n  ` + movedReports.join('\n  '));
 console.log(stats);
 const file = `conflicts-${Date.now()}.txt`;
 writeFileSync(file, conflicts.join('\n') + '\n');
