@@ -645,7 +645,8 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
     if (selectedComponent && filteredComponents.includes(selectedComponent)) {
       return selectedComponent;
     }
-    return filteredComponents[0] || '';
+    // Section with no ready components → «أخرى» is taken automatically
+    return filteredComponents[0] || 'أخرى';
   }, [selectedComponent, filteredComponents]);
 
   useEffect(() => {
@@ -2023,10 +2024,13 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
 
               {/* Row 3: Filtered Component Tiles */}
               {filteredComponents.length === 0 ? (
-                <div className="py-2 text-center text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-                  {showAllSpaces
-                    ? `لا توجد مكوّنات لقسم «${selectedSection}» — اختر قسماً آخر أو اكتب العنوان.`
-                    : `لا توجد مكوّنات لقسم «${selectedSection}» في (${activeRoomSpaceType}) — اختر قسماً آخر أو اكتب العنوان.`}
+                <div className="flex items-center gap-2 py-1">
+                  <span className="min-h-[34px] px-3 rounded-lg bg-[#0F5C4D] text-white text-[11px] font-semibold flex items-center">
+                    أخرى ✓
+                  </span>
+                  <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                    ما فيه بنود جاهزة لهذا القسم — اكتب العنوان وتنحفظ تحت «أخرى»
+                  </span>
                 </div>
               ) : (
                 <>

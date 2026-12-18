@@ -57,6 +57,8 @@ interface FieldQuickEntryPanelProps {
   onSelectSection: (section: SectionName | null) => void;
   onSelectComponent: (component: string | null) => void;
   onInstantSaveFinding: (component: string, finding: LibraryFindingItem, key: string) => void;
+  /** Section with no components: record a free note under «أخرى» (by writing or with the camera). */
+  onAddOtherNote?: (section: SectionName, via: 'write' | 'camera') => void;
 }
 
 /**
@@ -77,6 +79,7 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
   onSelectSection,
   onSelectComponent,
   onInstantSaveFinding,
+  onAddOtherNote,
 }) => {
   const [query, setQuery] = useState('');
   const findingsBoxRef = useRef<HTMLDivElement>(null);
@@ -347,22 +350,45 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
       </div>
 
       {sectionComponents.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[#CBD5E1] dark:border-[#334155] p-4 text-center space-y-2">
-          <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-            {showAllSpaces
-              ? `لا توجد بنود جاهزة لقسم «${selectedSection}».`
-              : `لا توجد بنود جاهزة لقسم «${selectedSection}» في فراغ (${roomSpaceType}).`}
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              onSelectSection(null);
-              onSelectComponent(null);
-            }}
-            className="min-h-[36px] px-3.5 rounded-lg bg-[#0F5C4D] text-white text-xs font-semibold"
+        // No ready components in this section: «أخرى» is picked automatically → straight to the note
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <div
+              style={{ backgroundColor: color.hex, borderColor: color.hex }}
+              className="min-h-[48px] px-3 py-2 rounded-xl border text-white flex items-center justify-between gap-1.5"
+            >
+              <span className="text-xs font-semibold">أخرى</span>
+              <Check className="w-4 h-4" />
+            </div>
+          </div>
+          <div
+            className="rounded-xl border-2 p-3 space-y-2"
+            style={{ borderColor: `${color.hex}66`, backgroundColor: color.soft }}
           >
-            اختيار قسم آخر
-          </button>
+            <p className="text-[11px] font-semibold" style={{ color: color.hex }}>
+              {showAllSpaces
+                ? `ما فيه بنود جاهزة لقسم «${selectedSection}» — سجّل ملاحظتك تحت «أخرى»`
+                : `ما فيه بنود جاهزة لقسم «${selectedSection}» في (${roomSpaceType}) — سجّل ملاحظتك تحت «أخرى»`}
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => onAddOtherNote?.(selectedSection, 'camera')}
+                style={{ backgroundColor: color.hex }}
+                className="min-h-[46px] rounded-xl text-white text-xs font-bold active:scale-[0.98]"
+              >
+                تصوير + ملاحظة
+              </button>
+              <button
+                type="button"
+                onClick={() => onAddOtherNote?.(selectedSection, 'write')}
+                style={{ borderColor: color.hex, color: color.hex }}
+                className="min-h-[46px] rounded-xl border-2 bg-white dark:bg-[#131C24] text-xs font-bold active:scale-[0.98]"
+              >
+                كتابة ملاحظة
+              </button>
+            </div>
+          </div>
         </div>
       ) : (
         <div className="space-y-2">

@@ -141,7 +141,8 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
     if (selectedComponent && filteredComponents.includes(selectedComponent)) {
       return selectedComponent;
     }
-    return filteredComponents[0] || '';
+    // Section with no ready components → «أخرى» is taken automatically
+    return filteredComponents[0] || 'أخرى';
   }, [selectedComponent, filteredComponents]);
 
   useEffect(() => {
@@ -454,10 +455,19 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
 
         {/* Row 3: Compact Component Tiles (STRICTLY current room SpaceType + selected section) */}
         {filteredComponents.length === 0 ? (
-          <div className="py-2 text-center text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-            {showAllSpaces
-              ? `لا توجد مكوّنات لقسم «${selectedSection}» — اختر قسماً آخر أو اكتب العنوان.`
-              : `لا توجد مكوّنات لقسم «${selectedSection}» في (${roomSpaceType}) — اختر قسماً آخر أو اكتب العنوان.`}
+          <div className="space-y-1.5">
+          <div className="grid grid-cols-3 gap-1">
+            <div
+              style={{ backgroundColor: sectionColor.hex, borderColor: sectionColor.hex }}
+              className="min-h-[36px] px-2 py-1 rounded-lg border text-white text-[11px] font-semibold flex items-center justify-center gap-1"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>أخرى</span>
+            </div>
+          </div>
+          <div className="py-1 text-center text-[11px] font-semibold" style={{ color: sectionColor.hex }}>
+            اكتب العنوان فوق واضغط «حفظ» — تنحفظ تحت «أخرى»
+          </div>
           </div>
         ) : (
           <>

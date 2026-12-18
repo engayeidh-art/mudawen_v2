@@ -573,6 +573,24 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     setDefectSheetOpen(true);
   };
 
+  // Section with no ready components → «أخرى» is taken automatically (write a note or shoot first)
+  const OTHER_COMPONENT = 'أخرى';
+  const handleAddOtherNote = (section: SectionName, via: 'write' | 'camera') => {
+    setTargetDefectId(null);
+    setEditingDefectId(null);
+    setSelectedComponent(OTHER_COMPONENT);
+    setPrefillComponent(OTHER_COMPONENT);
+    setSnappedPhotos([]);
+    if (via === 'camera') {
+      setCameraQuickSection(section);
+      setCameraQuickComponent(OTHER_COMPONENT);
+      setCameraPurpose('new');
+      setCameraOpen(true);
+    } else {
+      setDefectSheetOpen(true);
+    }
+  };
+
   // Open modal to edit an existing saved defect (with Delete button)
   const handleOpenEditDefect = (defect: DefectItem) => {
     setTargetDefectId(null);
@@ -1337,6 +1355,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
               onSelectSection={setSelectedQuickSection}
               onSelectComponent={setSelectedComponent}
               onInstantSaveFinding={handleInstantSavePresetFinding}
+              onAddOtherNote={handleAddOtherNote}
             />
           ) : (
             <FieldDetailedEntryPanel
