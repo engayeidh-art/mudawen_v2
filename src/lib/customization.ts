@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { InspectionReport, UserCustomization } from '../types/mudawwin';
+import { isSubscriberActive, useIsSubscriber } from './subscription';
 
 /**
  * Account customization (الإعدادات ← تخصيص) shared with every screen without prop drilling.
@@ -36,8 +37,26 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+const NONE: UserCustomization = {};
+
+/**
+ * The switches that apply right now. Customization is for monthly subscribers only: without an
+ * active subscription every switch reads as off (the saved choices come back on renewal).
+ */
 export function useAccountCustomization(): UserCustomization {
+  const saved = useSyncExternalStore(subscribe, () => current, () => current);
+  const subscriber = useIsSubscriber();
+  return subscriber ? saved : NONE;
+}
+
+/** Saved switches regardless of subscription (Settings shows them, locked). */
+export function useSavedAccountCustomization(): UserCustomization {
   return useSyncExternalStore(subscribe, () => current, () => current);
+}
+
+/** Non-hook read of the switches that apply now. */
+export function getActiveCustomization(): UserCustomization {
+  return isSubscriberActive() ? current : NONE;
 }
 
 /**

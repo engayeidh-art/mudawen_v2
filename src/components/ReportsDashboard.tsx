@@ -22,6 +22,8 @@ import {
 } from '../types/mudawwin';
 import { PROPERTY_TYPES, REPORT_STATUS_META, SAUDI_CITIES } from '../data/sbcCatalog';
 import { createInspectionReport, deleteDraftReport } from '../lib/mudawwinService';
+import { useAccountCustomization } from '../lib/customization';
+import { getSubscriptionStatus, useIsSubscriber } from '../lib/subscription';
 import {
   LegacyImportProgress,
   LegacyImportResult,
@@ -70,11 +72,15 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
   const [clientPhone, setClientPhone] = useState('');
   const [inspectionDate, setInspectionDate] = useState(new Date().toISOString().slice(0, 10));
   const [withSampleDefects, setWithSampleDefects] = useState(true);
-  const [noRooms, setNoRooms] = useState(() => Boolean(profile.customization?.newProjectsWithoutRooms));
+  // Customization (projects without rooms) is for monthly subscribers
+  const accountCustom = useAccountCustomization();
+  const isSubscriber = useIsSubscriber();
+  const subStatus = getSubscriptionStatus(workspace);
+  const [noRooms, setNoRooms] = useState(() => Boolean(accountCustom.newProjectsWithoutRooms));
   // Follow the account setting (الإعدادات ← تخصيص) each time it changes
   useEffect(() => {
-    setNoRooms(Boolean(profile.customization?.newProjectsWithoutRooms));
-  }, [profile.customization?.newProjectsWithoutRooms]);
+    setNoRooms(Boolean(accountCustom.newProjectsWithoutRooms));
+  }, [accountCustom.newProjectsWithoutRooms]);
   const [creating, setCreating] = useState(false);
 
   // Legacy ZIP import state
@@ -136,7 +142,7 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
         clientPhone,
         inspectionDate,
         withSampleDefects,
-        noRooms,
+        noRooms: isSubscriber && noRooms,
       });
       setShowNewModal(false);
       setTitle(profile.reportTextDefaults?.defaultTitle || '');
@@ -287,7 +293,12 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
         <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 flex flex-col justify-between">
           <div>
             <div className="text-xs text-[#64748B] mb-2">رصيد التقارير المتبقي</div>
-            <div className="text-2xl font-mono font-semibold tabular-nums text-[#0F5C4D]">{workspace.reportCredits}</div>
+            <div className="text-2xl font-mono font-semibold tabular-nums text-[#0F5C4D]">{subStatus.usableCredits}</div>
+            {subStatus.isSubscriber && (
+              <div className="text-[11px] text-[#64748B] mt-1">
+                {subStatus.monthlyCredits} شهري (باقي {subStatus.daysLeft} يوم) · {subStatus.packCredits} حزم
+              </div>
+            )}
           </div>
           <button
             type="button"
@@ -625,6 +636,7 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
                 </div>
               </div>
 
+              {isSubscriber && (
               <label className="flex items-start gap-2.5 p-3.5 rounded-xl bg-[#F8F9FA] border border-[#E2E8F0] cursor-pointer">
                 <input
                   type="checkbox"
@@ -637,6 +649,7 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
                   البنود والمكونات بكل الفراغات
                 </span>
               </label>
+              )}
 
               <label className="flex items-center gap-2.5 p-3.5 rounded-xl bg-[#F8F9FA] border border-[#E2E8F0] cursor-pointer">
                 <input

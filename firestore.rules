@@ -103,8 +103,32 @@ service cloud.firestore {
         && request.resource.data.reportCredits is int && request.resource.data.reportCredits >= 0
         && (
           isAdmin()
-          || (resource.data.ownerId == request.auth.uid && request.resource.data.memberIds.size() <= resource.data.maxMembers && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'type', 'memberIds', 'memberRoles', 'invitedEmails', 'invitedRoles', 'updatedAt']))
-          || ((request.auth.uid in resource.data.memberIds) && resource.data.reportCredits >= 1 && request.resource.data.reportCredits == resource.data.reportCredits - 1 && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reportCredits', 'updatedAt']))
+          || (resource.data.ownerId == request.auth.uid && request.resource.data.memberIds.size() <= resource.data.maxMembers && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'type', 'memberIds', 'memberRoles', 'invitedEmails', 'invitedRoles', 'companyLogoDataUrl', 'companyName', 'updatedAt']))
+          // First issue: exactly 1 report. Monthly reports (valid 30 days) are spent while the period is open,
+          // otherwise a pack report (never expires). monthlyCredits is always a part of reportCredits.
+          || ((request.auth.uid in resource.data.memberIds)
+            && request.resource.data.reportCredits == resource.data.reportCredits - 1
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reportCredits', 'monthlyCredits', 'updatedAt'])
+            && (
+              (resource.data.get('monthlyCredits', 0) >= 1
+                && resource.data.get('monthlyCreditsExpireAt', null) is timestamp
+                && request.time < resource.data.monthlyCreditsExpireAt
+                && request.resource.data.get('monthlyCredits', 0) == resource.data.get('monthlyCredits', 0) - 1)
+              || (resource.data.reportCredits - resource.data.get('monthlyCredits', 0) >= 1
+                && request.resource.data.get('monthlyCredits', 0) == resource.data.get('monthlyCredits', 0))
+            ))
+          // Invited inspector joins the team: adds only themselves (as inspector) and removes only their own invite
+          || (('invitedEmails' in resource.data)
+            && (request.auth.token.email in resource.data.invitedEmails)
+            && !(request.auth.uid in resource.data.memberIds)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'memberRoles', 'invitedEmails', 'updatedAt'])
+            && request.resource.data.memberIds.size() == resource.data.memberIds.size() + 1
+            && request.resource.data.memberIds.hasAll(resource.data.memberIds)
+            && (request.auth.uid in request.resource.data.memberIds)
+            && request.resource.data.memberIds.size() <= resource.data.maxMembers
+            && request.resource.data.memberRoles.diff(resource.data.memberRoles).affectedKeys().hasOnly([request.auth.uid])
+            && request.resource.data.memberRoles[request.auth.uid] == 'inspector'
+            && request.resource.data.invitedEmails == resource.data.invitedEmails.removeAll([request.auth.token.email]))
         );
 
       match /members/{memberUid} {
