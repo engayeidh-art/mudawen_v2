@@ -8,8 +8,10 @@ import firebaseConfig from '../../firebase-applet-config.json';
 // localhost, etc.) keep firebaseConfig.authDomain so /__/auth/handler resolves.
 const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
 const host = typeof window !== 'undefined' ? window.location.host : '';
+// workers.dev previews use firebaseapp.com: their /__/auth/handler is not an
+// allowed Google redirect, so only the Firebase authorized-domain entry is needed.
 const useOwnAuthDomain =
-  Boolean(host) && /(^|\.)mudawen\.app$|(^|\.)workers\.dev$/i.test(hostname);
+  Boolean(host) && /(^|\.)mudawen\.app$/i.test(hostname);
 const app = initializeApp({
   ...firebaseConfig,
   authDomain: useOwnAuthDomain ? host : firebaseConfig.authDomain,
