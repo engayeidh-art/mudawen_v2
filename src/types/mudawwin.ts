@@ -100,6 +100,62 @@ export interface FollowUpVisit {
   createdAt: string;
 }
 
+/** Per-account customization switches (الإعدادات ← تخصيص). */
+export interface UserCustomization {
+  /** New projects are created without rooms: each floor is one space. */
+  newProjectsWithoutRooms?: boolean;
+  /** Show every library item/component/note in every project, not only the room's space type. */
+  showAllLibraryItems?: boolean;
+  /** Night (dark) theme for the office app; the phone app starts in its dark mode too. */
+  nightTheme?: boolean;
+  /** Voice mode: after a note is saved on the phone, a recorder pops up (record / redo / save). */
+  voiceNotes?: boolean;
+  /** Big buttons and larger text on the phone, easier with one hand and in the sun. */
+  bigButtons?: boolean;
+  /** Full coverage: before leaving, every library item in each space has a note, a sound photo, or «غير موجود». */
+  fullCoverage?: boolean;
+}
+
+/** Full coverage mode: an item photographed as sound (سليم) or marked as not present. */
+export interface SoundComponentMark {
+  photoId?: string;
+  photoUrl?: string;
+  notPresent?: boolean;
+  at: number;
+}
+
+/** Voice clip recorded on the phone for a note (audio lives in the report's media docs). */
+export interface DefectVoiceNote {
+  mediaId: string;
+  mimeType: string;
+  durationSec: number;
+  createdAt: number;
+}
+
+/** A finding from a client project's past reports (imported from Excel in الإعدادات ← تخصيص). */
+export interface ClientProjectFinding {
+  title: string;
+  section?: string;
+  component?: string;
+  description?: string;
+  recommendation?: string;
+  reference?: string;
+  actionType?: string;
+  findingType?: string;
+  /** How many times it appeared in the imported file. */
+  count?: number;
+}
+
+/** Client project (e.g. a developer's community) with notes seen in its earlier reports. */
+export interface ClientProject {
+  id: string;
+  name: string;
+  fileName?: string;
+  findings: ClientProjectFinding[];
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
 export interface UserProfile {
   uid: string;
   email: string;
@@ -112,6 +168,7 @@ export interface UserProfile {
   stampDataUrl?: string;
   activeWorkspaceId?: string;
   reportTextDefaults?: ReportTextDefaults;
+  customization?: UserCustomization;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
@@ -178,6 +235,11 @@ export interface InspectionReport {
   followUpDate?: string;
   status: ReportStatus;
   groupingMode: GroupingMode;
+  noRooms?: boolean; // Project without rooms: each floor is one space, all library items shown
+  clientProjectId?: string; // Client project (الإعدادات ← تخصيص) whose past notes are offered while recording
+  clientProjectName?: string;
+  dismissedMergeKeys?: string[]; // «تجاهل» on merge suggestions, kept across reloads (group key + note ids)
+  soundComponents?: Record<string, SoundComponentMark>; // "floor::room::component" → sound photo / not present (full coverage mode)
   customFloors?: string[]; // Custom engineer-added floors
   customRooms?: string[]; // Stored as "floor::room"
   hiddenFloors?: string[]; // Default floors explicitly removed by engineer (when empty)
@@ -248,6 +310,7 @@ export interface DefectItem {
   photoUrl?: string;
   photoStoragePath?: string;
   photoSyncState?: PhotoSyncState;
+  voiceNote?: DefectVoiceNote;
   photos?: DefectPhoto[]; // Multi-photo gallery for a single defect (photos[0] mirrors photoId/photoUrl)
   afterPhotoId?: string;
   afterPhotoUrl?: string;

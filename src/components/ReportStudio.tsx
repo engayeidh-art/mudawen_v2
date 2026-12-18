@@ -1,3 +1,4 @@
+import { VoiceNotePlayer } from './VoiceNotePlayer';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, onSnapshot, orderBy, query } from 'firebase/firestore';
 import {
@@ -73,6 +74,7 @@ import {
   buildFloorRoomTree,
   getAllLibraryComponentNames,
   getComponentsForSpaceType,
+  getPickerSpaceGroups,
   getDefaultFloorsForPropertyType,
   getDefectActionType,
   getDefectFindingType,
@@ -85,6 +87,7 @@ import {
   normalizeFindingType,
   normalizeSection,
 } from '../data/notesLibraryV5';
+import { useShowAllLibrary } from '../lib/customization';
 import {
   MAX_DEFECT_PHOTOS,
   addDefectToReport,
@@ -126,6 +129,7 @@ import { QRCodeBox } from './QRCodeBox';
 import { ReportPdfPreviewModal } from './ReportPdfPreviewModal';
 import { SmartPasteBox } from './SmartPasteBox';
 import { useOnlineStatus } from '../hooks/usePWA';
+import { formatLocationLabel } from '../lib/reportDocumentBuilder';
 
 interface AutoGrowTextareaProps {
   value: string;
@@ -501,7 +505,20 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   const [mergePreviewItems, setMergePreviewItems] = useState<DefectItem[] | null>(null);
   const [bulkAssignField, setBulkAssignField] = useState<'section' | 'actionType' | 'findingType' | 'room'>('section');
   const [bulkAssignValue, setBulkAssignValue] = useState<string>(SECTIONS[0]);
-  const [dismissedMergeKeys, setDismissedMergeKeys] = useState<Set<string>>(() => new Set());
+  // «تجاهل» is saved on the report so ignored suggestions don't come back after a reload.
+  // The key holds the note ids: a new similar note brings the suggestion back on purpose.
+  const dismissedMergeKeys = useMemo(
+    () => new Set(report.dismissedMergeKeys || []),
+    [report.dismissedMergeKeys]
+  );
+  const mergeSuggestionKey = (groupKey: string, items: DefectItem[]) =>
+    `${groupKey}|${items.map((d) => d.id).sort().join(',')}`;
+  const dismissMergeSuggestion = (key: string) => {
+    const next = Array.from(new Set([...(report.dismissedMergeKeys || []), key])).slice(-200);
+    updateReportFields(workspace.id, report.id, { dismissedMergeKeys: next }).catch(() =>
+      onToast('تعذر حفظ التجاهل')
+    );
+  };
   const [rotatingPhotoKey, setRotatingPhotoKey] = useState<string | null>(null);
   const [movePhotoModal, setMovePhotoModal] = useState<{
     sourceDefect: DefectItem;
@@ -637,6 +654,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     () => buildFloorRoomTree(report, defects),
     [
       report.propertyType,
+      report.noRooms,
       report.customFloors,
       report.customRooms,
       report.hiddenFloors,
@@ -663,6 +681,12 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     if (saved && SPACE_TYPES.includes(saved)) return saved;
     return inferSpaceTypeFromRoom(floor, room);
   };
+
+  // Whole library grouped by space type: always for projects without rooms, or via الإعدادات ← تخصيص
+  const showAllSpaces = useShowAllLibrary(report);
+  // A floor is one space (no room choice) for الموقع العام/السطح, and every floor of a project without rooms
+  const isFloorSingleSpace = (floor: string): boolean =>
+    floorRoomTree.find((g) => g.floor === floor)?.isSingleSpace ?? (report.noRooms || isSingleSpaceFloor(floor));
 
   const handleUpdateRoomSpaceType = async (floor: string, room: string, nextType: SpaceType) => {
     const key = `${floor}::${room}`;
@@ -760,10 +784,11 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
       : activeDefect?.room || defaultFloorEntry?.rooms[0] || contextFloor;
   const contextSpaceType = getRoomSpaceType(contextFloor, contextRoom);
 
-  const contextComponents = useMemo(
-    () => getComponentsForSpaceType(notesLibrary, contextSpaceType),
-    [notesLibrary, contextSpaceType]
+  const contextGroups = useMemo(
+    () => getPickerSpaceGroups(notesLibrary, contextSpaceType, showAllSpaces),
+    [notesLibrary, contextSpaceType, showAllSpaces]
   );
+  const contextComponents = useMemo(() => contextGroups.flatMap((g) => g.components), [contextGroups]);
 
   // Clean list of all valid component names (prevents numeric index bug "0, 1, 2, 3, 4")
   const allLibraryComponents = useMemo(
@@ -841,7 +866,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     const clean = newFloorName.trim();
     if (!clean) return;
     const existing = report.customFloors || [];
-    const defaults = getDefaultFloorsForPropertyType(report.propertyType);
+    const defaults = getDefaultFloorsForPropertyType(report.propertyType, report.noRooms);
     const nextHiddenFloors = (report.hiddenFloors || []).filter((f) => f !== clean);
     const nextCustomFloors =
       !existing.includes(clean) && !defaults.some((f) => f.floor === clean)
@@ -853,7 +878,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
       hiddenFloors: nextHiddenFloors,
     });
     setSelectedFloor(clean);
-    setSelectedRoom(isSingleSpaceFloor(clean) ? clean : 'ALL');
+    setSelectedRoom(report.noRooms || isSingleSpaceFloor(clean) ? clean : 'ALL');
     setNewFloorName('');
     setAddingFloor(false);
     onToast(`تمت إضافة الدور: ${clean}`);
@@ -865,7 +890,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
       onToast(`لا يمكن حذف «${floor}» لوجود ${floorDefectCount} ملاحظة مسجلة فيه.`);
       return;
     }
-    const defaults = getDefaultFloorsForPropertyType(report.propertyType);
+    const defaults = getDefaultFloorsForPropertyType(report.propertyType, report.noRooms);
     const isDefault = defaults.some((f) => f.floor === floor);
     const nextCustomFloors = (report.customFloors || []).filter((f) => f !== floor);
     const nextCustomRooms = (report.customRooms || []).filter(
@@ -913,7 +938,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
       return;
     }
     const key = `${floor}::${room}`;
-    const defaults = getDefaultFloorsForPropertyType(report.propertyType);
+    const defaults = getDefaultFloorsForPropertyType(report.propertyType, report.noRooms);
     const isDefaultRoom = defaults.some((f) => f.floor === floor && f.rooms.includes(room));
     const nextCustomRooms = (report.customRooms || []).filter((entry) => entry !== key);
     const nextHiddenRooms = isDefaultRoom
@@ -980,7 +1005,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     const roomsWithDefects = new Set(
       defects.map((d) => (d.floor && d.room ? `${d.floor}::${d.room}` : '')).filter(Boolean)
     );
-    const nextTemplate = getDefaultFloorsForPropertyType(nextType);
+    const nextTemplate = getDefaultFloorsForPropertyType(nextType, report.noRooms);
     const nextTemplateFloors = new Set(nextTemplate.map((f) => f.floor));
 
     // Preserve any custom floor/room that has defects; drop empty ones from previous template
@@ -1018,7 +1043,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
       return;
     }
 
-    const nextTemplate = getDefaultFloorsForPropertyType(nextType);
+    const nextTemplate = getDefaultFloorsForPropertyType(nextType, report.noRooms);
     const allowedFloorRooms = new Set<string>();
     for (const grp of nextTemplate) {
       for (const rm of grp.rooms) {
@@ -1265,7 +1290,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
 
     const suggestions: { key: string; reason: string; items: DefectItem[] }[] = [];
     for (const grp of groups.values()) {
-      if (grp.items.length < 2 || dismissedMergeKeys.has(grp.key)) continue;
+      if (grp.items.length < 2) continue;
       // Check similarity of title/description within same floor+room+component
       const similar: DefectItem[] = [];
       for (let i = 0; i < grp.items.length; i++) {
@@ -1284,7 +1309,8 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
         }
       }
       if (similar.length >= 2) {
-        suggestions.push({ key: grp.key, reason: grp.reason, items: similar });
+        const key = mergeSuggestionKey(grp.key, similar);
+        if (!dismissedMergeKeys.has(key)) suggestions.push({ key, reason: grp.reason, items: similar });
       }
     }
     return suggestions;
@@ -2750,7 +2776,9 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                     <div className="flex items-center gap-2 text-xs">
                       <span className="font-semibold text-[#0F172A]">قاموس الملاحظات</span>
                       <span className="text-[#CBD5E1]">·</span>
-                      <span className="text-[#0F5C4D] font-medium">{contextRoom} ({contextSpaceType})</span>
+                      <span className="text-[#0F5C4D] font-medium">
+                        {showAllSpaces ? `${contextRoom} · كل الفراغات` : `${contextRoom} (${contextSpaceType})`}
+                      </span>
                     </div>
                     <input
                       type="text"
@@ -2764,7 +2792,14 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                   {/* Room Components Bar */}
                   {!phraseSearch.trim() && (
                     <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                      {contextComponents.map((comp) => {
+                      {contextGroups.map((group) => (
+                      <React.Fragment key={group.type}>
+                      {showAllSpaces && (
+                        <span className="px-2 text-[11px] font-bold text-[#0F5C4D] whitespace-nowrap shrink-0 border-r border-[#E2E8F0] first:border-r-0">
+                          {group.type}
+                        </span>
+                      )}
+                      {group.components.map((comp) => {
                         const active = phraseSelectedComponent === comp;
                         const count = getFindingsForComponent(notesLibrary, comp).length;
                         return (
@@ -2782,6 +2817,8 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                           </button>
                         );
                       })}
+                      </React.Fragment>
+                      ))}
                     </div>
                   )}
 
@@ -3214,9 +3251,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              setDismissedMergeKeys((prev) => new Set([...Array.from(prev), sug.key]))
-                            }
+                            onClick={() => dismissMergeSuggestion(sug.key)}
                             className="px-2.5 py-1.5 rounded-lg border border-[#CBD5E1] text-[#64748B] text-[11px] hover:text-[#0F172A]"
                           >
                             تجاهل
@@ -3426,6 +3461,14 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                 <span className="text-[11px] font-semibold text-[#16A34A] shrink-0">
                                   معتمدة ✓
                                 </span>
+                              )}
+                              {defect.voiceNote && (
+                                <VoiceNotePlayer
+                                  workspaceId={workspace.id}
+                                  reportId={report.id}
+                                  voiceNote={defect.voiceNote}
+                                  className="shrink-0"
+                                />
                               )}
                             </div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#64748B]">
@@ -3745,7 +3788,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                       value={defect.floor}
                                       onChange={(e) => {
                                         const fl = e.target.value;
-                                        if (isSingleSpaceFloor(fl)) {
+                                        if (isFloorSingleSpace(fl)) {
                                           handleUpdateDefect(defect.id, {
                                             floor: fl,
                                             room: fl,
@@ -3768,7 +3811,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                   </div>
                                   <div>
                                     <label className="block text-[10.5px] font-medium text-[#64748B] mb-0.5">الغرفة</label>
-                                    {isSingleSpaceFloor(defect.floor) ? (
+                                    {isFloorSingleSpace(defect.floor) ? (
                                       <div className="w-full px-2 py-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8F9FA] text-xs text-[#64748B] truncate">
                                         {defect.floor}
                                       </div>
@@ -3807,12 +3850,22 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                     >
                                       <option value="">— اختر —</option>
                                       {isCustomComp && <option value={currentComp}>{currentComp}</option>}
+                                      {showAllSpaces ? (
+                                        getPickerSpaceGroups(notesLibrary, defectRoomSpace, true).map((g) => (
+                                          <optgroup key={g.type} label={g.type}>
+                                            {g.components.map((c) => (
+                                              <option key={c} value={c}>{c}</option>
+                                            ))}
+                                          </optgroup>
+                                        ))
+                                      ) : (
                                       <optgroup label={`عناصر ${defectRoomSpace}`}>
                                         {roomComps.map((c) => (
                                           <option key={c} value={c}>{c}</option>
                                         ))}
                                       </optgroup>
-                                      {otherComps.length > 0 && (
+                                      )}
+                                      {!showAllSpaces && otherComps.length > 0 && (
                                         <optgroup label="بقية عناصر القاموس">
                                           {otherComps.map((c) => (
                                             <option key={c} value={c}>{c}</option>
@@ -4150,7 +4203,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                           {target.title || 'ملاحظة بدون عنوان'}
                         </div>
                         <div className="text-[11px] text-[#64748B] truncate">
-                          {target.floor} › {target.room}
+                          {formatLocationLabel(target.floor, target.room)}
                         </div>
                       </div>
                       <span className="text-[11px] font-mono text-[#0F5C4D] shrink-0">
@@ -4180,6 +4233,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
               : contextRoom
           }
           roomSpaceTypes={report.roomSpaceTypes}
+          showAllSpaces={showAllSpaces}
           notesLibrary={notesLibrary}
           targetDefect={libraryModalState.mode === 'fill-card' ? libraryModalState.defect : null}
           onApply={handleApplyLibrarySelection}

@@ -7,8 +7,10 @@ import {
   Cloud,
   CloudOff,
   Archive,
+  Hand,
   Loader2,
   Lock,
+  Mic,
   LogOut,
   Monitor,
   Moon,
@@ -23,7 +25,9 @@ import {
 } from 'lucide-react';
 import { auth, db } from '../../lib/firebase';
 import { collection, getDocs, getDocsFromCache } from 'firebase/firestore';
+import { subscribeClientProjects } from '../../lib/clientProjects';
 import {
+  ClientProject,
   ClientRecord,
   DefectItem,
   InspectionReport,
@@ -38,7 +42,13 @@ import {
   SAUDI_CITIES,
 } from '../../data/sbcCatalog';
 import {
+  normalizeCustomization,
+  setAccountCustomization,
+  useAccountCustomization,
+} from '../../lib/customization';
+import {
   createInspectionReport,
+  updateUnlockedProfileFields,
   getInFlightServerWritesCount,
   subscribeServerSyncState,
   waitForServerSync,
@@ -109,6 +119,40 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
     }
   });
 
+  // Night theme switch (الإعدادات ← تخصيص): turning it on/off also flips the field dark mode;
+  // the moon button still works for a one-off change
+  const nightTheme = Boolean(profile.customization?.nightTheme);
+  const prevNightRef = React.useRef<boolean | null>(null);
+  useEffect(() => {
+    if (prevNightRef.current === null) {
+      prevNightRef.current = nightTheme;
+      if (nightTheme) setDarkMode(true);
+      return;
+    }
+    if (prevNightRef.current !== nightTheme) {
+      prevNightRef.current = nightTheme;
+      setDarkMode(nightTheme);
+    }
+  }, [nightTheme]);
+
+  // Phone switches for voice mode + big buttons (same account customization as the office)
+  const accountCustom = useAccountCustomization();
+  const togglePhoneCustom = (key: 'voiceNotes' | 'bigButtons' | 'fullCoverage') => {
+    const next = { ...normalizeCustomization(profile.customization), ...normalizeCustomization(accountCustom) };
+    next[key] = !accountCustom[key];
+    setAccountCustomization(next);
+    updateUnlockedProfileFields(profile.uid, { customization: next }).catch(() => {
+      onToast('تعذر حفظ التخصيص');
+    });
+  };
+
+  // Big buttons / one-hand mode: larger text and touch targets on the phone screens
+  useEffect(() => {
+    const htmlEl = document.documentElement;
+    htmlEl.classList.toggle('big-ui', Boolean(accountCustom.bigButtons));
+    return () => htmlEl.classList.remove('big-ui');
+  }, [accountCustom.bigButtons]);
+
   // Camera shutter sound toggle (enabled by default, persisted in localStorage)
   const [shutterSoundEnabled, setShutterSoundEnabled] = useState<boolean>(() => {
     try {
@@ -142,6 +186,18 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
   const [showNewVisit, setShowNewVisit] = useState(false);
   const [creatingVisit, setCreatingVisit] = useState(false);
   const [clientSearch, setClientSearch] = useState('');
+  // Client projects (الإعدادات ← تخصيص) a new visit can be linked to
+  const [clientProjects, setClientProjects] = useState<ClientProject[]>([]);
+  const [visitProjectId, setVisitProjectId] = useState('');
+  useEffect(() => subscribeClientProjects(profile.uid, setClientProjects), [profile.uid]);
+
+  const [visitNoRooms, setVisitNoRooms] = useState(() =>
+    Boolean(profile.customization?.newProjectsWithoutRooms)
+  );
+  // Follow the account setting (الإعدادات ← تخصيص) each time it changes
+  useEffect(() => {
+    setVisitNoRooms(Boolean(profile.customization?.newProjectsWithoutRooms));
+  }, [profile.customization?.newProjectsWithoutRooms]);
   const [visitForm, setVisitForm] = useState({
     title: '',
     propertyType: PROPERTY_TYPES[0],
@@ -393,8 +449,13 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
         clientId: visitForm.clientId,
         inspectionDate: new Date().toISOString().slice(0, 10),
         withSampleDefects: false,
+        noRooms: visitNoRooms,
+        clientProjectId: visitProjectId || undefined,
+        clientProjectName: clientProjects.find((p) => p.id === visitProjectId)?.name,
       });
+      setVisitProjectId('');
       setShowNewVisit(false);
+      setVisitNoRooms(Boolean(profile.customization?.newProjectsWithoutRooms));
       setClientSearch('');
       setVisitForm({
         title: '',
@@ -818,6 +879,33 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
 
               <button
                 type="button"
+                onClick={() => togglePhoneCustom('voiceNotes')}
+                className="w-full min-h-[46px] px-4 rounded-xl border border-[#E2E8F0] dark:border-[#243240] text-xs font-semibold flex items-center justify-between"
+              >
+                <span>{accountCustom.voiceNotes ? 'الوضع الصوتي (مفعّل)' : 'الوضع الصوتي (مطفأ)'}</span>
+                <Mic className={`w-4 h-4 ${accountCustom.voiceNotes ? 'text-[#0F5C4D] dark:text-[#34D399]' : 'text-[#64748B]'}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => togglePhoneCustom('bigButtons')}
+                className="w-full min-h-[46px] px-4 rounded-xl border border-[#E2E8F0] dark:border-[#243240] text-xs font-semibold flex items-center justify-between"
+              >
+                <span>{accountCustom.bigButtons ? 'أزرار كبيرة (مفعّل)' : 'أزرار كبيرة (مطفأ)'}</span>
+                <Hand className={`w-4 h-4 ${accountCustom.bigButtons ? 'text-[#0F5C4D] dark:text-[#34D399]' : 'text-[#64748B]'}`} />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => togglePhoneCustom('fullCoverage')}
+                className="w-full min-h-[46px] px-4 rounded-xl border border-[#E2E8F0] dark:border-[#243240] text-xs font-semibold flex items-center justify-between"
+              >
+                <span>{accountCustom.fullCoverage ? 'التغطية الكاملة (مفعّل)' : 'التغطية الكاملة (مطفأ)'}</span>
+                <ClipboardCheck className={`w-4 h-4 ${accountCustom.fullCoverage ? 'text-[#0F5C4D] dark:text-[#34D399]' : 'text-[#64748B]'}`} />
+              </button>
+
+              <button
+                type="button"
                 onClick={onSwitchToDesktop}
                 className="w-full min-h-[46px] px-4 rounded-xl bg-[#0F172A] dark:bg-[#F1F5F9] text-white dark:text-[#0F172A] text-xs font-semibold flex items-center justify-center gap-2"
               >
@@ -936,6 +1024,57 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                   ))}
                 </div>
               </div>
+
+              {/* Rooms or no rooms (default from الإعدادات ← تخصيص) */}
+              <div>
+                <label className="block text-xs font-medium text-[#475569] dark:text-[#CBD5E1] mb-1.5">
+                  الغرف
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { v: false, label: 'بغرف' },
+                    { v: true, label: 'بدون غرف (الدور فراغ واحد)' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      onClick={() => setVisitNoRooms(opt.v)}
+                      className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold transition-colors ${
+                        visitNoRooms === opt.v
+                          ? 'bg-[#0F5C4D] text-white'
+                          : 'bg-[#F1F4F6] dark:bg-[#1E293B] text-[#334155] dark:text-[#CBD5E1]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Client project: its past notes show under «سابقة» while recording */}
+              {clientProjects.length > 0 && (
+                <div>
+                  <label className="block text-xs font-medium text-[#475569] dark:text-[#CBD5E1] mb-1.5">
+                    مشروع العميل (اختياري)
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[{ id: '', name: 'بدون' }, ...clientProjects].map((p) => (
+                      <button
+                        key={p.id || 'none'}
+                        type="button"
+                        onClick={() => setVisitProjectId(p.id)}
+                        className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold transition-colors ${
+                          visitProjectId === p.id
+                            ? 'bg-[#0F5C4D] text-white'
+                            : 'bg-[#F1F4F6] dark:bg-[#1E293B] text-[#334155] dark:text-[#CBD5E1]'
+                        }`}
+                      >
+                        {p.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* City: Top-6 Quick Tap Chips + Free-Text Input (Zero <select>) */}
               <div className="space-y-2">

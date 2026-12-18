@@ -44,6 +44,7 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { FieldAppShell } from './components/field/FieldAppShell';
 import { SiteFooter } from './components/SiteFooter';
 import { ReportSettingsView } from './components/ReportSettingsView';
+import { setAccountCustomization } from './lib/customization';
 import { PublicInfoPageId, PublicInfoPages } from './components/PublicInfoPages';
 
 type AppTab = 'reports' | 'clients' | 'phrasebook' | 'billing' | 'settings' | 'admin';
@@ -105,6 +106,18 @@ function MudawwinAppShell() {
   const [workspacesLoaded, setWorkspacesLoaded] = useState(false);
   const [firestoreLoadError, setFirestoreLoadError] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  // Share account customization (الإعدادات ← تخصيص) with field + desk pickers
+  useEffect(() => {
+    setAccountCustomization(profile?.customization);
+  }, [profile?.customization]);
+  // Night theme (الإعدادات ← تخصيص) for the office app; the field app keeps its own dark switch
+  const nightTheme = Boolean(profile?.customization?.nightTheme);
+  useEffect(() => {
+    const html = document.documentElement;
+    const on = nightTheme && appMode !== 'field';
+    html.classList.toggle('night', on);
+    return () => html.classList.remove('night');
+  }, [nightTheme, appMode]);
   const [allWorkspaces, setAllWorkspaces] = useState<Workspace[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('');
 
@@ -703,6 +716,7 @@ function MudawwinAppShell() {
               profile={profile}
               onOpenIdentityModal={openIdentityModal}
               onToast={showToast}
+              notesLibrary={notesLibrary}
             />
           ) : activeTab === 'admin' && isPlatformOwner ? (
             <PlatformAdminConsole

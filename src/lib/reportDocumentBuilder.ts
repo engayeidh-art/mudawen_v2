@@ -135,6 +135,14 @@ export interface BuiltReportDocument {
   remainingRepairs: NumberedDefect[];
 }
 
+/** "floor › room", or just the floor when the floor is one space (no rooms / الموقع العام / السطح). */
+export function formatLocationLabel(floor: string, room: string): string {
+  const f = (floor || '').trim();
+  const r = (room || '').trim();
+  if (!r || r === f || r === 'غير محدد') return f || r;
+  return `${f} › ${r}`;
+}
+
 export function normalizeInspectionReportMeta(
   report: InspectionReport,
   profile: UserProfile
@@ -411,7 +419,7 @@ export function buildReportDocument(
 
       contentsRows.push({
         key: item.key,
-        label: `${item.floor} › ${item.room}`,
+        label: formatLocationLabel(item.floor, item.room),
         urgentCount,
         requiredCount,
         complementaryCount,
@@ -466,7 +474,7 @@ export function buildReportDocument(
       appendixItems.push({
         defectNumber: nd.defectNumber,
         defectTitle: nd.defect.title,
-        locationLabel: `${nd.floor} › ${nd.room}`,
+        locationLabel: formatLocationLabel(nd.floor, nd.room),
         actionType: nd.actionType,
         photo: ph,
       });
@@ -482,7 +490,7 @@ export function buildReportDocument(
       const item = {
         id: ph.id,
         url: ph.url,
-        label: `ملاحظة ${nd.defectNumber} (${ph.code}) — ${nd.floor} › ${nd.room}`,
+        label: `ملاحظة ${nd.defectNumber} (${ph.code}) — ${formatLocationLabel(nd.floor, nd.room)}`,
         annotations: ph.annotations,
       };
       allReportPhotos.push(item);

@@ -7,6 +7,7 @@ import {
   ContentsRow,
   NumberedDefect,
   PhotoAppendixItem,
+  formatLocationLabel,
 } from '../lib/reportDocumentBuilder';
 
 interface ReportA4DocumentProps {
@@ -219,7 +220,7 @@ const FixedDefectCard: React.FC<{
               <span className="font-semibold text-[#334155]">{item.findingType}</span>
               <span className="text-[#CBD5E1]">·</span>
               <span className="text-[#475569] truncate">
-                {item.floor} › {item.room}
+                {formatLocationLabel(item.floor, item.room)}
                 {item.component ? ` › ${item.component}` : ''}
               </span>
             </div>
@@ -489,7 +490,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
   const issueDateStr = meta.firstIssuedAt ? meta.firstIssuedAt.slice(0, 10) : meta.inspectionDate || '—';
 
   return (
-    <div ref={containerRef} className="flex flex-col items-center gap-6">
+    <div ref={containerRef} className="keep-light flex flex-col items-center gap-6">
       {/* ==================== PAGE 1: COVER ==================== */}
       {(() => {
         const pNo = nextPage();
@@ -886,7 +887,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
                         <td className="px-[10px] py-[8px]">
                           <div className="font-bold text-[#0F172A]">{item.defect.title}</div>
                           <div className="text-[10px] text-[#64748B]">
-                            {item.floor} › {item.room} · {item.section}
+                            {formatLocationLabel(item.floor, item.room)} · {item.section}
                           </div>
                         </td>
                         <td className="text-center px-[8px] py-[8px]">

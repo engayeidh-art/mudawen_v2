@@ -7,6 +7,7 @@ import {
   Flashlight,
   FlashlightOff,
   ImagePlus,
+  Plus,
   RefreshCw,
   RotateCcw,
   SwitchCamera,
@@ -33,6 +34,7 @@ import {
 import { MAX_DEFECT_PHOTOS } from '../../lib/mudawwinService';
 import { AnnotatedImage } from '../AnnotatedImage';
 import { FieldCameraQuickAddOverlay } from './FieldCameraQuickAddOverlay';
+import { ReuseNote } from '../../lib/clientProjects';
 
 export interface CapturedFieldPhoto {
   id: string;
@@ -46,6 +48,8 @@ export interface CapturedFieldPhoto {
 export interface CameraQuickAddConfig {
   floorRoomTree: FloorRoomGroup[];
   roomSpaceType: SpaceType;
+  /** Show the whole library grouped by space type (projects without rooms / account switch). */
+  showAllSpaces?: boolean;
   notesLibrary: NotesLibraryData;
   customPhrasebook: PhrasebookTemplate[];
   selectedSection: SectionName;
@@ -74,6 +78,10 @@ export interface CameraQuickAddConfig {
     capturedPhotos: CapturedFieldPhoto[]
   ) => Promise<void>;
   onUndoLastSave: () => Promise<void> | void;
+  /** «تم رصدها» / «سابقة» one-tap lists inside the quick-add card. */
+  recordedNotes?: ReuseNote[];
+  pastNotes?: ReuseNote[];
+  pastLabel?: string;
 }
 
 interface ContinuousCameraViewProps {
@@ -83,6 +91,8 @@ interface ContinuousCameraViewProps {
   room: string;
   mode?: 'defect' | 'after' | 'append';
   targetLabel?: string;
+  /** Header text in single-shot mode (default «صورة بعد الإصلاح»). */
+  afterTitle?: string;
   initialPhotos?: CapturedFieldPhoto[];
   maxPhotos?: number;
   shutterSoundEnabled?: boolean;
@@ -103,6 +113,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
   room,
   mode = 'defect',
   targetLabel,
+  afterTitle,
   initialPhotos = [],
   maxPhotos = MAX_DEFECT_PHOTOS,
   shutterSoundEnabled = true,
@@ -709,7 +720,56 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
     quickAdd.onSelectRoom(nextRoom);
   };
 
+  // Photos of the last saved note, so «نفس الصورة» can attach them to one more note
+  const lastSavedPhotosRef = useRef<CapturedFieldPhoto[]>([]);
+  const [reusingPhotos, setReusingPhotos] = useState(false);
+
+  // Same photo → another note: copies the shot(s) under new ids (each note keeps its own
+  // photo through upload/sync) and reopens the quick-add card. The one-tap save is untouched.
+  const handleReuseLastPhotos = async () => {
+    const source = lastSavedPhotosRef.current.filter((p) => p.previewUrl);
+    if (source.length === 0 || reusingPhotos) return;
+    setReusingPhotos(true);
+    try {
+      const copies: CapturedFieldPhoto[] = [];
+      for (const p of source.slice(0, maxPhotos)) {
+        const blob = await (await fetch(p.previewUrl)).blob();
+        const res = await saveCapturedDataUrlAndUpload(
+          workspaceId,
+          reportId,
+          p.previewUrl,
+          blob,
+          `site_${Date.now()}.webp`,
+          (synced) => {
+            setPhotos((prev) =>
+              prev.map((x) =>
+                x.id === synced.photoId
+                  ? { ...x, downloadUrl: synced.downloadUrl, syncState: synced.syncState }
+                  : x
+              )
+            );
+          }
+        );
+        copies.push({
+          id: res.photoId,
+          previewUrl: res.localPreviewUrl,
+          downloadUrl: res.downloadUrl,
+          storagePath: res.storagePath,
+          syncState: res.syncState,
+          createdAt: Date.now(),
+        });
+      }
+      setPhotos(copies);
+      setQuickAddOpen(true);
+    } catch {
+      // keep camera as is
+    } finally {
+      setReusingPhotos(false);
+    }
+  };
+
   const finalizeAfterQuickSave = async () => {
+    lastSavedPhotosRef.current = photosRef.current;
     setPhotos([]);
     if (isCameraFirst) {
       await clearCameraDraftStrip(reportId);
@@ -961,7 +1021,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
                 )}
                 <span className="truncate">
                   {mode === 'after'
-                    ? 'صورة بعد الإصلاح'
+                    ? afterTitle || 'صورة بعد الإصلاح'
                     : mode === 'append'
                     ? 'إضافة صور للملاحظة'
                     : floor === room
@@ -1182,6 +1242,18 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
                       حُفظت «{quickAdd.undoToast.title}»
                     </span>
                   </div>
+                  {photos.length === 0 && lastSavedPhotosRef.current.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={reusingPhotos}
+                      onClick={() => void handleReuseLastPhotos()}
+                      className="h-6 px-2 rounded-lg bg-[#0F5C4D] text-white text-[10.5px] font-semibold flex items-center gap-1 shrink-0 disabled:opacity-60"
+                      title="سجّل ملاحظة ثانية على نفس الصورة"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>{reusingPhotos ? '...' : 'ملاحظة ثانية لنفس الصورة'}</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => quickAdd.onUndoLastSave()}
@@ -1478,6 +1550,10 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
           floor={floor}
           room={room}
           roomSpaceType={quickAdd.roomSpaceType}
+          showAllSpaces={quickAdd.showAllSpaces}
+          recordedNotes={quickAdd.recordedNotes}
+          pastNotes={quickAdd.pastNotes}
+          pastLabel={quickAdd.pastLabel}
           notesLibrary={quickAdd.notesLibrary}
           customPhrasebook={quickAdd.customPhrasebook}
           photos={photos}

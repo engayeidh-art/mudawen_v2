@@ -61,6 +61,65 @@ export const SECTION_META: Record<
   },
 };
 
+/** Field picker colour per section (one colour = one section, so the eye finds it fast). */
+export const SECTION_COLORS: Record<SectionName, { hex: string; soft: string; darkText: string }> = {
+  إنشاء: { hex: '#0F766E', soft: '#0F766E14', darkText: '#5EEAD4' },
+  تشطيبات: { hex: '#7C3AED', soft: '#7C3AED14', darkText: '#C4B5FD' },
+  كهرباء: { hex: '#D97706', soft: '#D9770614', darkText: '#FCD34D' },
+  سباكة: { hex: '#2563EB', soft: '#2563EB14', darkText: '#93C5FD' },
+};
+
+/** Arabic-insensitive text for quick search (no tashkeel, أ/إ/آ = ا, ة = ه, ى = ي). */
+export function normalizeArabicSearch(text: string): string {
+  return (text || '')
+    .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+    .replace(/[أإآٱ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .toLowerCase()
+    .trim();
+}
+
+export interface LibrarySearchHit {
+  component: string;
+  finding: LibraryFindingItem;
+  index: number;
+}
+
+/**
+ * Quick search over library findings (title, then component name), limited to `components`
+ * when given. Needs 2+ letters. Title matches come first.
+ */
+export function searchLibraryFindings(
+  library: NotesLibraryData,
+  query: string,
+  components?: string[],
+  limit = 12
+): LibrarySearchHit[] {
+  const q = normalizeArabicSearch(query);
+  if (q.length < 2) return [];
+  const allowed = components ? new Set(components) : null;
+  const titleHits: LibrarySearchHit[] = [];
+  const compHits: LibrarySearchHit[] = [];
+  const seen = new Set<string>();
+  for (const entry of library.components) {
+    if (allowed && !allowed.has(entry.component)) continue;
+    const compMatch = normalizeArabicSearch(entry.component).includes(q);
+    entry.findings.forEach((finding, index) => {
+      const key = `${entry.component}::${finding.title}`;
+      if (seen.has(key)) return;
+      if (normalizeArabicSearch(finding.title).includes(q)) {
+        seen.add(key);
+        titleHits.push({ component: entry.component, finding, index });
+      } else if (compMatch) {
+        seen.add(key);
+        compHits.push({ component: entry.component, finding, index });
+      }
+    });
+  }
+  return [...titleHits, ...compHits].slice(0, limit);
+}
+
 export const ACTION_TYPES: ActionType[] = ['طارئ', 'لازم', 'تكميلي'];
 
 export const ACTION_TYPE_META: Record<
@@ -195,10 +254,16 @@ export const DEFAULT_APARTMENT_FLOOR_ROOMS: FloorRoomGroup[] = [
 
 export const DEFAULT_FLOOR_ROOMS_V5: FloorRoomGroup[] = DEFAULT_VILLA_FLOOR_ROOMS;
 
-export function getDefaultFloorsForPropertyType(propertyType?: string): FloorRoomGroup[] {
-  return isApartmentPropertyType(propertyType)
+export function getDefaultFloorsForPropertyType(
+  propertyType?: string,
+  noRooms?: boolean
+): FloorRoomGroup[] {
+  const base = isApartmentPropertyType(propertyType)
     ? DEFAULT_APARTMENT_FLOOR_ROOMS
     : DEFAULT_VILLA_FLOOR_ROOMS;
+  if (!noRooms) return base;
+  // Project without rooms: every floor is ONE space (notes are recorded on the floor itself)
+  return base.map((g) => ({ floor: g.floor, rooms: [g.floor], isSingleSpace: true }));
 }
 
 /**
@@ -208,6 +273,7 @@ export function getDefaultFloorsForPropertyType(propertyType?: string): FloorRoo
  */
 export function buildFloorRoomTree(
   report: {
+    noRooms?: boolean;
     propertyType?: string;
     customFloors?: string[];
     customRooms?: string[];
@@ -217,7 +283,8 @@ export function buildFloorRoomTree(
   },
   defects: Pick<DefectItem, 'floor' | 'room'>[]
 ): FloorRoomGroup[] {
-  const defaults = getDefaultFloorsForPropertyType(report.propertyType);
+  const noRooms = Boolean(report.noRooms);
+  const defaults = getDefaultFloorsForPropertyType(report.propertyType, noRooms);
   const hiddenFloorsSet = new Set(report.hiddenFloors || []);
   const hiddenRoomsSet = new Set(report.hiddenRooms || []);
 
@@ -250,13 +317,15 @@ export function buildFloorRoomTree(
     if (!clean) continue;
     if (hiddenFloorsSet.has(clean) && !floorsWithDefects.has(clean)) continue;
     if (!map.has(clean)) {
-      map.set(clean, isSingleSpaceFloor(clean) ? new Set([clean]) : new Set());
+      map.set(clean, noRooms || isSingleSpaceFloor(clean) ? new Set([clean]) : new Set());
     }
   }
 
   for (const entry of [...(report.customRooms || []), ...(report.inspectedCleanRooms || [])]) {
     const [fl, rm] = entry.split('::');
     if (!fl || !rm) continue;
+    // Projects without rooms never grow rooms (only the floor itself, e.g. "floor::floor" clean marks)
+    if (noRooms && rm !== fl) continue;
     if (hiddenFloorsSet.has(fl) && !floorsWithDefects.has(fl)) continue;
     if (hiddenRoomsSet.has(entry) && !roomsWithDefects.has(entry)) continue;
     // Do not inject "الفناء" or "سطح" as extra sub-rooms inside standard floors unless it has defects
@@ -277,7 +346,7 @@ export function buildFloorRoomTree(
     if (!map.has(d.floor)) map.set(d.floor, new Set());
     if (d.room) {
       map.get(d.floor)!.add(d.room);
-    } else if (isSingleSpaceFloor(d.floor)) {
+    } else if (noRooms || isSingleSpaceFloor(d.floor)) {
       map.get(d.floor)!.add(d.floor);
     }
   }
@@ -285,7 +354,7 @@ export function buildFloorRoomTree(
   return Array.from(map.entries()).map(([floor, roomsSet]) => {
     const rooms = Array.from(roomsSet);
     const singleSpace =
-      isSingleSpaceFloor(floor) &&
+      (noRooms || isSingleSpaceFloor(floor)) &&
       (rooms.length === 0 || (rooms.length === 1 && rooms[0] === floor));
     return {
       floor,
@@ -422,6 +491,64 @@ export function getComponentsForSpaceType(library: NotesLibraryData, spaceType: 
     if (valid.length > 0) return valid;
   }
   return getAllLibraryComponentNames(library);
+}
+
+export interface LibrarySpaceGroup {
+  type: SpaceType;
+  components: string[];
+}
+
+/**
+ * The full library in its own structure (space type -> components), for the
+ * "show every item" customization. Each component is listed once, under the first
+ * space type that has it; `firstType` (the current room's type) is put on top.
+ */
+export function getLibrarySpaceGroups(
+  library: NotesLibraryData,
+  firstType?: SpaceType
+): LibrarySpaceGroup[] {
+  const types = [...SPACE_TYPES];
+  if (firstType && types.includes(firstType)) {
+    types.splice(types.indexOf(firstType), 1);
+    types.unshift(firstType);
+  }
+  const seen = new Set<string>();
+  const groups: LibrarySpaceGroup[] = [];
+  for (const type of types) {
+    const entry = library.spaceTypes.find((s) => s.type === type);
+    const comps = (entry?.components || [])
+      .filter(isValidComponentName)
+      .map((c) => c.trim())
+      .filter((c) => !seen.has(c));
+    comps.forEach((c) => seen.add(c));
+    if (comps.length > 0) groups.push({ type, components: comps });
+  }
+  // Components not linked to any space type go with the last group so nothing is hidden
+  const leftovers = getAllLibraryComponentNames(library).filter((c) => !seen.has(c));
+  if (leftovers.length > 0) {
+    if (groups.length > 0) groups[groups.length - 1].components.push(...leftovers);
+    else groups.push({ type: firstType || SPACE_TYPES[0], components: leftovers });
+  }
+  return groups;
+}
+
+/** Space groups for a picker: the whole library when showAll, else just the room's own space type. */
+export function getPickerSpaceGroups(
+  library: NotesLibraryData,
+  roomSpaceType: SpaceType,
+  showAll: boolean
+): LibrarySpaceGroup[] {
+  if (showAll) return getLibrarySpaceGroups(library, roomSpaceType);
+  return [{ type: roomSpaceType, components: getComponentsForSpaceType(library, roomSpaceType) }];
+}
+
+/** Flat component list for a picker (whole library when showAll). */
+export function getPickerComponents(
+  library: NotesLibraryData,
+  roomSpaceType: SpaceType,
+  showAll: boolean
+): string[] {
+  return getPickerSpaceGroups(library, roomSpaceType, showAll).flatMap((g) => g.components);
 }
 
 export function getFindingsForComponent(library: NotesLibraryData, componentName: string): LibraryFindingItem[] {

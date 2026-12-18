@@ -4,14 +4,16 @@ import { LibraryFindingItem, NotesLibraryData, SpaceType } from '../../types/mud
 import {
   ACTION_TYPE_META,
   SPACE_TYPES,
-  getComponentsForSpaceType,
   getFindingsForComponent,
+  getPickerSpaceGroups,
   normalizeSection,
 } from '../../data/notesLibraryV5';
 
 interface FieldDetailedEntryPanelProps {
   notesLibrary: NotesLibraryData;
   roomSpaceType: SpaceType;
+  /** Show the whole library grouped by space type (projects without rooms / account switch). */
+  showAllSpaces?: boolean;
   selectedComponent: string | null;
   justSavedKey: string | null;
   savingPresetKey: string | null;
@@ -28,6 +30,7 @@ interface FieldDetailedEntryPanelProps {
 export const FieldDetailedEntryPanel: React.FC<FieldDetailedEntryPanelProps> = ({
   notesLibrary,
   roomSpaceType,
+  showAllSpaces = false,
   selectedComponent,
   justSavedKey,
   savingPresetKey,
@@ -48,9 +51,9 @@ export const FieldDetailedEntryPanel: React.FC<FieldDetailedEntryPanelProps> = (
     return () => mq.removeEventListener('change', update);
   }, []);
 
-  const roomComponents = useMemo(
-    () => getComponentsForSpaceType(notesLibrary, roomSpaceType),
-    [notesLibrary, roomSpaceType]
+  const spaceGroups = useMemo(
+    () => getPickerSpaceGroups(notesLibrary, roomSpaceType, showAllSpaces),
+    [notesLibrary, roomSpaceType, showAllSpaces]
   );
 
   const selectedFindings = useMemo(() => {
@@ -58,17 +61,22 @@ export const FieldDetailedEntryPanel: React.FC<FieldDetailedEntryPanelProps> = (
     return getFindingsForComponent(notesLibrary, selectedComponent);
   }, [notesLibrary, selectedComponent]);
 
-  const componentRows = useMemo(() => {
-    const rows: string[][] = [];
-    for (let i = 0; i < roomComponents.length; i += cols) {
-      rows.push(roomComponents.slice(i, i + cols));
-    }
-    return rows;
-  }, [roomComponents, cols]);
+  const componentRowGroups = useMemo(
+    () =>
+      spaceGroups.map((g) => {
+        const rows: string[][] = [];
+        for (let i = 0; i < g.components.length; i += cols) {
+          rows.push(g.components.slice(i, i + cols));
+        }
+        return { type: g.type, rows };
+      }),
+    [spaceGroups, cols]
+  );
 
   return (
     <div className="pt-2.5 border-t border-[#F1F4F6] dark:border-[#1E293B] space-y-3">
-      {/* SpaceType Chips (NO <select> dropdowns) */}
+      {/* SpaceType Chips (NO <select> dropdowns) — not needed when every space is shown */}
+      {!showAllSpaces && (
       <div className="space-y-1.5">
         <div className="text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8] flex items-center gap-1">
           <BookOpen className="w-3.5 h-3.5 text-[#0F5C4D] dark:text-[#34D399]" />
@@ -94,13 +102,19 @@ export const FieldDetailedEntryPanel: React.FC<FieldDetailedEntryPanelProps> = (
           })}
         </div>
       </div>
+      )}
 
       {/* All Components Grid for this SpaceType with Inline Findings */}
       <div className="space-y-2">
-        {componentRows.map((row, rowIdx) => {
+        {componentRowGroups.map((group) => (
+        <div key={group.type} className="space-y-2">
+        {showAllSpaces && (
+          <div className="pt-1 text-[11px] font-bold text-[#0F5C4D] dark:text-[#34D399]">{group.type}</div>
+        )}
+        {group.rows.map((row, rowIdx) => {
           const activeInRow = row.find((c) => c === selectedComponent);
           return (
-            <div key={`det-row-${rowIdx}`} className="space-y-2">
+            <div key={`det-row-${group.type}-${rowIdx}`} className="space-y-2">
               <div className={`grid gap-2 ${cols === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
                 {row.map((comp) => {
                   const isSelected = selectedComponent === comp;
@@ -191,6 +205,8 @@ export const FieldDetailedEntryPanel: React.FC<FieldDetailedEntryPanelProps> = (
             </div>
           );
         })}
+        </div>
+        ))}
       </div>
     </div>
   );

@@ -9,6 +9,7 @@ import {
   Cloud,
   CloudOff,
   Columns2,
+  ListChecks,
   Moon,
   Pencil,
   Plus,
@@ -37,7 +38,7 @@ import {
   SPACE_TYPES,
   actionTypeToLegacySeverity,
   buildFloorRoomTree,
-  getComponentsForSpaceType,
+  getPickerComponents,
   getDefaultFloorsForPropertyType,
   getDefectActionType,
   getDefectFindingType,
@@ -50,6 +51,21 @@ import {
   normalizeFindingType,
   normalizeSection,
 } from '../../data/notesLibraryV5';
+import { useAccountCustomization, useShowAllLibrary } from '../../lib/customization';
+import { auth } from '../../lib/firebase';
+import {
+  ReuseNote,
+  buildPastNotes,
+  buildRecordedNotes,
+  subscribeClientProjects,
+} from '../../lib/clientProjects';
+import { saveDefectVoiceNote } from '../../lib/voiceNotes';
+import { ClientProject } from '../../types/mudawwin';
+import { VoiceNotePlayer } from '../VoiceNotePlayer';
+import { FieldVoiceRecorderSheet } from './FieldVoiceRecorderSheet';
+import { FieldCoverageView } from './FieldCoverageView';
+import { CoverageItem, buildCoverage } from '../../lib/coverage';
+import { SoundComponentMark } from '../../types/mudawwin';
 import {
   MAX_DEFECT_PHOTOS,
   addCustomPhrasebookTemplate,
@@ -127,7 +143,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
 
   // Initial floor & room immediately active (no blocking rooms list screen)
   const initialDefaults = useMemo(
-    () => getDefaultFloorsForPropertyType(report.propertyType),
+    () => getDefaultFloorsForPropertyType(report.propertyType, report.noRooms),
     [report.propertyType]
   );
 
@@ -169,7 +185,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
 
   // Continuous camera + modal states (Camera-First: opens immediately on entering inspection!)
   const [cameraOpen, setCameraOpen] = useState(true);
-  const [cameraPurpose, setCameraPurpose] = useState<'new' | 'append' | 'after' | 'sheet'>('new');
+  const [cameraPurpose, setCameraPurpose] = useState<'new' | 'append' | 'after' | 'sheet' | 'sound'>('new');
   const [cameraQuickSection, setCameraQuickSection] = useState<SectionName>('تشطيبات');
   const [cameraQuickComponent, setCameraQuickComponent] = useState<string>('');
   const [targetDefectId, setTargetDefectId] = useState<string | null>(null);
@@ -183,6 +199,35 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   const [savingPresetKey, setSavingPresetKey] = useState<string | null>(null);
   const [undoBanner, setUndoBanner] = useState<QuickSavedUndoState | null>(null);
   const undoTimerRef = useRef<number | null>(null);
+
+  // Voice mode (الإعدادات ← تخصيص): recorder pops up after each saved note
+  const accountCustom = useAccountCustomization();
+  const [voiceTarget, setVoiceTarget] = useState<{ id: string; title: string } | null>(null);
+  const [voiceSaving, setVoiceSaving] = useState(false);
+  const promptVoiceFor = (defectId: string, title: string) => {
+    if (accountCustom.voiceNotes) setVoiceTarget({ id: defectId, title });
+  };
+  const handleSaveVoice = async (blob: Blob, mimeType: string, durationSec: number) => {
+    if (!voiceTarget) return;
+    setVoiceSaving(true);
+    try {
+      await saveDefectVoiceNote(workspace.id, report.id, voiceTarget.id, blob, mimeType, durationSec);
+      onToast('تم حفظ الملاحظة الصوتية');
+      setVoiceTarget(null);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'تعذر حفظ التسجيل');
+    } finally {
+      setVoiceSaving(false);
+    }
+  };
+
+  // Client projects (الإعدادات ← تخصيص) for «سابقة»
+  const [clientProjects, setClientProjects] = useState<ClientProject[]>([]);
+  useEffect(() => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    return subscribeClientProjects(uid, setClientProjects);
+  }, []);
 
   // Lightbox state
   const [lightboxState, setLightboxState] = useState<{
@@ -281,6 +326,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     () => buildFloorRoomTree(report, defects),
     [
       report.propertyType,
+      report.noRooms,
       report.customFloors,
       report.customRooms,
       report.hiddenFloors,
@@ -334,13 +380,90 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   };
 
   const activeRoomSpaceType = getRoomSpaceType(selectedFloor, activeRoomName);
+  // Whole library grouped by space type: always for projects without rooms, or via الإعدادات ← تخصيص
+  const showAllSpaces = useShowAllLibrary(report);
+
+  // Full coverage mode (الإعدادات ← تخصيص): every item in each space gets a note, a sound photo or «غير موجود»
+  const fullCoverage = Boolean(accountCustom.fullCoverage);
+  const [coverageOpen, setCoverageOpen] = useState(false);
+  const [soundTarget, setSoundTarget] = useState<CoverageItem | null>(null);
+  const [leaveWarnOpen, setLeaveWarnOpen] = useState(false);
+  const coverage = useMemo(
+    () =>
+      fullCoverage
+        ? buildCoverage(
+            floorRoomTree,
+            notesLibrary,
+            defects,
+            report.soundComponents,
+            getRoomSpaceType,
+            Boolean(report.noRooms)
+          )
+        : [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [fullCoverage, floorRoomTree, notesLibrary, defects, report.soundComponents, report.roomSpaceTypes, report.noRooms]
+  );
+  const coverageMissing = coverage.reduce((n, s) => n + s.missing, 0);
+  const saveSoundMark = (key: string, mark: SoundComponentMark | null) => {
+    const next = { ...(report.soundComponents || {}) };
+    if (mark) next[key] = mark;
+    else delete next[key];
+    updateReportFields(workspace.id, report.id, { soundComponents: next }).catch(() =>
+      onToast('تعذر حفظ التغطية')
+    );
+  };
+  const handleCoveragePhoto = (item: CoverageItem) => {
+    setSoundTarget(item);
+    setTargetDefectId(null);
+    setCameraPurpose('sound');
+    setCameraOpen(true);
+  };
+  const handleBack = () => {
+    if (fullCoverage && coverageMissing > 0) {
+      setLeaveWarnOpen(true);
+      return;
+    }
+    onBack();
+  };
+
+  // «تم رصدها»: notes already in this report · «سابقة»: the linked client project's past notes
+  const recordedNotes = useMemo(() => buildRecordedNotes(defects), [defects]);
+  const linkedProject = useMemo(
+    () => clientProjects.find((p) => p.id === report.clientProjectId) || null,
+    [clientProjects, report.clientProjectId]
+  );
+  const pastNotes = useMemo(() => buildPastNotes(linkedProject), [linkedProject]);
+  const pastLabel = linkedProject?.name || report.clientProjectName || undefined;
+  const handleLinkProject = (projectId: string) => {
+    const p = clientProjects.find((x) => x.id === projectId);
+    if (!p) return;
+    updateReportFields(workspace.id, report.id, {
+      clientProjectId: p.id,
+      clientProjectName: p.name,
+    }).catch(() => {});
+    onToast(`تم ربط التقرير بمشروع «${p.name}»`);
+  };
+  const handleReusePick = (item: ReuseNote) =>
+    handleInstantSavePresetFinding(item.component, item.finding, item.key);
 
   // Helper: check if a room's spaceType has any components for a given section
   const spaceTypeHasSection = (spaceType: SpaceType, sec: SectionName): boolean => {
-    const comps = getComponentsForSpaceType(notesLibrary, spaceType);
+    const comps = getPickerComponents(notesLibrary, spaceType, showAllSpaces);
     return comps.some((c) =>
       getFindingsForComponent(notesLibrary, c).some((f) => normalizeSection(f.section) === sec)
     );
+  };
+
+  // Keep the last component open when moving to another floor/room, if it exists there
+  // for the active section (so repeated notes on the same component need no re-pick)
+  const keepComponentIfAvailable = (
+    spaceType: SpaceType,
+    comp: string | null | undefined,
+    sec: SectionName | null
+  ): boolean => {
+    if (!comp || !sec) return false;
+    if (!getPickerComponents(notesLibrary, spaceType, showAllSpaces).includes(comp)) return false;
+    return getFindingsForComponent(notesLibrary, comp).some((f) => normalizeSection(f.section) === sec);
   };
 
   // Switch floor -> auto-select its first room (or itself if single-space)
@@ -354,7 +477,9 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     const nextSt = getRoomSpaceType(floorName, nextRoom);
     setSelectedFloor(floorName);
     setSelectedRoom(nextRoom);
-    setSelectedComponent(null);
+    if (!keepComponentIfAvailable(nextSt, selectedComponent, selectedQuickSection)) {
+      setSelectedComponent(null);
+    }
     setAddingRoom(false);
     if (selectedQuickSection && !spaceTypeHasSection(nextSt, selectedQuickSection)) {
       setSelectedQuickSection(null);
@@ -362,23 +487,29 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     if (!spaceTypeHasSection(nextSt, cameraQuickSection)) {
       const fallback = SECTIONS.find((s) => spaceTypeHasSection(nextSt, s)) || 'تشطيبات';
       setCameraQuickSection(fallback);
+      setCameraQuickComponent('');
+    } else if (!keepComponentIfAvailable(nextSt, cameraQuickComponent, cameraQuickSection)) {
+      setCameraQuickComponent('');
     }
-    setCameraQuickComponent('');
   };
 
   // Switch room (1 single tap) -> preserve section if supported in new room
   const handleSelectRoom = (roomName: string) => {
     const nextSt = getRoomSpaceType(selectedFloor, roomName);
     setSelectedRoom(roomName);
-    setSelectedComponent(null);
+    if (!keepComponentIfAvailable(nextSt, selectedComponent, selectedQuickSection)) {
+      setSelectedComponent(null);
+    }
     if (selectedQuickSection && !spaceTypeHasSection(nextSt, selectedQuickSection)) {
       setSelectedQuickSection(null);
     }
     if (!spaceTypeHasSection(nextSt, cameraQuickSection)) {
       const fallback = SECTIONS.find((s) => spaceTypeHasSection(nextSt, s)) || 'تشطيبات';
       setCameraQuickSection(fallback);
+      setCameraQuickComponent('');
+    } else if (!keepComponentIfAvailable(nextSt, cameraQuickComponent, cameraQuickSection)) {
+      setCameraQuickComponent('');
     }
-    setCameraQuickComponent('');
   };
 
   const activeRoomDefects = useMemo(
@@ -429,7 +560,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     const clean = newFloorName.trim();
     if (!clean) return;
     const existing = report.customFloors || [];
-    const defaults = getDefaultFloorsForPropertyType(report.propertyType);
+    const defaults = getDefaultFloorsForPropertyType(report.propertyType, report.noRooms);
     const nextHiddenFloors = (report.hiddenFloors || []).filter((f) => f !== clean);
     const nextCustomFloors =
       !existing.includes(clean) && !defaults.some((f) => f.floor === clean)
@@ -455,7 +586,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       onToast(`لا يمكن حذف «${floor}» لوجود ${floorDefectCount} ملاحظة مسجلة فيه`);
       return;
     }
-    const defaults = getDefaultFloorsForPropertyType(report.propertyType);
+    const defaults = getDefaultFloorsForPropertyType(report.propertyType, report.noRooms);
     const isDefault = defaults.some((f) => f.floor === floor);
     const nextCustomFloors = (report.customFloors || []).filter((f) => f !== floor);
     const nextCustomRooms = (report.customRooms || []).filter(
@@ -501,7 +632,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       return;
     }
     const key = `${floor}::${room}`;
-    const defaults = getDefaultFloorsForPropertyType(report.propertyType);
+    const defaults = getDefaultFloorsForPropertyType(report.propertyType, report.noRooms);
     const isDefaultRoom = defaults.some((f) => f.floor === floor && f.rooms.includes(room));
     const nextCustomRooms = (report.customRooms || []).filter((entry) => entry !== key);
     const nextHiddenRooms = isDefaultRoom
@@ -519,7 +650,6 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     if (!activeFloorObj) return;
     const rooms = activeFloorObj.rooms;
     const idx = rooms.indexOf(activeRoomName);
-    setSelectedComponent(null);
     if (!activeFloorObj.isSingleSpace && idx >= 0 && idx < rooms.length - 1) {
       handleSelectRoom(rooms[idx + 1]);
       return;
@@ -548,6 +678,24 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     setPrefillComponent(selectedComponent || undefined);
     setSnappedPhotos([]);
     setDefectSheetOpen(true);
+  };
+
+  // Section with no ready components → «أخرى» is taken automatically (write a note or shoot first)
+  const OTHER_COMPONENT = 'أخرى';
+  const handleAddOtherNote = (section: SectionName, via: 'write' | 'camera') => {
+    setTargetDefectId(null);
+    setEditingDefectId(null);
+    setSelectedComponent(OTHER_COMPONENT);
+    setPrefillComponent(OTHER_COMPONENT);
+    setSnappedPhotos([]);
+    if (via === 'camera') {
+      setCameraQuickSection(section);
+      setCameraQuickComponent(OTHER_COMPONENT);
+      setCameraPurpose('new');
+      setCameraOpen(true);
+    } else {
+      setDefectSheetOpen(true);
+    }
   };
 
   // Open modal to edit an existing saved defect (with Delete button)
@@ -638,6 +786,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       undoTimerRef.current = window.setTimeout(() => {
         setUndoBanner(null);
       }, 6500);
+      promptVoiceFor(newDefectId, finding.title);
     } finally {
       setSavingPresetKey(null);
     }
@@ -725,6 +874,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     undoTimerRef.current = window.setTimeout(() => {
       setUndoBanner(null);
     }, 5500);
+    promptVoiceFor(newDefectId, finding.title);
   };
 
   // Camera-First instant save for personal phrasebook template (preserves isCustom if still uncompleted)
@@ -801,6 +951,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     undoTimerRef.current = window.setTimeout(() => {
       setUndoBanner(null);
     }, 5500);
+    promptVoiceFor(newDefectId, template.title);
   };
 
   // Camera-First instant save for custom typed title (marks isCustom: true + adds to personal phrasebook if new!)
@@ -900,10 +1051,27 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     undoTimerRef.current = window.setTimeout(() => {
       setUndoBanner(null);
     }, 5500);
+    promptVoiceFor(newDefectId, cleanTitle);
   };
 
   const handleCameraDone = async (captured: CapturedFieldPhoto[]) => {
     setCameraOpen(false);
+
+    // 0. Full coverage: sound (سليم) photo of an item with no note
+    if (cameraPurpose === 'sound') {
+      const shot = captured[0];
+      if (shot && soundTarget) {
+        saveSoundMark(soundTarget.key, {
+          photoId: shot.id,
+          photoUrl: shot.downloadUrl || `local://${shot.id}`,
+          at: Date.now(),
+        });
+        onToast(`تم تصوير «${soundTarget.component}» سليم`);
+      }
+      setSoundTarget(null);
+      setCameraPurpose('new');
+      return;
+    }
 
     // 1. Follow-up "after repair" photo (revisit only)
     if (cameraPurpose === 'after' && targetDefect) {
@@ -1002,7 +1170,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
         <div className="max-w-3xl mx-auto px-3 h-[50px] flex items-center justify-between gap-2">
           <button
             type="button"
-            onClick={onBack}
+            onClick={handleBack}
             className="min-w-[42px] min-h-[42px] rounded-xl flex items-center justify-center text-[#334155] dark:text-[#CBD5E1] active:bg-[#F1F4F6] dark:active:bg-[#1E293B]"
             aria-label="العودة للزيارات"
           >
@@ -1018,6 +1186,21 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
           </div>
 
           <div className="flex items-center gap-0.5 shrink-0">
+            {fullCoverage && (
+              <button
+                type="button"
+                onClick={() => setCoverageOpen(true)}
+                className={`min-h-[34px] px-2.5 rounded-xl flex items-center gap-1 text-[11px] font-semibold border ${
+                  coverageMissing === 0
+                    ? 'bg-[#ECFDF5] dark:bg-[#052E16]/50 border-[#16A34A]/30 text-[#16A34A]'
+                    : 'bg-[#FEF3C7] dark:bg-[#291C0B] border-[#D97706]/40 text-[#B45309] dark:text-[#FCD34D]'
+                }`}
+                title="التغطية الكاملة"
+              >
+                <ListChecks className="w-3.5 h-3.5" />
+                <span>{coverageMissing === 0 ? '✓' : `باقي ${coverageMissing}`}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenSyncTab}
@@ -1057,31 +1240,54 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
           <div className="max-w-3xl mx-auto px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {floorRoomTree.map((group) => {
               const floorDefects = defects.filter((d) => d.floor === group.floor).length;
-              const floorClean = group.rooms.filter((rm) =>
-                cleanRoomSet.has(`${group.floor}::${rm}`)
+              // Progress: a space is done once it has a note or is marked clean (سليم)
+              const spaces = group.rooms.length > 0 ? group.rooms : [group.floor];
+              const doneSpaces = spaces.filter(
+                (rm) =>
+                  cleanRoomSet.has(`${group.floor}::${rm}`) ||
+                  (roomDefectCounts[`${group.floor}::${rm}`] || 0) > 0
               ).length;
+              const allDone = doneSpaces === spaces.length;
+              const pct = Math.round((doneSpaces / spaces.length) * 100);
               const isActive = selectedFloor === group.floor;
               return (
                 <button
                   key={group.floor}
                   type="button"
                   onClick={() => handleSelectFloor(group.floor)}
-                  className={`min-h-[36px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 ${
+                  title={`${doneSpaces} من ${spaces.length} فراغ`}
+                  className={`relative overflow-hidden min-h-[36px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 ${
                     isActive
                       ? 'bg-[#0F5C4D] text-white'
                       : 'bg-[#F1F4F6] dark:bg-[#1E293B] text-[#334155] dark:text-[#CBD5E1]'
                   }`}
                 >
                   <span>{group.floor}</span>
-                  {(floorDefects > 0 || floorClean > 0) && (
+                  {spaces.length > 1 || doneSpaces > 0 ? (
                     <span
                       className={`font-mono text-[10px] tabular-nums ${
-                        isActive ? 'text-white/85' : 'text-[#64748B] dark:text-[#94A3B8]'
+                        allDone
+                          ? isActive
+                            ? 'text-white'
+                            : 'text-[#16A34A] dark:text-[#4ADE80]'
+                          : isActive
+                          ? 'text-white/85'
+                          : 'text-[#64748B] dark:text-[#94A3B8]'
                       }`}
                     >
-                      {floorDefects > 0 ? floorDefects : `✓${floorClean}`}
+                      {allDone ? '✓' : ''}
+                      {spaces.length > 1 ? `${doneSpaces}/${spaces.length}` : ''}
+                      {floorDefects > 0 ? ` · ${floorDefects}` : ''}
                     </span>
-                  )}
+                  ) : null}
+                  {/* Floor progress bar */}
+                  <span
+                    aria-hidden="true"
+                    className={`absolute bottom-0 right-0 h-[3px] ${
+                      allDone ? 'bg-[#16A34A]' : isActive ? 'bg-white/80' : 'bg-[#0F5C4D]/70'
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
                 </button>
               );
             })}
@@ -1306,6 +1512,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
             <FieldQuickEntryPanel
               notesLibrary={notesLibrary}
               roomSpaceType={activeRoomSpaceType}
+              showAllSpaces={showAllSpaces}
               selectedSection={selectedQuickSection}
               selectedComponent={selectedComponent}
               justSavedKey={justSavedKey}
@@ -1313,11 +1520,21 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
               onSelectSection={setSelectedQuickSection}
               onSelectComponent={setSelectedComponent}
               onInstantSaveFinding={handleInstantSavePresetFinding}
+              onAddOtherNote={handleAddOtherNote}
+              reuse={{
+                recorded: recordedNotes,
+                past: pastNotes,
+                pastLabel,
+                projects: clientProjects.map((p) => ({ id: p.id, name: p.name })),
+                onLinkProject: handleLinkProject,
+                onPick: handleReusePick,
+              }}
             />
           ) : (
             <FieldDetailedEntryPanel
               notesLibrary={notesLibrary}
               roomSpaceType={activeRoomSpaceType}
+              showAllSpaces={showAllSpaces}
               selectedComponent={selectedComponent}
               justSavedKey={justSavedKey}
               savingPresetKey={savingPresetKey}
@@ -1450,6 +1667,13 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
                       <p className="text-xs text-[#475569] dark:text-[#CBD5E1] leading-relaxed whitespace-pre-line line-clamp-2">
                         {defect.description}
                       </p>
+                    )}
+                    {defect.voiceNote && (
+                      <VoiceNotePlayer
+                        workspaceId={workspace.id}
+                        reportId={report.id}
+                        voiceNote={defect.voiceNote}
+                      />
                     )}
                   </div>
 
@@ -1647,12 +1871,29 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
         <ContinuousCameraView
           workspaceId={workspace.id}
           reportId={report.id}
-          floor={selectedFloor}
-          room={activeRoomName}
-          mode={cameraPurpose === 'after' ? 'after' : cameraPurpose === 'append' ? 'append' : 'defect'}
-          targetLabel={targetDefect?.title || editingDefect?.title}
+          floor={cameraPurpose === 'sound' && soundTarget ? soundTarget.floor : selectedFloor}
+          room={cameraPurpose === 'sound' && soundTarget ? soundTarget.room : activeRoomName}
+          mode={
+            cameraPurpose === 'after' || cameraPurpose === 'sound'
+              ? 'after'
+              : cameraPurpose === 'append'
+              ? 'append'
+              : 'defect'
+          }
+          afterTitle={cameraPurpose === 'sound' ? 'صورة سليم' : undefined}
+          targetLabel={
+            cameraPurpose === 'sound' && soundTarget
+              ? `${soundTarget.component} · ${
+                  soundTarget.floor === soundTarget.room
+                    ? soundTarget.floor
+                    : `${soundTarget.floor} · ${soundTarget.room}`
+                }`
+              : targetDefect?.title || editingDefect?.title
+          }
           initialPhotos={
-            cameraPurpose === 'after' || cameraPurpose === 'append' ? [] : snappedPhotos
+            cameraPurpose === 'after' || cameraPurpose === 'append' || cameraPurpose === 'sound'
+              ? []
+              : snappedPhotos
           }
           maxPhotos={cameraMaxPhotos}
           shutterSoundEnabled={shutterSoundEnabled}
@@ -1662,6 +1903,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
               ? {
                   floorRoomTree,
                   roomSpaceType: activeRoomSpaceType,
+                  showAllSpaces,
                   notesLibrary,
                   customPhrasebook,
                   selectedSection: cameraQuickSection,
@@ -1683,16 +1925,93 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
                   onSavePhrasebookTemplate: handleCameraQuickSavePhrasebookTemplate,
                   onSaveCustom: handleCameraQuickSaveCustom,
                   onUndoLastSave: handleUndoQuickSave,
+                  recordedNotes,
+                  pastNotes,
+                  pastLabel,
                 }
               : undefined
           }
           onDone={handleCameraDone}
           onClose={() => {
             setCameraOpen(false);
+            if (cameraPurpose === 'sound') {
+              setSoundTarget(null);
+              setCameraPurpose('new');
+            }
             if (cameraPurpose !== 'sheet') {
               setTargetDefectId(null);
             }
           }}
+        />
+      )}
+
+      {/* Full coverage screen (separate from recording) */}
+      {fullCoverage && coverageOpen && (
+        <FieldCoverageView
+          spaces={coverage}
+          currentFloor={selectedFloor}
+          currentRoom={selectedFloor}
+          workspaceId={workspace.id}
+          reportId={report.id}
+          onPhotograph={handleCoveragePhoto}
+          onNotPresent={(item) => saveSoundMark(item.key, { notPresent: true, at: Date.now() })}
+          onUndo={(item) => {
+            const legacy = Object.keys(report.soundComponents || {}).filter(
+              (k) => k.startsWith(`${item.floor}::`) && k.endsWith(`::${item.component}`)
+            );
+            const next = { ...(report.soundComponents || {}) };
+            legacy.forEach((k) => delete next[k]);
+            updateReportFields(workspace.id, report.id, { soundComponents: next }).catch(() =>
+              onToast('تعذر حفظ التغطية')
+            );
+          }}
+          onClose={() => setCoverageOpen(false)}
+        />
+      )}
+
+      {/* Leaving with items still not covered */}
+      {leaveWarnOpen && (
+        <div className="fixed inset-0 z-[90] bg-black/55 flex items-end sm:items-center justify-center p-3" dir="rtl">
+          <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#131C24] p-4 space-y-3 mb-[12vh] sm:mb-0">
+            <div className="text-sm font-bold">باقي {coverageMissing} بند ما تصوّر</div>
+            <div className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
+              فيه بنود ما سجّلت لها ملاحظة ولا صوّرتها سليمة. صوّرها قبل ما تطلع من العقار.
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setLeaveWarnOpen(false);
+                  onBack();
+                }}
+                className="min-h-[44px] rounded-xl border border-[#CBD5E1] dark:border-[#334155] text-xs font-semibold"
+              >
+                اطلع على أي حال
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLeaveWarnOpen(false);
+                  setCameraOpen(false);
+                  setCoverageOpen(true);
+                }}
+                className="min-h-[44px] rounded-xl bg-[#0F5C4D] text-white text-xs font-bold"
+              >
+                عرض الباقي
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Voice mode: recorder after a saved note (record / redo / save, or skip) */}
+      {voiceTarget && (
+        <FieldVoiceRecorderSheet
+          key={voiceTarget.id}
+          title={voiceTarget.title}
+          saving={voiceSaving}
+          onSave={handleSaveVoice}
+          onClose={() => setVoiceTarget(null)}
         />
       )}
 

@@ -38,9 +38,22 @@ service cloud.firestore {
           && request.auth.uid == userId
           && resource.data.identityLocked == true
           && request.resource.data.identityLocked == true
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['specialty', 'officeName', 'stampDataUrl', 'activeWorkspaceId', 'reportTextDefaults', 'updatedAt'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['specialty', 'officeName', 'stampDataUrl', 'activeWorkspaceId', 'reportTextDefaults', 'customization', 'updatedAt'])
         )
       );
+
+      // Client projects with notes from earlier reports (الإعدادات ← تخصيص): owner only
+      match /clientProjects/{projectId} {
+        allow read, delete: if request.auth != null && request.auth.uid == userId;
+        allow create, update: if request.auth != null
+          && request.auth.token.email_verified == true
+          && request.auth.uid == userId
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0
+          && request.resource.data.name.size() <= 80
+          && request.resource.data.findings is list
+          && request.resource.data.findings.size() <= 400;
+      }
     }
 
     match /profileChangeRequests/{requestId} {

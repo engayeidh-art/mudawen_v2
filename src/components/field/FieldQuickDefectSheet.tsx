@@ -16,11 +16,12 @@ import {
   FINDING_TYPES,
   SECTIONS,
   actionTypeToLegacySeverity,
-  getComponentsForSpaceType,
+  getPickerSpaceGroups,
   getDefectActionType,
   getDefectFindingType,
   getDefectSection,
 } from '../../data/notesLibraryV5';
+import { useShowAllLibrary } from '../../lib/customization';
 import {
   MAX_DEFECT_PHOTOS,
   addDefectToReport,
@@ -80,10 +81,13 @@ export const FieldQuickDefectSheet: React.FC<FieldQuickDefectSheetProps> = ({
   const isEditMode = Boolean(editingDefect);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
-  const roomComponents = useMemo(
-    () => getComponentsForSpaceType(notesLibrary, roomSpaceType),
-    [notesLibrary, roomSpaceType]
+  // Room's SpaceType components — or the whole library grouped by space type
+  const showAllSpaces = useShowAllLibrary(report);
+  const spaceGroups = useMemo(
+    () => getPickerSpaceGroups(notesLibrary, roomSpaceType, showAllSpaces),
+    [notesLibrary, roomSpaceType, showAllSpaces]
   );
+  const roomComponents = useMemo(() => spaceGroups.flatMap((g) => g.components), [spaceGroups]);
 
   // Existing saved photos when editing an existing defect
   const [existingPhotos, setExistingPhotos] = useState<DefectPhoto[]>(() =>
@@ -257,12 +261,13 @@ export const FieldQuickDefectSheet: React.FC<FieldQuickDefectSheetProps> = ({
   };
 
   // Show current room's SpaceType components as chips (+ preserve custom component if editing one)
-  const componentChips = useMemo(() => {
-    if (selectedComponent && !roomComponents.includes(selectedComponent)) {
-      return [selectedComponent, ...roomComponents];
+  const componentChipGroups = useMemo(() => {
+    if (selectedComponent && !roomComponents.includes(selectedComponent) && spaceGroups.length > 0) {
+      const [first, ...rest] = spaceGroups;
+      return [{ ...first, components: [selectedComponent, ...first.components] }, ...rest];
     }
-    return roomComponents;
-  }, [roomComponents, selectedComponent]);
+    return spaceGroups;
+  }, [spaceGroups, roomComponents, selectedComponent]);
 
   return (
     <div
@@ -279,7 +284,13 @@ export const FieldQuickDefectSheet: React.FC<FieldQuickDefectSheetProps> = ({
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-xs font-medium text-[#0F5C4D] dark:text-[#34D399] truncate">
-                {floor === room ? `${floor} (${roomSpaceType})` : `${floor} · ${room} (${roomSpaceType})`}
+                {showAllSpaces
+                  ? floor === room
+                    ? floor
+                    : `${floor} · ${room}`
+                  : floor === room
+                    ? `${floor} (${roomSpaceType})`
+                    : `${floor} · ${room} (${roomSpaceType})`}
               </div>
               <h2 className="text-base font-display font-bold text-[#0F172A] dark:text-[#F1F5F9]">
                 {isEditMode ? 'تعديل الملاحظة' : 'تسجيل ملاحظة جديدة'}
@@ -507,8 +518,13 @@ export const FieldQuickDefectSheet: React.FC<FieldQuickDefectSheetProps> = ({
                   </button>
                 )}
               </div>
+              {componentChipGroups.map((group) => (
+              <div key={group.type} className="mb-1.5">
+              {showAllSpaces && (
+                <div className="text-[11px] font-bold text-[#0F5C4D] dark:text-[#34D399] mb-1">{group.type}</div>
+              )}
               <div className="flex flex-wrap gap-1.5">
-                {componentChips.map((comp) => {
+                {group.components.map((comp) => {
                   const active = selectedComponent === comp;
                   return (
                     <button
@@ -526,6 +542,8 @@ export const FieldQuickDefectSheet: React.FC<FieldQuickDefectSheetProps> = ({
                   );
                 })}
               </div>
+              </div>
+              ))}
             </div>
 
             <div>

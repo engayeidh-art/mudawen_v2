@@ -44,6 +44,7 @@ import {
 import { saveAndUploadPhoto } from '../../lib/photoVault';
 import { AnnotatedImage } from '../AnnotatedImage';
 import { LightboxPhotoItem, PhotoLightboxModal } from '../PhotoLightboxModal';
+import { formatLocationLabel } from '../../lib/reportDocumentBuilder';
 
 interface FieldRevisitViewProps {
   workspace: Workspace;
@@ -1043,7 +1044,7 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
                 </div>
 
                 <div className="text-xs font-semibold text-[#0F5C4D] dark:text-[#34D399]">
-                  {currentDefect.floor} › {currentDefect.room}
+                  {formatLocationLabel(currentDefect.floor, currentDefect.room)}
                   {currentDefect.component ? ` › ${currentDefect.component}` : ''}
                 </div>
 
@@ -1369,7 +1370,7 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
                         {d.title}
                       </div>
                       <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8] truncate">
-                        {d.floor} › {d.room}
+                        {formatLocationLabel(d.floor, d.room)}
                         {rec?.reason ? ` · ${rec.reason}` : ''}
                       </div>
                     </div>
