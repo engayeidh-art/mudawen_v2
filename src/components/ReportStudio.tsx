@@ -101,7 +101,7 @@ import {
   updateDefectItem,
   updateReportFields,
 } from '../lib/mudawwinService';
-import { flushPendingPhotoUploads, rotateStoredPhoto90, saveAndUploadPhoto } from '../lib/photoVault';
+import { flushPendingPhotoUploads, rotateStoredPhoto90, saveAndUploadPhoto, startAutoPhotoSync } from '../lib/photoVault';
 import {
   buildReportDocument,
   normalizeInspectionReportMeta,
@@ -628,6 +628,9 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
       flushPendingPhotoUploads();
     }
   }, [isOnline]);
+
+  // Retry waiting photos every 30s while the studio is open (navigator.onLine is unreliable in the field)
+  useEffect(() => startAutoPhotoSync(), []);
 
   // Keep counts synced on report doc only when counts actually diverge (no-op guarded)
   useEffect(() => {
