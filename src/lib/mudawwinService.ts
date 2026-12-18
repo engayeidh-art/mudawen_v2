@@ -58,7 +58,8 @@ import {
   normalizeFindingType,
   normalizeSection,
 } from '../data/notesLibraryV5';
-import { deleteReportLocalPhotos, getLocalPhoto } from './photoVault';
+import { dataUrlToBlob, deleteReportLocalPhotos, getLocalPhoto } from './photoVault';
+import { cloudMediaExists, uploadMediaToCloud } from './mediaStore';
 
 export const MAX_DEFECT_PHOTOS = 40;
 
@@ -1075,6 +1076,24 @@ export async function issueOrReissueReport(params: {
         let dataUrl: string | undefined;
         let fileName = `${slot.id}.webp`;
         const local = await getLocalPhoto(slot.id);
+        // Photos in R2 are served to the client through the report code (/m/pub/<code>/<id>),
+        // so they need no Firestore copy; only photos still kept in Firestore are mirrored.
+        try {
+          if (local?.dataUrl) {
+            const up = await uploadMediaToCloud(
+              workspace.id,
+              report.id,
+              slot.id,
+              dataUrlToBlob(local.dataUrl),
+              local.fileName || fileName
+            );
+            if (up === 'ok') continue;
+          } else if ((await cloudMediaExists(workspace.id, report.id, slot.id)) === true) {
+            continue;
+          }
+        } catch (cloudErr) {
+          console.warn('R2 publish check failed, mirroring through Firestore:', cloudErr);
+        }
         if (local?.dataUrl) {
           dataUrl = local.dataUrl;
           fileName = local.fileName;

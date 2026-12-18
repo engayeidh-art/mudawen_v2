@@ -22,6 +22,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { MediaMoveToR2Panel } from './MediaMoveToR2Panel';
 import {
   InspectionReport,
   NotesLibraryData,
@@ -75,7 +76,7 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
   notesLibrary,
   onToast,
 }) => {
-  const [tab, setTab] = useState<'payments' | 'plans' | 'offers' | 'users' | 'issued_reports' | 'identity_requests' | 'library' | 'bank'>('payments');
+  const [tab, setTab] = useState<'payments' | 'plans' | 'offers' | 'users' | 'issued_reports' | 'identity_requests' | 'library' | 'bank' | 'media_move'>('payments');
   const [payments, setPayments] = useState<PaymentRequest[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -232,6 +233,7 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
             { id: 'identity_requests', label: `طلبات تعديل الهوية (${pendingIdentityCount})`, icon: UserCog },
             { id: 'library', label: 'قاموس الملاحظات (Excel)', icon: BookOpen },
             { id: 'bank', label: 'إعدادات الحساب البنكي', icon: Landmark },
+            { id: 'media_move', label: 'نقل الصور للتخزين الجديد', icon: Upload },
           ] as const
         ).map((item) => {
           const Icon = item.icon;
@@ -250,6 +252,8 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
           );
         })}
       </div>
+
+      {tab === 'media_move' && <MediaMoveToR2Panel />}
 
       {/* TAB 1: BANK TRANSFER APPROVALS */}
       {tab === 'payments' && (

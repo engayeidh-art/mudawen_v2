@@ -11,6 +11,7 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import { db } from './firebase';
+import { fetchCloudMediaDataUrl, fetchPublicMediaDataUrl, uploadMediaToCloud } from './mediaStore';
 import { DefectItem, DefectPhoto, PhotoSyncState } from '../types/mudawwin';
 
 const DB_NAME = 'mudawwin_photo_vault_v1';
@@ -409,7 +410,7 @@ export function captureCompressedVideoFrame(
   return { dataUrl, blob };
 }
 
-function dataUrlToBlob(dataUrl: string): Blob {
+export function dataUrlToBlob(dataUrl: string): Blob {
   const [header, base64] = dataUrl.split(',');
   const mimeMatch = header.match(/:(.*?);/);
   const mime = mimeMatch ? mimeMatch[1] : 'image/webp';
@@ -580,6 +581,35 @@ export async function saveCapturedDataUrlAndUpload(
 }
 
 /**
+ * Keeps a non-photo media file (a voice clip) on the device and queues it for upload to R2
+ * through the same retrying engine as photos. Nothing is bound to a defect here.
+ */
+export async function saveLocalMediaAndUpload(
+  workspaceId: string,
+  reportId: string,
+  mediaId: string,
+  dataUrl: string,
+  fileName: string
+): Promise<void> {
+  const storagePath = `workspaces/${workspaceId}/reports/${reportId}/media/${mediaId}`;
+  const localRecord: StoredLocalPhoto = {
+    id: mediaId,
+    workspaceId,
+    reportId,
+    fileName,
+    dataUrl,
+    storagePath,
+    syncState: navigator.onLine ? 'uploading' : 'local',
+    createdAt: Date.now(),
+  };
+  await putLocalPhoto(localRecord);
+  await enqueuePhotoSync({ photoId: mediaId, workspaceId, reportId, storagePath, fileName, attempts: 0 });
+  if (navigator.onLine) {
+    startQueuedUpload(localRecord).catch((err) => console.warn('Media upload will retry from queue:', err));
+  }
+}
+
+/**
  * Saves photo file immediately to local IndexedDB for zero-latency offline editing,
  * then kicks off background cloud upload to Firebase Storage (standard cross-device & mobile path:
  * workspaces/{wsId}/reports/{reportId}/photos/{photoId}.webp).
@@ -715,8 +745,8 @@ function waitForServerAck(ref: DocumentReference): Promise<void> {
 
 async function writeMediaDoc(record: StoredLocalPhoto): Promise<void> {
   const mediaDocRef = doc(db, 'workspaces', record.workspaceId, 'reports', record.reportId, 'media', record.id);
-  // If Firestore already holds this photo (queued from an earlier session, or already
-  // on the server), don't send another 700KB copy — just wait for / confirm it.
+  // A photo queued into Firestore's local cache by the previous app version (before photos
+  // moved to R2) is already on its way: don't upload a second copy, just wait for it.
   try {
     const cached = await getDocFromCache(mediaDocRef);
     if (cached.exists()) {
@@ -727,6 +757,16 @@ async function writeMediaDoc(record: StoredLocalPhoto): Promise<void> {
   } catch {
     // not in local cache — upload below
   }
+  // Photos and voice notes go to R2 (Cloudflare); Firestore keeps only text.
+  const outcome = await uploadMediaToCloud(
+    record.workspaceId,
+    record.reportId,
+    record.id,
+    dataUrlToBlob(record.dataUrl),
+    record.fileName
+  );
+  if (outcome === 'ok') return;
+  // No R2 endpoint on this host (AI Studio preview / localhost): old Firestore media doc.
   await setDoc(mediaDocRef, {
     workspaceId: record.workspaceId,
     reportId: record.reportId,
@@ -740,8 +780,8 @@ async function uploadSinglePhotoInBackground(
   record: StoredLocalPhoto,
   _existingBlob?: Blob
 ): Promise<UploadPhotoResult> {
-  // Store each compressed photo in its own independent Firestore document (workspaces/{ws}/reports/{rep}/media/{id})
-  // keeping defect/report documents lightweight and ready for future Storage migration without losing any photo.
+  // Each compressed photo goes to R2 (key ws/{ws}/rep/{rep}/{id}); the defect keeps `media://{id}`.
+  // Hosts without the R2 endpoint fall back to a Firestore media doc (see writeMediaDoc).
   try {
     await writeMediaDoc(record);
     const mediaUrl = `media://${record.id}`;
@@ -966,8 +1006,10 @@ export async function resolvePhotoDisplayUrl(
     if (cached?.dataUrl) return cached.dataUrl;
   }
 
-  // 3. Resolve cross-device Firestore fallback media (`media://...`)
+  // 3. Client report link: R2 first, then the old Firestore copy (photos from before the move)
   if (targetId && context?.publicVerifyCode) {
+    const fromCloud = await fetchPublicMediaDataUrl(context.publicVerifyCode, targetId);
+    if (fromCloud) return fromCloud;
     try {
       const snap = await getDoc(doc(db, 'publicReports', context.publicVerifyCode, 'media', targetId));
       if (snap.exists()) {
@@ -979,7 +1021,10 @@ export async function resolvePhotoDisplayUrl(
     }
   }
 
+  // 4. Office / other devices: R2 first, then the old Firestore media doc (`media://...`)
   if (targetId && context?.workspaceId && context?.reportId) {
+    const fromCloud = await fetchCloudMediaDataUrl(context.workspaceId, context.reportId, targetId);
+    if (fromCloud) return fromCloud;
     try {
       const snap = await getDoc(
         doc(db, 'workspaces', context.workspaceId, 'reports', context.reportId, 'media', targetId)
@@ -1162,7 +1207,11 @@ export async function exportPendingPhotosZip(
 
     const n = (perFolderCount.get(folder) || 0) + 1;
     perFolderCount.set(folder, n);
-    const ext = local.dataUrl.startsWith('data:image/webp') ? 'webp' : 'jpg';
+    const ext = local.dataUrl.startsWith('data:image/webp')
+      ? 'webp'
+      : local.dataUrl.startsWith('data:audio/')
+        ? (local.fileName.split('.').pop() || 'webm')
+        : 'jpg';
     const base = defectTitle ? `${String(n).padStart(3, '0')} - ${safeZipName(defectTitle, 'ملاحظة')}` : `${String(n).padStart(3, '0')} - بدون ملاحظة`;
     const base64 = local.dataUrl.split(',')[1] || '';
     zip.file(`${folder}/${base}.${ext}`, base64, { base64: true });
