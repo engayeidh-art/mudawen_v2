@@ -126,9 +126,9 @@ export const DEFAULT_PLANS_SEED: Omit<SubscriptionPlan, 'updatedAt'>[] = [
     priceSar: 249,
     billingPeriod: 'monthly',
     creditsIncluded: 12,
-    maxMembers: 1,
+    maxMembers: 3,
     features: [
-      '12 تقرير فحص سكني شهرياً',
+      '12 تقرير فحص سكني شهرياً (صالحة 30 يوم)',
       'إعادة إصدار غير محدودة للتقرير بعد التعديل (0 رصيد)',
       'محرر تأشير هندسي غير متلف على الصور',
       'بوابة عميل تفاعلية + رمز تحقق QR',

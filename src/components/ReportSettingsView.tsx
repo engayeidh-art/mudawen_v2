@@ -1,16 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { Check, FileText, Lock, RotateCcw, Save, SlidersHorizontal } from 'lucide-react';
-import { NotesLibraryData, ReportTextDefaults, UserCustomization, UserProfile } from '../types/mudawwin';
+import { NotesLibraryData, ReportTextDefaults, UserCustomization, UserProfile, Workspace } from '../types/mudawwin';
 import { DEFAULT_REPORT_TEXT_DEFAULTS } from '../data/sbcCatalog';
 import { updateUnlockedProfileFields } from '../lib/mudawwinService';
 import { normalizeCustomization } from '../lib/customization';
 import { ClientProjectsSettings } from './ClientProjectsSettings';
+import { SubscriberPerksSettings } from './SubscriberPerksSettings';
+import { SUBSCRIBERS_ONLY_MSG, useIsSubscriber } from '../lib/subscription';
 
 interface ReportSettingsViewProps {
   profile: UserProfile;
   onOpenIdentityModal: () => void;
   onToast: (msg: string) => void;
   notesLibrary?: NotesLibraryData;
+  workspace?: Workspace | null;
+  onOpenBilling?: () => void;
 }
 
 export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
@@ -18,7 +22,10 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
   onOpenIdentityModal,
   onToast,
   notesLibrary,
+  workspace,
+  onOpenBilling,
 }) => {
+  const isSubscriber = useIsSubscriber();
   const [specialty, setSpecialty] = useState(profile.specialty || '');
   const [texts, setTexts] = useState<ReportTextDefaults>({
     defaultTitle: profile.reportTextDefaults?.defaultTitle || DEFAULT_REPORT_TEXT_DEFAULTS.defaultTitle,
@@ -71,6 +78,10 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
   }, [profile.customization]);
 
   const handleToggleCustom = async (key: keyof UserCustomization, label: string) => {
+    if (!isSubscriber) {
+      onToast(SUBSCRIBERS_ONLY_MSG);
+      return;
+    }
     const prev = custom;
     const next: UserCustomization = {
       ...normalizeCustomization(custom),
@@ -167,15 +178,39 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
         <div className="flex items-center gap-2 pb-4 border-b border-[#E2E8F0]">
           <SlidersHorizontal className="w-4 h-4 text-[#0F5C4D]" />
           <div>
-            <h2 className="text-base font-display font-bold text-[#0F172A]">تخصيص</h2>
+            <h2 className="text-base font-display font-bold text-[#0F172A] flex items-center gap-2">
+              <span>تخصيص</span>
+              <span className="px-2 py-0.5 rounded-full bg-[#0F5C4D]/10 text-[#0F5C4D] text-[10.5px] font-semibold">
+                للمشتركين
+              </span>
+            </h2>
             <p className="text-xs text-[#64748B]">
               تنطبق على حسابك في المكتب والجوال. الأدوار والفراغات تبقى ظاهرة دائماً.
             </p>
           </div>
         </div>
+        {!isSubscriber && (
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-[#FFFBEB] border border-[#FCD34D]/60">
+            <span className="flex items-start gap-2 text-xs text-[#92400E] leading-relaxed">
+              <Lock className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>
+                التخصيص ومشاريع العملاء للمشتركين في الباقة الشهرية. اختياراتك محفوظة وترجع تشتغل أول ما تشترك.
+              </span>
+            </span>
+            {onOpenBilling && (
+              <button
+                type="button"
+                onClick={onOpenBilling}
+                className="px-3.5 py-2 rounded-xl bg-[#0F5C4D] text-white text-xs font-medium hover:bg-[#0B463B]"
+              >
+                اشترك في الباقة الشهرية
+              </button>
+            )}
+          </div>
+        )}
         <div className="space-y-2.5">
           {customOptions.map((opt) => {
-            const on = Boolean(custom[opt.key]);
+            const on = isSubscriber && Boolean(custom[opt.key]);
             return (
               <button
                 key={opt.key}
@@ -184,10 +219,15 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
                 aria-checked={on}
                 disabled={savingCustom !== null}
                 onClick={() => handleToggleCustom(opt.key, opt.label)}
-                className="w-full flex items-start justify-between gap-4 p-3.5 rounded-xl border border-[#E2E8F0] hover:border-[#0F5C4D]/50 text-right transition-colors disabled:opacity-70"
+                className={`w-full flex items-start justify-between gap-4 p-3.5 rounded-xl border border-[#E2E8F0] hover:border-[#0F5C4D]/50 text-right transition-colors disabled:opacity-70 ${
+                  isSubscriber ? '' : 'opacity-60'
+                }`}
               >
                 <span className="min-w-0">
-                  <span className="block text-sm font-semibold text-[#0F172A]">{opt.label}</span>
+                  <span className="flex items-center gap-1.5 text-sm font-semibold text-[#0F172A]">
+                    {!isSubscriber && <Lock className="w-3.5 h-3.5 text-[#64748B]" />}
+                    <span>{opt.label}</span>
+                  </span>
                   <span className="block text-xs text-[#64748B] mt-0.5 leading-relaxed">{opt.hint}</span>
                 </span>
                 <span
@@ -207,10 +247,15 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
             );
           })}
         </div>
-        {notesLibrary && (
+        {notesLibrary && isSubscriber && (
           <ClientProjectsSettings uid={profile.uid} notesLibrary={notesLibrary} onToast={onToast} />
         )}
       </div>
+
+      {/* Subscriber perks: company logo on the report + team inspectors */}
+      {workspace && (
+        <SubscriberPerksSettings workspace={workspace} profile={profile} onToast={onToast} onOpenBilling={onOpenBilling} />
+      )}
 
       {/* Report Texts Defaults Form */}
       <form onSubmit={handleSave} className="bg-white border border-[#E2E8F0] rounded-2xl p-6 space-y-5">

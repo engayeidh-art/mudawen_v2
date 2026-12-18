@@ -5,6 +5,9 @@ import {
   DocumentData,
   getDoc,
   getDocs,
+  arrayRemove,
+  arrayUnion,
+  deleteField,
   limit,
   orderBy,
   query,
@@ -14,6 +17,7 @@ import {
   serverTimestamp,
   setDoc,
   startAfter,
+  Timestamp,
   updateDoc,
   waitForPendingWrites,
   where,
@@ -59,6 +63,7 @@ import {
   normalizeSection,
 } from '../data/notesLibraryV5';
 import { deleteReportLocalPhotos, getLocalPhoto } from './photoVault';
+import { SUBSCRIPTION_DAYS, getSubscriptionStatus, pickCreditToSpend } from './subscription';
 
 export const MAX_DEFECT_PHOTOS = 40;
 
@@ -777,7 +782,8 @@ export function runDeterministicQACheck(
   });
 
   const needsCredit = !report.creditConsumed;
-  const hasCredit = !needsCredit || workspace.reportCredits >= 1;
+  const usableCredits = getSubscriptionStatus(workspace).usableCredits;
+  const hasCredit = !needsCredit || usableCredits >= 1;
   checks.push({
     id: 'credit_balance',
     label: needsCredit ? 'توفر رصيد للإصدار الأول (1 رصيد)' : 'إعادة إصدار مجانية (تم الخصم مسبقاً)',
@@ -785,7 +791,7 @@ export function runDeterministicQACheck(
     severity: 'blocker',
     detail: needsCredit
       ? hasCredit
-        ? `سيُخصم 1 رصيد عند أول إصدار (المتوفر حالياً: ${workspace.reportCredits})`
+        ? `سيُخصم 1 رصيد عند أول إصدار (المتوفر حالياً: ${usableCredits})`
         : 'رصيد التقارير 0 — يرجى شحن الرصيد عبر الباقات قبل أول إصدار.'
       : `الإصدار رقم ${(report.revisionNumber || 1) + 1} — إعادة الإصدار والتحديث مجانية (0 رصيد).`,
   });
@@ -810,8 +816,14 @@ export async function issueOrReissueReport(params: {
   const { workspace, report, defects, profile } = params;
   const isFirstIssue = !report.creditConsumed;
 
-  if (isFirstIssue && workspace.reportCredits < 1) {
-    throw new Error('لا يوجد رصيد تقارير كافٍ للإصدار الأول. يرجى شحن الرصيد من صفحة الاشتراكات.');
+  const creditStatus = getSubscriptionStatus(workspace);
+  const spendFrom = pickCreditToSpend(creditStatus);
+  if (isFirstIssue && !spendFrom) {
+    throw new Error(
+      creditStatus.expiredMonthlyCredits > 0
+        ? 'انتهت صلاحية تقارير الباقة الشهرية (30 يوم). جدّد الاشتراك أو اشترِ حزمة تقارير من صفحة الاشتراكات.'
+        : 'لا يوجد رصيد تقارير كافٍ للإصدار الأول. يرجى شحن الرصيد من صفحة الاشتراكات.'
+    );
   }
 
   const nowIso = new Date().toISOString();
@@ -861,6 +873,9 @@ export async function issueOrReissueReport(params: {
     engineerPhone: engineerSnapshot.phone,
     engineerSpecialty: engineerSnapshot.specialty,
     officeName: engineerSnapshot.officeName,
+    // Company logo on the client report: subscribers only, snapshotted at issue time
+    companyLogoDataUrl: creditStatus.isSubscriber ? workspace.companyLogoDataUrl || '' : '',
+    companyName: creditStatus.isSubscriber ? workspace.companyName || '' : '',
     defectCount: defects.length,
     criticalCount,
     resolvedCount,
@@ -897,9 +912,11 @@ export async function issueOrReissueReport(params: {
   const batch = writeBatch(db);
 
   if (isFirstIssue) {
-    // 1. Decrement workspace credits by exactly 1 (validated server-side via rules)
+    // 1. Decrement workspace credits by exactly 1 (validated server-side via rules).
+    //    Monthly reports are spent first because they expire after 30 days; packs never expire.
     batch.update(doc(db, 'workspaces', workspace.id), {
       reportCredits: workspace.reportCredits - 1,
+      ...(spendFrom === 'monthly' ? { monthlyCredits: (workspace.monthlyCredits || 0) - 1 } : {}),
       updatedAt: serverTimestamp(),
     });
     // 2. Create public client report + minimal PII-free public verification certificate
@@ -949,6 +966,10 @@ export async function issueOrReissueReport(params: {
         engineerPhone: engineerSnapshot.phone,
         engineerSpecialty: engineerSnapshot.specialty,
         officeName: engineerSnapshot.officeName,
+        // Subscribers: refresh the company logo; otherwise keep whatever the report was issued with
+        ...(creditStatus.isSubscriber
+          ? { companyLogoDataUrl: workspace.companyLogoDataUrl || '', companyName: workspace.companyName || '' }
+          : {}),
         defectCount: defects.length,
         criticalCount,
         resolvedCount,
@@ -1451,8 +1472,36 @@ export async function adminApproveBankTransfer(
   const grantedCredits = resolved.authoritativeCredits;
   const mismatch = resolved.creditsMismatch || resolved.priceMismatch;
 
-  const expiresDate = new Date();
-  expiresDate.setDate(expiresDate.getDate() + 30);
+  // Monthly plan: its reports are valid for 30 days. Renewing before the end extends the period
+  // and keeps the remaining monthly reports; after the end the unused ones are dropped.
+  // Packs: reports never expire and don't touch the monthly period.
+  const now = Date.now();
+  const status = getSubscriptionStatus(ws, [plan], now);
+  const isMonthly = plan.billingPeriod === 'monthly';
+  const expiredDrop = status.expiredMonthlyCredits;
+  const baseTotal = Math.max(0, (ws.reportCredits || 0) - expiredDrop);
+  const baseMonthly = status.monthlyCredits;
+
+  const wsUpdate: Record<string, unknown> = {
+    reportCredits: baseTotal + grantedCredits,
+    maxMembers: Math.max(ws.maxMembers || 1, resolved.authoritativeMaxMembers),
+    updatedAt: serverTimestamp(),
+  };
+  if (isMonthly) {
+    const periodStart = status.isSubscriber && ws.monthlyCreditsExpireAt ? status.expiresAtMs : now;
+    const periodEnd = periodStart + SUBSCRIPTION_DAYS * 24 * 60 * 60 * 1000;
+    wsUpdate.planId = plan.id;
+    wsUpdate.planName = plan.name;
+    wsUpdate.monthlyCredits = baseMonthly + grantedCredits;
+    wsUpdate.monthlyCreditsExpireAt = Timestamp.fromMillis(periodEnd);
+    wsUpdate.subscriptionExpiresAt = new Date(periodEnd).toISOString().slice(0, 10);
+  } else {
+    wsUpdate.monthlyCredits = baseMonthly;
+    if (!status.isSubscriber) {
+      wsUpdate.planId = plan.id;
+      wsUpdate.planName = plan.name;
+    }
+  }
 
   const finalAdminNote = mismatch
     ? `${adminNote.trim() ? `${adminNote.trim()} | ` : ''}تم الاعتماد بالرصيد المعتمد من الباقة (${grantedCredits} بدلاً من ${request.creditsToAdd} في الطلب)`.slice(0, 500)
@@ -1464,20 +1513,24 @@ export async function adminApproveBankTransfer(
     adminNote: finalAdminNote,
     updatedAt: serverTimestamp(),
   });
-  batch.update(wsRef, {
-    planId: plan.id,
-    planName: plan.name,
-    reportCredits: (ws.reportCredits || 0) + grantedCredits,
-    maxMembers: Math.max(ws.maxMembers || 1, resolved.authoritativeMaxMembers),
-    subscriptionExpiresAt: expiresDate.toISOString().slice(0, 10),
-    updatedAt: serverTimestamp(),
-  });
+  batch.update(wsRef, wsUpdate);
+  if (expiredDrop > 0) {
+    batch.set(doc(db, 'workspaces', request.workspaceId, 'creditLedger', makeId('led')), {
+      workspaceId: request.workspaceId,
+      reportId: '',
+      type: 'monthly_expired',
+      delta: -expiredDrop,
+      description: `انتهت صلاحية ${expiredDrop} تقرير من الباقة الشهرية السابقة (30 يوم)`,
+      actorUid: adminUid,
+      createdAt: serverTimestamp(),
+    });
+  }
   batch.set(doc(db, 'workspaces', request.workspaceId, 'creditLedger', makeId('led')), {
     workspaceId: request.workspaceId,
     reportId: '',
     type: 'purchase_approved',
     delta: grantedCredits,
-    description: `تأكيد حوالة بنكية (${plan.name}${cleanCode && matchedOffer ? ` + ${cleanCode}` : ''}) — مرجع ${request.transferReference}`,
+    description: `تأكيد حوالة بنكية (${plan.name}${cleanCode && matchedOffer ? ` + ${cleanCode}` : ''}) — مرجع ${request.transferReference}${isMonthly ? ' · صالحة 30 يوم' : ' · لا تنتهي'}`,
     actorUid: adminUid,
     createdAt: serverTimestamp(),
   });
@@ -1654,6 +1707,8 @@ export async function adminAdjustWorkspaceCredits(
   const batch = writeBatch(db);
   batch.update(doc(db, 'workspaces', workspace.id), {
     reportCredits: nextCredits,
+    // Admin adjustments are pack credits (never expire); monthly stays a part of the total
+    ...(workspace.monthlyCredits ? { monthlyCredits: Math.min(workspace.monthlyCredits, nextCredits) } : {}),
     updatedAt: serverTimestamp(),
   });
   batch.set(doc(db, 'workspaces', workspace.id, 'creditLedger', makeId('led')), {
@@ -1669,6 +1724,175 @@ export async function adminAdjustWorkspaceCredits(
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `workspaces/${workspace.id}`);
+  }
+}
+
+/** Admin: start (or extend) a monthly subscription by hand, e.g. a free month or a test account. */
+export async function adminGrantMonthlySubscription(
+  workspace: Workspace,
+  days: number,
+  monthlyCreditsToAdd: number,
+  adminUid: string
+): Promise<void> {
+  const now = Date.now();
+  const status = getSubscriptionStatus(workspace, [], now);
+  const expiredDrop = status.expiredMonthlyCredits;
+  const add = Math.max(0, Math.round(monthlyCreditsToAdd));
+  const periodStart = status.isSubscriber && workspace.monthlyCreditsExpireAt ? status.expiresAtMs : now;
+  const periodEnd = periodStart + Math.max(1, Math.round(days)) * 24 * 60 * 60 * 1000;
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'workspaces', workspace.id), {
+    reportCredits: Math.max(0, (workspace.reportCredits || 0) - expiredDrop) + add,
+    monthlyCredits: status.monthlyCredits + add,
+    monthlyCreditsExpireAt: Timestamp.fromMillis(periodEnd),
+    subscriptionExpiresAt: new Date(periodEnd).toISOString().slice(0, 10),
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'workspaces', workspace.id, 'creditLedger', makeId('led')), {
+    workspaceId: workspace.id,
+    reportId: '',
+    type: 'admin_adjustment',
+    delta: add - expiredDrop,
+    description: `اشتراك شهري من الإدارة حتى ${new Date(periodEnd).toISOString().slice(0, 10)}${add ? ` (+${add} تقرير شهري)` : ''}`,
+    actorUid: adminUid,
+    createdAt: serverTimestamp(),
+  });
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `workspaces/${workspace.id}`);
+  }
+}
+
+/** Admin: end the monthly subscription now (its unused monthly reports expire). */
+export async function adminEndMonthlySubscription(workspace: Workspace, adminUid: string): Promise<void> {
+  const monthly = Math.min(workspace.reportCredits || 0, workspace.monthlyCredits || 0);
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'workspaces', workspace.id), {
+    reportCredits: Math.max(0, (workspace.reportCredits || 0) - monthly),
+    monthlyCredits: 0,
+    monthlyCreditsExpireAt: Timestamp.fromMillis(Date.now() - 1000),
+    subscriptionExpiresAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'workspaces', workspace.id, 'creditLedger', makeId('led')), {
+    workspaceId: workspace.id,
+    reportId: '',
+    type: 'monthly_expired',
+    delta: -monthly,
+    description: 'إنهاء الاشتراك الشهري من الإدارة',
+    actorUid: adminUid,
+    createdAt: serverTimestamp(),
+  });
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `workspaces/${workspace.id}`);
+  }
+}
+
+// ==================== COMPANY BRANDING + TEAM (subscribers) ====================
+
+/** Owner: company logo + name shown on the report cover while subscribed. */
+export async function saveWorkspaceBranding(
+  workspaceId: string,
+  branding: { companyLogoDataUrl?: string; companyName?: string }
+): Promise<void> {
+  const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (branding.companyLogoDataUrl !== undefined) payload.companyLogoDataUrl = branding.companyLogoDataUrl.slice(0, 300000);
+  if (branding.companyName !== undefined) payload.companyName = branding.companyName.trim().slice(0, 80);
+  try {
+    await updateDoc(doc(db, 'workspaces', workspaceId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `workspaces/${workspaceId}`);
+  }
+}
+
+export interface WorkspaceMemberInfo {
+  uid: string;
+  role: WorkspaceRole;
+  fullName?: string;
+  email?: string;
+}
+
+/** Owner: invite an inspector by email. They join from their own account («دعوات الفريق»). */
+export async function inviteWorkspaceMember(workspace: Workspace, email: string): Promise<void> {
+  const clean = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) throw new Error('اكتب إيميل صحيح.');
+  if ((workspace.invitedEmails || []).includes(clean)) throw new Error('هذا الإيميل مدعو من قبل.');
+  try {
+    await updateDoc(doc(db, 'workspaces', workspace.id), {
+      invitedEmails: arrayUnion(clean),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `workspaces/${workspace.id}`);
+  }
+}
+
+export async function cancelWorkspaceInvite(workspaceId: string, email: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'workspaces', workspaceId), {
+      invitedEmails: arrayRemove(email),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `workspaces/${workspaceId}`);
+  }
+}
+
+export async function removeWorkspaceMember(workspace: Workspace, memberUid: string): Promise<void> {
+  if (memberUid === workspace.ownerId) throw new Error('ما تقدر تحذف صاحب الحساب.');
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'workspaces', workspace.id), {
+    memberIds: arrayRemove(memberUid),
+    [`memberRoles.${memberUid}`]: deleteField(),
+    updatedAt: serverTimestamp(),
+  });
+  batch.delete(doc(db, 'workspaces', workspace.id, 'members', memberUid));
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `workspaces/${workspace.id}`);
+  }
+}
+
+/** Invitee: join the team workspace and make it the active one. */
+export async function acceptWorkspaceInvite(workspace: Workspace, profile: UserProfile, email: string): Promise<void> {
+  const clean = email.trim().toLowerCase();
+  if ((workspace.memberIds || []).length >= (workspace.maxMembers || 1)) {
+    throw new Error('الفريق مكتمل. اطلب من صاحب الحساب يرفع عدد الفاحصين في اشتراكه.');
+  }
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'workspaces', workspace.id), {
+    memberIds: arrayUnion(profile.uid),
+    [`memberRoles.${profile.uid}`]: 'inspector',
+    invitedEmails: arrayRemove(clean),
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(doc(db, 'workspaces', workspace.id, 'members', profile.uid), {
+    uid: profile.uid,
+    role: 'inspector',
+    fullName: profile.fullName,
+    email: clean,
+    joinedAt: serverTimestamp(),
+  });
+  batch.update(doc(db, 'users', profile.uid), {
+    activeWorkspaceId: workspace.id,
+    updatedAt: serverTimestamp(),
+  });
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `workspaces/${workspace.id}`);
+  }
+}
+
+export async function setActiveWorkspace(uid: string, workspaceId: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'users', uid), { activeWorkspaceId: workspaceId, updatedAt: serverTimestamp() });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
   }
 }
 

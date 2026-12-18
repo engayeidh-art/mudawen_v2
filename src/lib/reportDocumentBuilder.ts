@@ -48,6 +48,9 @@ export interface NormalizedReportMeta {
   engineerPhone: string;
   engineerSpecialty: string;
   reportTextDefaults?: ReportTextDefaults;
+  /** Company logo + name on the cover (subscribers only). */
+  companyLogoUrl?: string;
+  companyName?: string;
 }
 
 export interface NumberedPhoto {
@@ -145,7 +148,8 @@ export function formatLocationLabel(floor: string, room: string): string {
 
 export function normalizeInspectionReportMeta(
   report: InspectionReport,
-  profile: UserProfile
+  profile: UserProfile,
+  branding?: { companyLogoUrl?: string; companyName?: string }
 ): NormalizedReportMeta {
   return {
     id: report.id,
@@ -172,6 +176,8 @@ export function normalizeInspectionReportMeta(
     engineerPhone: report.engineerSnapshot?.phone || profile.phone,
     engineerSpecialty: report.engineerSnapshot?.specialty || profile.specialty || 'هندسة مدنية',
     reportTextDefaults: report.reportTextDefaults,
+    companyLogoUrl: branding?.companyLogoUrl || undefined,
+    companyName: branding?.companyName || undefined,
   };
 }
 
@@ -201,6 +207,8 @@ export function normalizePublicReportMeta(report: PublicReport): NormalizedRepor
     engineerPhone: report.engineerPhone || '',
     engineerSpecialty: report.engineerSpecialty || 'هندسة مدنية',
     reportTextDefaults: report.reportTextDefaults,
+    companyLogoUrl: report.companyLogoDataUrl || undefined,
+    companyName: report.companyName || undefined,
   };
 }
 

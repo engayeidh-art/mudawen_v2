@@ -88,6 +88,7 @@ import {
   normalizeSection,
 } from '../data/notesLibraryV5';
 import { useShowAllLibrary } from '../lib/customization';
+import { getSubscriptionStatus, useIsSubscriber } from '../lib/subscription';
 import {
   MAX_DEFECT_PHOTOS,
   addDefectToReport,
@@ -1717,6 +1718,8 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     }
   }, [report.creditConsumed, report.id, report.reportTextDefaults, profile.reportTextDefaults, workspace.id]);
 
+  // Company logo on the cover: subscribers only (lib/subscription.ts)
+  const isSubscriber = useIsSubscriber();
   const normalizedReportMeta = useMemo(
     () =>
       normalizeInspectionReportMeta(
@@ -1729,9 +1732,21 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
             ? profile.reportTextDefaults || report.reportTextDefaults
             : report.reportTextDefaults,
         },
-        profile
+        profile,
+        isSubscriber
+          ? { companyLogoUrl: workspace.companyLogoDataUrl, companyName: workspace.companyName }
+          : undefined
       ),
-    [report, groupingMode, propDraft.followUpDate, propDraft.summaryNote, profile]
+    [
+      report,
+      groupingMode,
+      propDraft.followUpDate,
+      propDraft.summaryNote,
+      profile,
+      isSubscriber,
+      workspace.companyLogoDataUrl,
+      workspace.companyName,
+    ]
   );
 
   const handleDownloadPlatformZip = async () => {
@@ -2422,7 +2437,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  {!report.creditConsumed && workspace.reportCredits < 1 ? (
+                  {!report.creditConsumed && getSubscriptionStatus(workspace).usableCredits < 1 ? (
                     <button
                       type="button"
                       onClick={onNavigateBilling}
