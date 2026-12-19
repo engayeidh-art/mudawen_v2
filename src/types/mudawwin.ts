@@ -1,4 +1,4 @@
-import { Timestamp } from 'firebase/firestore';
+import { Timestamp } from '../lib/db';
 
 export type WorkspaceRole = 'owner' | 'inspector' | 'reviewer';
 export type WorkspaceType = 'solo' | 'office';

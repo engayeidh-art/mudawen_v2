@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { collection, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
+import { collection, db, limit, onSnapshot, orderBy, query, where } from '../lib/db';
 import { Building, Check, Copy, CreditCard, Landmark, ReceiptText, Tag, X } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   CreditLedgerEntry,
   PaymentRequest,

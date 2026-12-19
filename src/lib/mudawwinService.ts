@@ -1,11 +1,14 @@
 import {
+  callWorkerApi,
   collection,
+  db,
   deleteDoc,
   doc,
   DocumentData,
   getDoc,
   getDocs,
   limit,
+  notifyWriteRefresh,
   orderBy,
   query,
   Query,
@@ -18,8 +21,8 @@ import {
   waitForPendingWrites,
   where,
   writeBatch,
-} from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
+} from './db';
+import { handleFirestoreError, OperationType } from './firebase';
 import {
   ActionType,
   ClientRecord,
@@ -50,6 +53,7 @@ import {
 } from '../data/sbcCatalog';
 import {
   DEFAULT_NOTES_LIBRARY_V5,
+  LIBRARY_UPDATE_IDS,
   actionTypeToLegacySeverity,
   getDefectActionType,
   getDefectFindingType,
@@ -869,134 +873,50 @@ export async function issueOrReissueReport(params: {
     updatedAt: serverTimestamp(),
   });
 
-  const publicVerificationPayload = {
-    verifyCode,
-    workspaceId: workspace.id,
-    reportId: report.id,
-    engineerName: engineerSnapshot.fullName,
-    firstIssuedAt,
-    isValid: true,
-    updatedAt: serverTimestamp(),
-  };
+  const ledgerId = makeId('led');
+  const ledgerDescription = isFirstIssue
+    ? `أول إصدار للتقرير: ${report.title.slice(0, 80)} (${verifyCode})`
+    : `إعادة إصدار مجانية (الإصدار ${nextRevision}): ${report.title.slice(0, 80)}`;
 
-  const publicRef = doc(db, 'publicReports', verifyCode);
-  const publicVerifyRef = doc(db, 'publicVerifications', verifyCode);
-  const reportRef = doc(db, 'workspaces', workspace.id, 'reports', report.id);
-  const ledgerRef = doc(db, 'workspaces', workspace.id, 'creditLedger', makeId('led'));
-
-  // On re-issue, check if publicVerifications already exists so members only update allowed keys ['isValid', 'updatedAt']
-  let existingPublicVerify = false;
-  if (!isFirstIssue) {
-    try {
-      const pvSnap = await getDoc(publicVerifyRef);
-      existingPublicVerify = pvSnap.exists();
-    } catch {
-      existingPublicVerify = true;
-    }
-  }
-
-  const batch = writeBatch(db);
-
-  if (isFirstIssue) {
-    // 1. Decrement workspace credits by exactly 1 (validated server-side via rules)
-    batch.update(doc(db, 'workspaces', workspace.id), {
-      reportCredits: workspace.reportCredits - 1,
-      updatedAt: serverTimestamp(),
-    });
-    // 2. Create public client report + minimal PII-free public verification certificate
-    batch.set(publicRef, publicDocPayload);
-    batch.set(publicVerifyRef, publicVerificationPayload);
-    // 3. Mark report published, synchronize exact locked fields for getAfter equality checks, & lock creditConsumed = true permanently
-    batch.update(reportRef, {
-      ...normalizedLocked,
-      status: 'published',
-      verifyCode,
-      creditConsumed: true,
-      revisionNumber: 1,
-      firstIssuedAt,
-      lastReissuedAt: nowIso,
-      engineerSnapshot,
-      defectCount: defects.length,
-      criticalCount,
-      resolvedCount,
-      groupingMode: report.groupingMode || 'room',
-      inspectedCleanRooms: report.inspectedCleanRooms || [],
-      updatedAt: serverTimestamp(),
-    });
-    // 4. Record -1 in immutable ledger
-    batch.set(ledgerRef, {
-      workspaceId: workspace.id,
-      reportId: report.id,
-      type: 'initial_publish',
-      delta: -1,
-      description: `أول إصدار للتقرير: ${report.title.slice(0, 80)} (${verifyCode})`,
-      actorUid: profile.uid,
-      createdAt: serverTimestamp(),
-    });
-  } else {
-    // FREE RE-ISSUE: workspace.reportCredits is NOT touched & locked client/property fields are NOT modified!
-    batch.update(
-      publicRef,
-      cleanPayload({
-        followUpDate: report.followUpDate || '',
-        groupingMode: report.groupingMode || 'room',
-        inspectedCleanRooms: report.inspectedCleanRooms || [],
-        summaryNote: report.summaryNote || '',
-        followUpVisits: report.followUpVisits || [],
-        revisionNumber: nextRevision,
-        lastReissuedAt: nowIso,
-        engineerName: engineerSnapshot.fullName,
-        engineerSceNumber: engineerSnapshot.sceNumber,
-        engineerPhone: engineerSnapshot.phone,
-        engineerSpecialty: engineerSnapshot.specialty,
-        officeName: engineerSnapshot.officeName,
-        defectCount: defects.length,
-        criticalCount,
-        resolvedCount,
-        isValid: true,
-        updatedAt: serverTimestamp(),
-      })
-    );
-    if (existingPublicVerify) {
-      batch.update(publicVerifyRef, {
-        isValid: true,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      batch.set(publicVerifyRef, publicVerificationPayload);
-    }
-    batch.update(reportRef, {
-      status: 'published',
-      revisionNumber: nextRevision,
-      lastReissuedAt: nowIso,
-      engineerSnapshot,
-      defectCount: defects.length,
-      criticalCount,
-      resolvedCount,
-      groupingMode: report.groupingMode || 'room',
-      inspectedCleanRooms: report.inspectedCleanRooms || [],
-      updatedAt: serverTimestamp(),
-    });
-    batch.set(ledgerRef, {
-      workspaceId: workspace.id,
-      reportId: report.id,
-      type: 'reissue_free',
-      delta: 0,
-      description: `إعادة إصدار مجانية (الإصدار ${nextRevision}): ${report.title.slice(0, 80)}`,
-      actorUid: profile.uid,
-      createdAt: serverTimestamp(),
-    });
-  }
-
+  let issuedResult: { verifyCode: string; revisionNumber: number; creditDeducted: number };
   try {
-    await batch.commit();
+    issuedResult = await callWorkerApi<{
+      verifyCode: string;
+      revisionNumber: number;
+      creditDeducted: number;
+    }>('/api/reports/issue', {
+      workspaceId: workspace.id,
+      reportId: report.id,
+      verifyCode,
+      normalizedLocked,
+      publicDocPayload,
+      engineerSnapshot,
+      defectCount: defects.length,
+      criticalCount,
+      resolvedCount,
+      groupingMode: report.groupingMode || 'room',
+      inspectedCleanRooms: report.inspectedCleanRooms || [],
+      ledgerId,
+      ledgerDescription,
+    });
+    notifyWriteRefresh([
+      `workspaces/${workspace.id}`,
+      `workspaces/${workspace.id}/reports/${report.id}`,
+      `workspaces/${workspace.id}/creditLedger/${ledgerId}`,
+      `publicReports/${issuedResult.verifyCode}`,
+      `publicVerifications/${issuedResult.verifyCode}`,
+    ]);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `workspaces/${workspace.id}/reports/${report.id}`);
   }
 
+  const finalVerifyCode = issuedResult.verifyCode || verifyCode;
+  const finalRevision = issuedResult.revisionNumber || nextRevision;
+  const finalCreditDeducted = issuedResult.creditDeducted ?? (isFirstIssue ? 1 : 0);
+
   // Sync public defects & independent compressed media docs for client portal viewing (chunked safely < 500 ops/batch)
   try {
-    const existingPubDefects = await getDocs(collection(db, 'publicReports', verifyCode, 'defects'));
+    const existingPubDefects = await getDocs(collection(db, 'publicReports', finalVerifyCode, 'defects'));
     const currentIds = new Set(defects.map((d) => d.id));
     const ops: Array<(b: ReturnType<typeof writeBatch>) => void> = [];
 
@@ -1007,7 +927,7 @@ export async function issueOrReissueReport(params: {
     }
 
     for (const d of defects) {
-      const pubDefRef = doc(db, 'publicReports', verifyCode, 'defects', d.id);
+      const pubDefRef = doc(db, 'publicReports', finalVerifyCode, 'defects', d.id);
       const allPhotos = getDefectPhotos(d).slice(0, MAX_DEFECT_PHOTOS);
       const normalizedSec = getDefectSection(d);
       const normalizedAct = getDefectActionType(d);
@@ -1108,7 +1028,7 @@ export async function issueOrReissueReport(params: {
           }
         }
         if (dataUrl) {
-          await setDoc(doc(db, 'publicReports', verifyCode, 'media', slot.id), {
+          await setDoc(doc(db, 'publicReports', finalVerifyCode, 'media', slot.id), {
             workspaceId: workspace.id,
             reportId: report.id,
             dataUrl,
@@ -1123,9 +1043,9 @@ export async function issueOrReissueReport(params: {
   }
 
   return {
-    verifyCode,
-    revisionNumber: nextRevision,
-    creditDeducted: isFirstIssue ? 1 : 0,
+    verifyCode: finalVerifyCode,
+    revisionNumber: finalRevision,
+    creditDeducted: finalCreditDeducted,
   };
 }
 
@@ -1477,32 +1397,28 @@ export async function adminApproveBankTransfer(
     ? `${adminNote.trim() ? `${adminNote.trim()} | ` : ''}تم الاعتماد بالرصيد المعتمد من الباقة (${grantedCredits} بدلاً من ${request.creditsToAdd} في الطلب)`.slice(0, 500)
     : adminNote.trim().slice(0, 500);
 
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'paymentRequests', request.id), {
-    status: 'approved',
-    adminNote: finalAdminNote,
-    updatedAt: serverTimestamp(),
-  });
-  batch.update(wsRef, {
-    planId: plan.id,
-    planName: plan.name,
-    reportCredits: (ws.reportCredits || 0) + grantedCredits,
-    maxMembers: Math.max(ws.maxMembers || 1, resolved.authoritativeMaxMembers),
-    subscriptionExpiresAt: expiresDate.toISOString().slice(0, 10),
-    updatedAt: serverTimestamp(),
-  });
-  batch.set(doc(db, 'workspaces', request.workspaceId, 'creditLedger', makeId('led')), {
-    workspaceId: request.workspaceId,
-    reportId: '',
-    type: 'purchase_approved',
-    delta: grantedCredits,
-    description: `تأكيد حوالة بنكية (${plan.name}${cleanCode && matchedOffer ? ` + ${cleanCode}` : ''}) — مرجع ${request.transferReference}`,
-    actorUid: adminUid,
-    createdAt: serverTimestamp(),
-  });
+  const ledgerId = makeId('led');
+  const ledgerDescription = `تأكيد حوالة بنكية (${plan.name}${cleanCode && matchedOffer ? ` + ${cleanCode}` : ''}) — مرجع ${request.transferReference}`;
 
   try {
-    await batch.commit();
+    await callWorkerApi('/api/admin/credits', {
+      action: 'approve_payment',
+      requestId: request.id,
+      workspaceId: request.workspaceId,
+      planId: plan.id,
+      planName: plan.name,
+      grantedCredits,
+      maxMembers: Math.max(ws.maxMembers || 1, resolved.authoritativeMaxMembers),
+      subscriptionExpiresAt: expiresDate.toISOString().slice(0, 10),
+      adminNote: finalAdminNote,
+      ledgerId,
+      ledgerDescription,
+    });
+    notifyWriteRefresh([
+      `paymentRequests/${request.id}`,
+      `workspaces/${request.workspaceId}`,
+      `workspaces/${request.workspaceId}/creditLedger/${ledgerId}`,
+    ]);
     return {
       grantedCredits,
       requestedCredits: request.creditsToAdd,
@@ -1611,6 +1527,7 @@ export async function adminSaveNotesLibrary(
       version: (library.version || 'v5').slice(0, 60),
       spaceTypes: library.spaceTypes.slice(0, 20),
       components: library.components.slice(0, 150),
+      appliedUpdates: LIBRARY_UPDATE_IDS,
       updatedBy: adminUid.slice(0, 128),
       updatedAt: serverTimestamp(),
     });
@@ -1667,25 +1584,21 @@ export async function adminAdjustWorkspaceCredits(
   workspace: Workspace,
   delta: number,
   reason: string,
-  adminUid: string
+  _adminUid: string
 ): Promise<void> {
-  const nextCredits = Math.max(0, (workspace.reportCredits || 0) + delta);
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'workspaces', workspace.id), {
-    reportCredits: nextCredits,
-    updatedAt: serverTimestamp(),
-  });
-  batch.set(doc(db, 'workspaces', workspace.id, 'creditLedger', makeId('led')), {
-    workspaceId: workspace.id,
-    reportId: '',
-    type: 'admin_adjustment',
-    delta,
-    description: reason.trim().slice(0, 240) || 'تعديل رصيد إداري من مالك المنصة',
-    actorUid: adminUid,
-    createdAt: serverTimestamp(),
-  });
+  const ledgerId = makeId('led');
   try {
-    await batch.commit();
+    await callWorkerApi('/api/admin/credits', {
+      action: 'adjust',
+      workspaceId: workspace.id,
+      delta,
+      reason: reason.trim().slice(0, 240) || 'تعديل رصيد إداري من مالك المنصة',
+      ledgerId,
+    });
+    notifyWriteRefresh([
+      `workspaces/${workspace.id}`,
+      `workspaces/${workspace.id}/creditLedger/${ledgerId}`,
+    ]);
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `workspaces/${workspace.id}`);
   }

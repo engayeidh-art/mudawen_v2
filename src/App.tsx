@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
-import { collection, doc, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
+import { collection, db, doc, limit, onSnapshot, orderBy, query, where } from './lib/db';
 import {
   BookOpen,
   CreditCard,
@@ -14,7 +14,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { auth, db, handleFirestoreError, OperationType } from './lib/firebase';
+import { auth, handleFirestoreError, OperationType } from './lib/firebase';
 import {
   ClientRecord,
   InspectionReport,
@@ -26,7 +26,7 @@ import {
   UserProfile,
   Workspace,
 } from './types/mudawwin';
-import { DEFAULT_NOTES_LIBRARY_V5, normalizeLoadedLibrary } from './data/notesLibraryV5';
+import { DEFAULT_NOTES_LIBRARY_V5, loadSavedLibraryWithUpdates } from './data/notesLibraryV5';
 import {
   checkIsPlatformAdmin,
   ensurePlatformDefaultsSeeded,
@@ -309,7 +309,7 @@ function MudawwinAppShell() {
       doc(db, 'platformSettings', 'notes_library'),
       (snap) => {
         if (snap.exists()) {
-          setNotesLibrary(normalizeLoadedLibrary(snap.data()));
+          setNotesLibrary(loadSavedLibraryWithUpdates(snap.data()));
         } else {
           setNotesLibrary(DEFAULT_NOTES_LIBRARY_V5);
         }

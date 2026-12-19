@@ -8,17 +8,18 @@
 
 import {
   collection,
+  db,
   deleteDoc,
   documentId,
   getDocs,
   limit,
   orderBy,
   query,
+  Query,
   startAfter,
   QueryDocumentSnapshot,
   DocumentData,
-} from 'firebase/firestore';
-import { db } from './firebase';
+} from './db';
 import { dataUrlToBlob } from './photoVault';
 import { CloudMediaError, cloudMediaSize, uploadMediaToCloud } from './mediaStore';
 
@@ -104,7 +105,7 @@ export async function moveFirestoreMediaToR2(opts: MediaMoveOptions): Promise<Me
     for (;;) {
       if (opts.shouldStop()) throw new StopMove('أوقفت النقل. تقدر تكمّل من نفس المكان.');
       const base = collection(db, path[0], ...path.slice(1));
-      const q = last
+      const q: Query<DocumentData> = last
         ? query(base, orderBy(documentId()), startAfter(last), limit(PAGE_SIZE))
         : query(base, orderBy(documentId()), limit(PAGE_SIZE));
       const page = await getDocs(q);

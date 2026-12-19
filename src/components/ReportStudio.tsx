@@ -1,6 +1,6 @@
 import { VoiceNotePlayer } from './VoiceNotePlayer';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { collection, onSnapshot, orderBy, query } from 'firebase/firestore';
+import { collection, db, onSnapshot, orderBy, query } from '../lib/db';
 import {
   AlertTriangle,
   Archive,
@@ -38,7 +38,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   ActionType,
   DefectItem,

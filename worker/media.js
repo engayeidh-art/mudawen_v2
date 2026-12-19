@@ -103,18 +103,7 @@ export async function verifyFirebaseIdToken(token, env, fetchImpl = fetch) {
   return ok ? claims : null;
 }
 
-// ---- Firestore lookups (cached) -------------------------------------------
-
-function firestoreDocUrl(env, path) {
-  return (
-    'https://firestore.googleapis.com/v1/projects/' +
-    encodeURIComponent(env.FIREBASE_PROJECT_ID) +
-    '/databases/' +
-    encodeURIComponent(env.FIRESTORE_DATABASE_ID || '(default)') +
-    '/documents/' +
-    path
-  );
-}
+// ---- D1 lookups (cached) ----------------------------------------------------
 
 function cacheKey(kind, a, b) {
   return new Request('https://mudawen-media.internal/' + kind + '/' + encodeURIComponent(a) + '/' + encodeURIComponent(b || ''));
@@ -145,10 +134,10 @@ async function cachePut(cache, key, value, ttlS) {
 }
 
 /**
- * 'member' | 'denied' | 'unavailable'. Reads workspaces/<ws> with the user's own token
- * (so Firestore's own rules decide) and remembers a yes for 6 hours.
+ * 'member' | 'denied' | 'unavailable'. Reads workspaces/<ws>.memberIds (and admins/<uid>)
+ * from D1 and remembers a yes for 6 hours.
  */
-async function checkMembership(claims, token, workspaceId, env, ctx, deps) {
+async function checkMembership(claims, _token, workspaceId, env, ctx, deps) {
   if (claims.email_verified === true && ADMIN_EMAILS.includes(String(claims.email || '').toLowerCase())) {
     return 'member';
   }
@@ -156,25 +145,40 @@ async function checkMembership(claims, token, workspaceId, env, ctx, deps) {
   const hit = await cacheGet(deps.cache, key);
   if (hit && hit.member === true) return 'member';
 
-  let res;
+  if (!env.DB) return 'unavailable';
+
+  let row;
   try {
-    res = await deps.fetch(
-      firestoreDocUrl(env, 'workspaces/' + encodeURIComponent(workspaceId)) + '?mask.fieldPaths=memberIds',
-      { headers: { authorization: 'Bearer ' + token } }
-    );
+    row = await env.DB
+      .prepare('SELECT data FROM docs WHERE path = ?')
+      .bind('workspaces/' + workspaceId)
+      .first();
   } catch {
     return 'unavailable';
   }
-  if (res.status === 403 || res.status === 404) return 'denied';
-  if (!res.ok) return 'unavailable'; // 429 quota, 5xx …
-  let body;
-  try {
-    body = await res.json();
-  } catch {
-    return 'unavailable';
+
+  let member = false;
+  if (row && typeof row.data === 'string') {
+    try {
+      const ws = JSON.parse(row.data);
+      member = Array.isArray(ws?.memberIds) && ws.memberIds.includes(claims.sub);
+    } catch {
+      member = false;
+    }
   }
-  const values = body?.fields?.memberIds?.arrayValue?.values || [];
-  const member = values.some((v) => v && v.stringValue === claims.sub);
+
+  if (!member && claims.email_verified === true) {
+    try {
+      const adminRow = await env.DB
+        .prepare('SELECT 1 AS ok FROM docs WHERE path = ?')
+        .bind('admins/' + claims.sub)
+        .first();
+      if (adminRow) member = true;
+    } catch {
+      return 'unavailable';
+    }
+  }
+
   if (!member) return 'denied';
   const put = cachePut(deps.cache, key, { member: true }, MEMBER_TTL_S);
   if (ctx && ctx.waitUntil) ctx.waitUntil(put);
@@ -182,25 +186,33 @@ async function checkMembership(claims, token, workspaceId, env, ctx, deps) {
   return 'member';
 }
 
-/** { workspaceId, reportId } of a published client report, or null. Public read, cached a day. */
+/** { workspaceId, reportId } of a published client report, or null. Public read from D1, cached a day. */
 async function lookupPublicReport(code, env, ctx, deps) {
   const key = cacheKey('pub', code);
   const hit = await cacheGet(deps.cache, key);
   if (hit && hit.workspaceId && hit.reportId) return hit;
-  let res;
+
+  if (!env.DB) return { unavailable: true };
+
+  let row;
   try {
-    res = await deps.fetch(
-      firestoreDocUrl(env, 'publicReports/' + encodeURIComponent(code)) +
-        '?mask.fieldPaths=workspaceId&mask.fieldPaths=reportId'
-    );
+    row = await env.DB
+      .prepare('SELECT data FROM docs WHERE path = ?')
+      .bind('publicReports/' + code)
+      .first();
   } catch {
     return { unavailable: true };
   }
-  if (res.status === 403 || res.status === 404) return null;
-  if (!res.ok) return { unavailable: true };
-  const body = await res.json().catch(() => null);
-  const workspaceId = body?.fields?.workspaceId?.stringValue;
-  const reportId = body?.fields?.reportId?.stringValue;
+  if (!row || typeof row.data !== 'string') return null;
+
+  let body;
+  try {
+    body = JSON.parse(row.data);
+  } catch {
+    return null;
+  }
+  const workspaceId = body?.workspaceId;
+  const reportId = body?.reportId;
   if (!workspaceId || !reportId || !ID_RE.test(workspaceId) || !ID_RE.test(reportId)) return null;
   const value = { workspaceId, reportId };
   const put = cachePut(deps.cache, key, value, PUBLIC_REPORT_TTL_S);
