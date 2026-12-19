@@ -1015,7 +1015,6 @@ async function enqueueAndCommitOps(ops: WireOp[]): Promise<void> {
 
 // ==================== ACTIVE onSnapshot REGISTRY ====================
 
-const POLL_INTERVAL_MS = 30_000;
 
 interface ActiveListener {
   kind: 'doc' | 'query';
@@ -1030,7 +1029,6 @@ interface ActiveListener {
 const lastVersions = new Map<string, number>();
 
 const activeListeners = new Set<ActiveListener>();
-let pollTimer: ReturnType<typeof setInterval> | null = null;
 let globalHooksInstalled = false;
 
 let versionsInFlight = false;
@@ -1115,10 +1113,8 @@ function ensureGlobalHooks(): void {
     }
   });
 
-  pollTimer = setInterval(() => {
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-    refreshAllListeners();
-  }, POLL_INTERVAL_MS);
+  // No timed polling: each engineer works on their own reports, so data loads when a screen
+  // opens and again when the app comes back to the front or online, and each change saves at once.
 }
 
 // ==================== PUBLIC FIRESTORE-COMPATIBLE READ/WRITE API ====================
@@ -1565,5 +1561,4 @@ export function getPendingOutboxCount(): number {
   return total;
 }
 
-// Keep pollTimer referenced cleanly
-void pollTimer;
+
