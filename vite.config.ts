@@ -67,7 +67,7 @@ export default defineConfig(() => {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           // Google sign-in helper pages (/__/auth/...) and old-app paths are
           // served by the Cloudflare worker, never by the app shell.
-          navigateFallbackDenylist: [/^\/__\//, /^\/\.well-known\//, /^\/api(\/|$)/, /^\/r\//],
+          navigateFallbackDenylist: [/^\/import(\.html)?$/, /^\/__\//, /^\/\.well-known\//, /^\/api(\/|$)/, /^\/r\//],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -123,6 +123,15 @@ export default defineConfig(() => {
         },
       },
     ],
+    build: {
+      rollupOptions: {
+        // import.html: one-time data copy tool for the platform admin (not part of the app).
+        input: {
+          main: path.resolve(__dirname, 'index.html'),
+          import: path.resolve(__dirname, 'import.html'),
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

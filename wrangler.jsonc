@@ -27,8 +27,8 @@
       "FIREBASE_PROJECT_ID": "mudawen-f8185",
       "FIRESTORE_DATABASE_ID": "ai-studio-0c0dae57-1534-45e8-a81d-824e4b201f87"
     },
-    // Previews write test photos to a separate bucket, never the live one.
-    "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "mudawen-media-preview" }],
+    // Previews use the live photo bucket and the same D1 database: this preview is the next live version.
+    "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "mudawen-media" }],
     "d1_databases": [{ "binding": "DB", "database_name": "mudawen-db", "database_id": "f2ea220a-4cfc-4f5d-b7df-16549cbdbf45" }]
   },
   "services": [{ "binding": "OLD", "service": "home-inspector-v3" }]
