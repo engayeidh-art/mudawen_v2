@@ -134,9 +134,11 @@ export async function runFirestoreImport(
     await post(docs);
   }
 
-  async function add(path: string, raw: DocumentData, fallbackMs: number) {
+  async function add(path: string, raw: DocumentData, fallbackMs: number, forceNewest = false) {
     const plain = remap.value((toPlain(raw) || {}) as Plain) as { [k: string]: Plain };
-    const { updatedAt, createdAt } = rowTimes(plain, fallbackMs);
+    const t = rowTimes(plain, fallbackMs);
+    const updatedAt = forceNewest ? Date.now() : t.updatedAt;
+    const createdAt = t.createdAt;
     const size = approxBytes(plain);
     if (queue.length && (queue.length >= BATCH_DOCS || queueBytes + size > BATCH_BYTES)) await flush();
     queue.push({ path: remap.path(path), data: plain, updatedAt, createdAt });
@@ -295,7 +297,10 @@ export async function runFirestoreImport(
 
       p.phase = `${tag}: الحسابات والإعدادات`;
       emit();
-      for (const u of usersBy[si]) await add('users/' + u.id, u.data(), fb);
+      // The admin's profile on the test link was typed in fresh; his live profile (current
+      // database) is the right one, so it replaces it. His workspace stays the Cloudflare one.
+      const isCurrent = si === dbs.length - 1;
+      for (const u of usersBy[si]) await add('users/' + u.id, u.data(), fb, isCurrent && u.id === auth.currentUser.uid);
       for (const name of TOP_PLAIN) {
         await forEachDoc(s.db, [name], (d) => add(`${name}/${d.id}`, d.data(), fb));
       }
