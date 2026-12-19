@@ -143,6 +143,22 @@ export async function runFirestoreImport(
     queueBytes += size;
   }
 
+  async function d1Get(path: string): Promise<Record<string, unknown> | null> {
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) return null;
+    try {
+      const res = await fetch('/api/db/get', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ path }),
+      });
+      const body = (await res.json().catch(() => null)) as { exists?: boolean; data?: Record<string, unknown> } | null;
+      return body?.exists && body.data ? body.data : null;
+    } catch {
+      return null;
+    }
+  }
+
   // ---- reading Firestore ----
   async function readPage(db: Firestore, segs: string[], after: QueryDocumentSnapshot<DocumentData> | null) {
     if (shouldStop()) throw new Stop('أوقفت النقل. تقدر تشغّله مرة ثانية ويكمّل.');
@@ -250,6 +266,25 @@ export async function runFirestoreImport(
         newWorkspace: to,
         oldCredits: typeof credits === 'number' ? credits : null,
       });
+    }
+    // 2) The admin already works in a workspace on Cloudflare (made on the test link, holds a
+    //    report issued there). Keep that one as his workspace and bring his Google ones into it.
+    const me = auth.currentUser.uid;
+    const d1Me = await d1Get('users/' + me);
+    const d1Ws = typeof d1Me?.activeWorkspaceId === 'string' ? (d1Me.activeWorkspaceId as string) : '';
+    if (d1Ws) {
+      for (let si = 0; si < dbs.length; si++) {
+        const fsMe = usersBy[si].find((u) => u.id === me)?.data();
+        const fsWs = fsMe?.activeWorkspaceId as string | undefined;
+        if (!fsWs || fsWs === d1Ws || remap.map.has(fsWs)) continue;
+        const wsSnap = await getDoc(doc(dbs[si].db, 'workspaces', fsWs));
+        p.docsRead++;
+        const members = (wsSnap.data()?.memberIds as string[] | undefined) || [];
+        if (wsSnap.exists() && members.length === 1 && members[0] === me) remap.map.set(fsWs, d1Ws);
+      }
+      // Old -> current -> Cloudflare: point every merged workspace straight at the final one.
+      for (const [from, to] of remap.map) if (remap.map.has(to)) remap.map.set(from, remap.map.get(to)!);
+      for (const m of p.merged) m.newWorkspace = remap.map.get(m.oldWorkspace) ?? m.newWorkspace;
     }
     emit();
 
