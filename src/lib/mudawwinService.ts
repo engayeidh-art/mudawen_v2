@@ -53,6 +53,7 @@ import {
 } from '../data/sbcCatalog';
 import {
   DEFAULT_NOTES_LIBRARY_V5,
+  LIBRARY_UPDATE_IDS,
   actionTypeToLegacySeverity,
   getDefectActionType,
   getDefectFindingType,
@@ -1526,6 +1527,7 @@ export async function adminSaveNotesLibrary(
       version: (library.version || 'v5').slice(0, 60),
       spaceTypes: library.spaceTypes.slice(0, 20),
       components: library.components.slice(0, 150),
+      appliedUpdates: LIBRARY_UPDATE_IDS,
       updatedBy: adminUid.slice(0, 128),
       updatedAt: serverTimestamp(),
     });

@@ -26,7 +26,7 @@ import {
   UserProfile,
   Workspace,
 } from './types/mudawwin';
-import { DEFAULT_NOTES_LIBRARY_V5, normalizeLoadedLibrary } from './data/notesLibraryV5';
+import { DEFAULT_NOTES_LIBRARY_V5, loadSavedLibraryWithUpdates } from './data/notesLibraryV5';
 import {
   checkIsPlatformAdmin,
   ensurePlatformDefaultsSeeded,
@@ -309,7 +309,7 @@ function MudawwinAppShell() {
       doc(db, 'platformSettings', 'notes_library'),
       (snap) => {
         if (snap.exists()) {
-          setNotesLibrary(normalizeLoadedLibrary(snap.data()));
+          setNotesLibrary(loadSavedLibraryWithUpdates(snap.data()));
         } else {
           setNotesLibrary(DEFAULT_NOTES_LIBRARY_V5);
         }
