@@ -25,6 +25,7 @@ const MAX_BODY_BYTES = 10 * 1024 * 1024; // 10 MB (supports bulk import / media 
 
 const API_PATHS = new Set([
   '/api/db/get',
+  '/api/db/versions',
   '/api/db/query',
   '/api/db/write',
   '/api/reports/issue',
@@ -996,6 +997,19 @@ function matchesWhere(row, clause) {
 
 // ---- Endpoint handlers ------------------------------------------------------
 
+// Change counters per collection path (numbers only, nothing private). One small read per poll.
+async function handleVersions(body, env) {
+  const keys = Array.isArray(body?.keys) ? body.keys : [];
+  const clean = [...new Set(keys.filter((k) => typeof k === 'string' && k.length > 0 && k.length <= 400))].slice(0, 60);
+  const versions = {};
+  if (clean.length) {
+    const marks = clean.map(() => '?').join(',');
+    const res = await env.DB.prepare(`SELECT key, v FROM coll_versions WHERE key IN (${marks})`).bind(...clean).all();
+    for (const r of res.results || []) versions[r.key] = r.v;
+  }
+  return json(200, { ok: true, versions });
+}
+
 async function handleGet(body, authInfo, env) {
   const parsed = parseDocPath(body?.path);
   if (!parsed) return json(400, { ok: false, error: 'invalid_path' });
@@ -1867,6 +1881,8 @@ export async function handleApi(req, env) {
 
   try {
     switch (pathname) {
+      case '/api/db/versions':
+        return await handleVersions(body, env);
       case '/api/db/get':
         return await handleGet(body, authInfo, env);
       case '/api/db/query':

@@ -1015,26 +1015,60 @@ async function enqueueAndCommitOps(ops: WireOp[]): Promise<void> {
 
 // ==================== ACTIVE onSnapshot REGISTRY ====================
 
-const POLL_INTERVAL_MS = 20_000;
+const POLL_INTERVAL_MS = 30_000;
 
 interface ActiveListener {
   kind: 'doc' | 'query';
   path: string; // doc path or colPath
+  colKey: string; // collection path whose change counter this listener follows
+  seenV?: number; // counter value its data is at least as new as
   emitFromCache: () => Promise<void>;
-  refreshFromServer: () => Promise<void>;
+  refreshFromServer: () => Promise<boolean>; // true when fresh data came back
 }
+
+// Last change counter seen per collection path (from /api/db/versions).
+const lastVersions = new Map<string, number>();
 
 const activeListeners = new Set<ActiveListener>();
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let globalHooksInstalled = false;
 
+let versionsInFlight = false;
+
+// One small request asks which collections changed; only those listeners re-read.
+// If the counters can't be read, every listener re-reads as before.
 function refreshAllListeners(): void {
   if (networkDisabled || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
-  void flushOutbox().then(() => {
-    for (const l of activeListeners) {
-      void l.refreshFromServer();
-    }
-  });
+  if (versionsInFlight) return;
+  versionsInFlight = true;
+  void flushOutbox()
+    .then(async () => {
+      const list = [...activeListeners];
+      if (!list.length) return;
+      const keys = [...new Set(list.map((l) => l.colKey))];
+      let versions: Record<string, number> | null = null;
+      try {
+        const res = await callWorkerApi<{ versions?: Record<string, number> }>('/api/db/versions', { keys });
+        versions = res.versions || {};
+      } catch {
+        versions = null;
+      }
+      for (const l of list) {
+        if (!versions) {
+          void l.refreshFromServer();
+          continue;
+        }
+        const v = Number(versions[l.colKey] || 0);
+        lastVersions.set(l.colKey, v);
+        if (l.seenV === v) continue;
+        void l.refreshFromServer().then((ok) => {
+          if (ok) l.seenV = v;
+        });
+      }
+    })
+    .finally(() => {
+      versionsInFlight = false;
+    });
 }
 
 function notifyListenersForPaths(paths: Set<string>, alsoRefreshFromServer: boolean): void {
@@ -1430,6 +1464,7 @@ export function onSnapshot<T = DocumentData>(
       ? {
           kind: 'doc',
           path: target.path,
+          colKey: getColPathFromDocPath(target.path),
           emitFromCache: async () => {
             if (unsubscribed) return;
             await hydrateOutboxPendingCounts();
@@ -1439,15 +1474,17 @@ export function onSnapshot<T = DocumentData>(
             }
           },
           refreshFromServer: async () => {
-            if (unsubscribed || inFlight) return;
+            if (unsubscribed || inFlight) return false;
             inFlight = true;
             try {
               const snap = await getDoc<T>(target);
               emitDoc(snap);
+              return true;
             } catch (err) {
               if (!unsubscribed && !isTransientError(err) && onError) {
                 onError(err instanceof Error ? err : new Error(String(err)));
               }
+              return false;
             } finally {
               inFlight = false;
             }
@@ -1456,6 +1493,7 @@ export function onSnapshot<T = DocumentData>(
       : {
           kind: 'query',
           path: target.path,
+          colKey: target.path,
           emitFromCache: async () => {
             if (unsubscribed) return;
             const snap = await getDocsFromCache<T>(target);
@@ -1464,11 +1502,12 @@ export function onSnapshot<T = DocumentData>(
             }
           },
           refreshFromServer: async () => {
-            if (unsubscribed || inFlight) return;
+            if (unsubscribed || inFlight) return false;
             inFlight = true;
             try {
               const snap = await getDocs<T>(target);
               emitQuery(snap);
+              return true;
             } catch (err) {
               if (!unsubscribed && isTransientError(err) && lastSig === '') {
                 const snap = await getDocsFromCache<T>(target);
@@ -1476,12 +1515,15 @@ export function onSnapshot<T = DocumentData>(
               } else if (!unsubscribed && !isTransientError(err) && onError) {
                 onError(err instanceof Error ? err : new Error(String(err)));
               }
+              return false;
             } finally {
               inFlight = false;
             }
           },
         };
 
+  // Its first read below is at least as new as the last counter seen for this collection.
+  if (lastVersions.has(listener.colKey)) listener.seenV = lastVersions.get(listener.colKey);
   activeListeners.add(listener);
 
   // 1. Emit cached snapshot immediately so offline screens open instantly
