@@ -758,6 +758,14 @@ export const DEFAULT_NOTES_LIBRARY_V5: NotesLibraryData = {
           description: 'يوجد تفاوت في لون دهان الجدار الخارجي في أحد المواضع.',
           recommendation: 'إعادة دهان الموضع بلون مطابق للجدار حتى يتجانس اللون.',
         },
+        {
+          title: 'فراغ غير معالج في فاصل التمدد',
+          section: 'تشطيبات',
+          actionType: 'لازم',
+          findingType: 'نقص',
+          description: 'فاصل التمدد فيه فراغ غير معبأ.',
+          recommendation: 'تعبئة الفراغ بمادة مرنة مناسبة لفواصل التمدد، وإحكام إغلاقه.',
+        },
       ],
     },
     {
@@ -794,6 +802,14 @@ export const DEFAULT_NOTES_LIBRARY_V5: NotesLibraryData = {
           findingType: 'نقص',
           description: 'أرضية الفناء ممتدة بمساحة كبيرة بدون فواصل تمدد.',
           recommendation: 'يُنصح بعمل فواصل تمدد على مسافات مناسبة وتعبئتها بمادة مرنة.',
+        },
+        {
+          title: 'فراغات في بلاط الإنترلوك',
+          section: 'تشطيبات',
+          actionType: 'تكميلي',
+          findingType: 'عيب',
+          description: 'بلاط الإنترلوك فيه فراغات غير معبأة في أكثر من موقع في الفناء.',
+          recommendation: 'تعبئة جميع الفراغات بقطع إنترلوك مقصوصة بالمقاس أو بمادة تعبئة مناسبة، وإحكام التثبيت.',
         },
       ],
     },
@@ -1918,6 +1934,14 @@ export const DEFAULT_NOTES_LIBRARY_V5: NotesLibraryData = {
           description: 'زجاج الباب مشروخ أو من نوع غير آمن.',
           recommendation: 'يُنصح باستبداله بزجاج آمن.',
         },
+        {
+          title: 'اهتزاز في مقبض الباب',
+          section: 'تشطيبات',
+          actionType: 'تكميلي',
+          findingType: 'خلل',
+          description: 'مقبض الباب غير ثابت ويهتز عند الاستخدام.',
+          recommendation: 'إعادة تثبيت المقبض وإحكام براغيه، أو استبداله إذا كان تالفاً.',
+        },
       ],
     },
     {
@@ -1978,6 +2002,30 @@ export const DEFAULT_NOTES_LIBRARY_V5: NotesLibraryData = {
           findingType: 'عيب',
           description: 'ميول جلسة النافذة الخارجية باتجاه الداخل، فتدخل المياه.',
           recommendation: 'يُنصح بتعديل ميول الجلسة للخارج.',
+        },
+        {
+          title: 'بقايا دهان على إطار النافذة',
+          section: 'تشطيبات',
+          actionType: 'تكميلي',
+          findingType: 'عيب',
+          description: 'توجد بقايا دهان على إطار النافذة من الخارج.',
+          recommendation: 'إزالة بقايا الدهان وتنظيف الإطار دون الإضرار بسطحه.',
+        },
+        {
+          title: 'تعذّر إقفال النوافذ لعدم وجود لسان القفل',
+          section: 'تشطيبات',
+          actionType: 'لازم',
+          findingType: 'نقص',
+          description: 'النوافذ لا يمكن إقفالها، لعدم تركيب لسان القفل في ضلفة النافذة.',
+          recommendation: 'تركيب لسان القفل المناسب لنوع قطاع النافذة في الضلفة، ومحاذاته مع القطعة المستقبلة في الإطار، والتحقق من إحكام الإقفال.',
+        },
+        {
+          title: 'تعذّر فتح قفل النافذة',
+          section: 'تشطيبات',
+          actionType: 'لازم',
+          findingType: 'خلل',
+          description: 'قفل النافذة لا يتحرر عند الضغط على زر القفل، ولا يمكن فتح النافذة.',
+          recommendation: 'إصلاح آلية القفل، أو استبدال القفل إذا كان تالفاً.',
         },
       ],
     },
@@ -2652,6 +2700,14 @@ export const DEFAULT_NOTES_LIBRARY_V5: NotesLibraryData = {
           description: 'الشطاف لا يعطي مياه.',
           recommendation: 'يُنصح بفحص المحبس والشطاف.',
         },
+        {
+          title: 'ضعف في تثبيت حامل الشطاف',
+          section: 'سباكة',
+          actionType: 'تكميلي',
+          findingType: 'عيب',
+          description: 'حامل الشطاف غير مثبت جيداً في موضعه.',
+          recommendation: 'إعادة تثبيت الحامل بإحكام، أو استبداله إذا كان تالفاً.',
+        },
       ],
     },
     {
@@ -2741,6 +2797,14 @@ export const DEFAULT_NOTES_LIBRARY_V5: NotesLibraryData = {
           findingType: 'خلل',
           description: 'انبعاث رائحة صرف من الصفاية.',
           recommendation: 'يُنصح بفحص الكوع المانع للروائح.',
+        },
+        {
+          title: 'صدأ في صفايات دورات المياه',
+          section: 'سباكة',
+          actionType: 'تكميلي',
+          findingType: 'عيب',
+          description: 'صفايات أرضيات دورات المياه يظهر عليها صدأ حول فتحة الغطاء وعلى الإطار، وهذا يؤثر على مظهرها ويُضعف المعدن مع الوقت.',
+          recommendation: 'استبدال الصفايات المتأثرة بصفايات من الستانلس ستيل المقاوم للصدأ، وإحكام تركيبها مع البلاط المحيط.',
         },
       ],
     },
@@ -2914,6 +2978,14 @@ export const DEFAULT_NOTES_LIBRARY_V5: NotesLibraryData = {
           description: 'السيليكون حول مغسلة المطبخ متشقق أو مفقود.',
           recommendation: 'يُنصح بإعادة السيليكون.',
         },
+        {
+          title: 'خلل في آلية الإغلاق الهادئ لباب دولاب المطبخ',
+          section: 'تشطيبات',
+          actionType: 'تكميلي',
+          findingType: 'خلل',
+          description: 'آلية الإغلاق الهادئ لباب دولاب المطبخ لا تعمل بالشكل المطلوب، فيُغلق الباب بسرعة دون تهدئة.',
+          recommendation: 'ضبط آلية الإغلاق الهادئ في المفصلة، أو استبدالها إذا كانت تالفة.',
+        },
       ],
     },
     {
@@ -3005,4 +3077,103 @@ export function normalizeLoadedLibrary(raw: unknown): NotesLibraryData {
     updatedAt: obj.updatedAt || null,
     updatedBy: obj.updatedBy || '',
   };
+}
+
+/**
+ * Library updates shipped in code that must also reach the library saved by the
+ * admin in Firestore (platformSettings/notes_library), without wiping admin edits.
+ * Each batch is applied once: when the admin saves the library, every batch id is
+ * recorded in `appliedUpdates`, so a note the admin later deletes does not come back.
+ * - `replaces`: swap the finding with that title (only if it is still there unchanged).
+ * - no `replaces`: add the finding if the component does not already have that title.
+ * The finding text itself is taken from DEFAULT_NOTES_LIBRARY_V5.
+ */
+export interface LibraryUpdateOp {
+  component: string;
+  title: string;
+  replaces?: string;
+}
+
+export const LIBRARY_UPDATES: { id: string; ops: LibraryUpdateOp[] }[] = [
+  {
+    id: '2026-12-19-report-MDW-N5BS',
+    ops: [
+      // استبدال بصياغة التقرير
+      { component: 'الواجهات', title: 'عدم تجانس في دهان الجدار الخارجي', replaces: 'اختلاف لون الدهان بالواجهة' },
+      { component: 'دواليب المطبخ', title: 'فراغ بين دولاب المطبخ والجدار', replaces: 'فراغات بين الدولاب والجدار' },
+      { component: 'الجدران والدهانات', title: 'رطوبة في الجدار', replaces: 'رطوبة أو تزهير' },
+      { component: 'الأرضيات والوزرات', title: 'كسر في البلاط', replaces: 'كسر' },
+      { component: 'البلاط (أرضيات وجدران)', title: 'ملاحظات ميول أرضيات دورات المياه', replaces: 'ميول خاطئة' },
+      { component: 'المرحاض والشطاف', title: 'تسريب في وصلة خرطوم الشطاف', replaces: 'تسريب من الشطاف أو خرطومه' },
+      { component: 'التكييف', title: 'ضعف في أداء وحدة التكييف', replaces: 'الوحدة لا تبرد' },
+      { component: 'الأفياش والمفاتيح', title: 'بقايا دهان على مفتاح الإنارة', replaces: 'آثار دهان عليها' },
+      { component: 'الأرضيات والوزرات', title: 'تطبيل في بلاط الأرضيات', replaces: 'تطبيل' },
+      { component: 'الشفاط', title: 'صدور ضوضاء من مروحة الشفط', replaces: 'ضوضاء أو اهتزاز' },
+      { component: 'الأبواب', title: 'ميول في الباب', replaces: 'ميول بالباب (يفتح أو يغلق لحاله)' },
+      { component: 'النوافذ والجلسات', title: 'عدم تركيب شبك النوافذ', replaces: 'غياب الشبك أو تلفه' },
+      { component: 'الأبواب', title: 'صعوبة في إغلاق الباب', replaces: 'لا يغلق بإحكام' },
+      { component: 'غرف التفتيش (المناهل)', title: 'غطاء منهل مغطى بمواد التغطية وبقايا الإيبوكسي', replaces: 'غرفة تفتيش مغطاة أو يتعذر الوصول إليها' },
+      { component: 'الأفياش والمفاتيح', title: 'استجابة متقطعة لمفتاح الإنارة', replaces: 'فيش أو مفتاح لا يعمل' },
+      { component: 'الأفياش والمفاتيح', title: 'توصيل المفتاح معكوس', replaces: 'توصيل المفتاح معكوس' },
+      { component: 'رخام المطبخ', title: 'كسر في رخام المطبخ أعلى مقبس الطباخ', replaces: 'كسر' },
+      { component: 'البلاط (أرضيات وجدران)', title: 'فراغات في الفاصل بين الجدار والأرضية أسفل المغسلة', replaces: 'فواصل غير معبأة' },
+      { component: 'التمديدات والتيار الخفيف', title: 'كيبل التلفزيون غير مسحوب', replaces: 'تمديدات التيار الخفيف غير موصلة بالمقبس الخاص بها' },
+      { component: 'المرحاض والشطاف', title: 'خلل في أحد أزرار سيفون المرحاض', replaces: 'السيفون لا يعمل' },
+      { component: 'الدش وحوض الاستحمام', title: 'عدم انتظام اتجاهات خروج المياه من رأس الدش', replaces: 'خرطوم أو رأس الدش تالف' },
+      { component: 'المرحاض والشطاف', title: 'تغيّر في لون الترويب بجوار قاعدة المرحاض', replaces: 'تسريب عند قاعدة المرحاض أو خزانه' },
+      // ملاحظات جديدة معتمدة
+      { component: 'الواجهات', title: 'فراغ غير معالج في فاصل التمدد' },
+      { component: 'أرضيات الفناء', title: 'فراغات في بلاط الإنترلوك' },
+      { component: 'النوافذ والجلسات', title: 'بقايا دهان على إطار النافذة' },
+      { component: 'دواليب المطبخ', title: 'خلل في آلية الإغلاق الهادئ لباب دولاب المطبخ' },
+      { component: 'الصفايات', title: 'صدأ في صفايات دورات المياه' },
+      { component: 'النوافذ والجلسات', title: 'تعذّر إقفال النوافذ لعدم وجود لسان القفل' },
+      { component: 'المرحاض والشطاف', title: 'ضعف في تثبيت حامل الشطاف' },
+      { component: 'النوافذ والجلسات', title: 'تعذّر فتح قفل النافذة' },
+      { component: 'الأبواب', title: 'اهتزاز في مقبض الباب' },
+    ],
+  },
+];
+
+export const LIBRARY_UPDATE_IDS: string[] = LIBRARY_UPDATES.map((u) => u.id);
+
+export function applyLibraryUpdates(
+  library: NotesLibraryData,
+  appliedIds: readonly string[] = []
+): NotesLibraryData {
+  const pending = LIBRARY_UPDATES.filter((u) => !appliedIds.includes(u.id));
+  if (pending.length === 0) return library;
+  const components = library.components.map((c) => ({ ...c, findings: [...c.findings] }));
+  for (const batch of pending) {
+    for (const op of batch.ops) {
+      const source = DEFAULT_NOTES_LIBRARY_V5.components
+        .find((c) => c.component === op.component)
+        ?.findings.find((f) => f.title === op.title);
+      if (!source) continue;
+      let entry = components.find((c) => c.component === op.component);
+      if (!entry) {
+        entry = { component: op.component, findings: [] };
+        components.push(entry);
+      }
+      if (op.replaces) {
+        if (op.replaces !== op.title && entry.findings.some((f) => f.title === op.title)) continue;
+        const idx = entry.findings.findIndex((f) => f.title === op.replaces);
+        if (idx >= 0) entry.findings[idx] = { ...source };
+        continue;
+      }
+      if (entry.findings.some((f) => f.title === op.title)) continue;
+      entry.findings.push({ ...source });
+    }
+  }
+  return { ...library, components };
+}
+
+/** Library from Firestore with any pending code updates merged in. */
+export function loadSavedLibraryWithUpdates(raw: unknown): NotesLibraryData {
+  const base = normalizeLoadedLibrary(raw);
+  if (base === DEFAULT_NOTES_LIBRARY_V5) return base;
+  const applied = Array.isArray((raw as { appliedUpdates?: unknown })?.appliedUpdates)
+    ? ((raw as { appliedUpdates: unknown[] }).appliedUpdates.filter((x) => typeof x === 'string') as string[])
+    : [];
+  return applyLibraryUpdates(base, applied);
 }
