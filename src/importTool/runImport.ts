@@ -297,10 +297,7 @@ export async function runFirestoreImport(
 
       p.phase = `${tag}: الحسابات والإعدادات`;
       emit();
-      // The admin's profile on the test link was typed in fresh; his live profile (current
-      // database) is the right one, so it replaces it. His workspace stays the Cloudflare one.
-      const isCurrent = si === dbs.length - 1;
-      for (const u of usersBy[si]) await add('users/' + u.id, u.data(), fb, isCurrent && u.id === auth.currentUser.uid);
+      for (const u of usersBy[si]) await add('users/' + u.id, u.data(), fb);
       for (const name of TOP_PLAIN) {
         await forEachDoc(s.db, [name], (d) => add(`${name}/${d.id}`, d.data(), fb));
       }
