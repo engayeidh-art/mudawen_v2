@@ -160,7 +160,12 @@ export default function RescueApp() {
   return (
     <div dir="rtl" className="min-h-screen bg-slate-50 p-4 font-sans text-slate-800">
       <div className="mx-auto max-w-xl space-y-4">
-        <h1 className="text-xl font-bold">استرجاع التقارير من الجوال</h1>
+        <div className="flex items-center justify-between">
+          <h1 className="text-xl font-bold">استرجاع التقارير من الجوال</h1>
+          <button className="text-sm text-slate-500 underline" onClick={() => window.location.assign('/')}>
+            رجوع للتطبيق
+          </button>
+        </div>
         <p className="text-sm text-slate-600">
           تقرأ التقارير اللي بقت محفوظة في هذا الجوال من النسخة القديمة، وترسل نسخة منها. ما تحذف شي من الجوال.
         </p>
