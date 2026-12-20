@@ -767,6 +767,14 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                 <RefreshCw className={`w-4 h-4 ${syncingNow ? 'animate-spin' : ''}`} />
                 <span>{syncingNow ? syncProgressText || 'يحاول...' : 'مزامنة الآن مع السيرفر'}</span>
               </button>
+              {/* Opens /rescue inside the installed app, whose storage holds the old version's copy. */}
+              <button
+                type="button"
+                onClick={() => window.location.assign('/rescue')}
+                className="mt-2 w-full min-h-[44px] rounded-xl border border-[#0F5C4D] text-[#0F5C4D] dark:text-[#5EEAD4] dark:border-[#5EEAD4] text-xs font-semibold"
+              >
+                استرجاع تقارير قديمة من الجوال
+              </button>
             </div>
 
             {queueRows.length > 0 ? (
