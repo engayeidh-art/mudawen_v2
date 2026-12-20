@@ -26,6 +26,7 @@ const MAX_BODY_BYTES = 10 * 1024 * 1024; // 10 MB (supports bulk import / media 
 const API_PATHS = new Set([
   '/api/db/get',
   '/api/db/versions',
+  '/api/rescue',
   '/api/db/query',
   '/api/db/write',
   '/api/reports/issue',
@@ -997,6 +998,37 @@ function matchesWhere(row, clause) {
 
 // ---- Endpoint handlers ------------------------------------------------------
 
+// Saves copies of documents a phone still holds in the old offline storage, for an admin to
+// review and move into docs. Only the user's own workspace and own user documents.
+async function handleRescue(body, authInfo, env) {
+  const auth = authInfo.auth;
+  if (!auth) return json(401, { ok: false, error: 'sign_in' });
+  const docs = Array.isArray(body?.docs) ? body.docs : [];
+  if (!docs.length || docs.length > 500) return json(400, { ok: false, error: 'docs_must_be_1_to_500' });
+  const ctx = createRuleContext(env.DB, auth, Date.now(), null, null);
+  const memberOf = new Map();
+  const now = Date.now();
+  const stmts = [];
+  for (const item of docs) {
+    const parsed = parseDocPath(item?.path);
+    if (!parsed || !isPlainObject(item?.data)) return json(400, { ok: false, error: 'invalid_doc' });
+    let allowed = false;
+    if (parsed.seg[0] === 'users') allowed = parsed.seg[1] === auth.uid;
+    else if (parsed.workspaceId) {
+      if (!memberOf.has(parsed.workspaceId)) memberOf.set(parsed.workspaceId, await ctx.isMember(parsed.workspaceId));
+      allowed = memberOf.get(parsed.workspaceId);
+    }
+    if (!allowed) return json(403, { ok: false, error: 'not_yours', path: parsed.path });
+    stmts.push(
+      env.DB.prepare(
+        'INSERT INTO rescue (uid, path, data, saved_at) VALUES (?, ?, ?, ?) ON CONFLICT(uid, path) DO UPDATE SET data = excluded.data, saved_at = excluded.saved_at'
+      ).bind(auth.uid, parsed.path, JSON.stringify(item.data), now)
+    );
+  }
+  for (let i = 0; i < stmts.length; i += 100) await env.DB.batch(stmts.slice(i, i + 100));
+  return json(200, { ok: true, saved: stmts.length });
+}
+
 // Change counters per collection path (numbers only, nothing private). One small read per poll.
 async function handleVersions(body, env) {
   const keys = Array.isArray(body?.keys) ? body.keys : [];
@@ -1881,6 +1913,8 @@ export async function handleApi(req, env) {
 
   try {
     switch (pathname) {
+      case '/api/rescue':
+        return await handleRescue(body, authInfo, env);
       case '/api/db/versions':
         return await handleVersions(body, env);
       case '/api/db/get':
