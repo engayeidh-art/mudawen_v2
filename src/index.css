@@ -33,6 +33,11 @@
     text-wrap: balance;
   }
 
+  /* Let fields shrink inside a row instead of pushing the page wider than the phone */
+  input {
+    min-width: 0;
+  }
+
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
@@ -56,6 +61,16 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Touch screens: iPhone zooms the page into any field whose text is under 16px and stays
+ * zoomed after typing. !important so it wins over text-xs / text-sm on the field itself. */
+@media (pointer: coarse) {
+  textarea,
+  select,
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]) {
+    font-size: 16px !important;
+  }
 }
 
 /* Custom thin scrollbars for 3-pane desktop studio */
