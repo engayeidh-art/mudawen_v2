@@ -1015,7 +1015,16 @@ async function handleRescue(body, authInfo, env) {
     let allowed = false;
     if (parsed.seg[0] === 'users') allowed = parsed.seg[1] === auth.uid;
     else if (parsed.workspaceId) {
-      if (!memberOf.has(parsed.workspaceId)) memberOf.set(parsed.workspaceId, await ctx.isMember(parsed.workspaceId));
+      if (!memberOf.has(parsed.workspaceId)) {
+        let ok = await ctx.isMember(parsed.workspaceId);
+        if (!ok) {
+          // An old space that never reached Cloudflare (a phone still on the old app). The copy only
+          // lands in the rescue table under this user, for the admin to check; nothing goes live.
+          const row = await env.DB.prepare('SELECT 1 FROM docs WHERE path = ?').bind('workspaces/' + parsed.workspaceId).first();
+          ok = !row;
+        }
+        memberOf.set(parsed.workspaceId, ok);
+      }
       allowed = memberOf.get(parsed.workspaceId);
     }
     if (!allowed) return json(403, { ok: false, error: 'not_yours', path: parsed.path });

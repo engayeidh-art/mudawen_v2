@@ -109,6 +109,10 @@ export default function RescueApp() {
         } catch {
           /* not cached */
         }
+        for (const w of await cachedDocs(db, ['workspaces'])) {
+          const ids = w.data()?.memberIds;
+          if (w.data()?.ownerId === user.uid || (Array.isArray(ids) && ids.includes(user.uid))) wsIds.add(w.id);
+        }
         for (const d of await cachedDocs(db, ['users', user.uid, 'clientProjects'])) {
           out.push({ path: `users/${user.uid}/clientProjects/${d.id}`, data: toPlain(d.data()) });
         }
@@ -131,7 +135,7 @@ export default function RescueApp() {
 
       for (const r of reports) {
         const res = await api('/api/db/get', { path: r.path });
-        r.onServer = res.ok ? Boolean(res.json?.exists) : null;
+        r.onServer = res.ok ? Boolean(res.json?.exists) : res.status === 403 ? false : null;
       }
       setFound([...reports]);
 
