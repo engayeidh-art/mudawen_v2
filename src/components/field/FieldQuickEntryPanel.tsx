@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Check, Search, X } from 'lucide-react';
+import { ArrowRight, Check, Mic, PenLine, Search, X } from 'lucide-react';
 import { LibraryFindingItem, NotesLibraryData, SectionName, SpaceType } from '../../types/mudawwin';
 import {
   ACTION_TYPE_META,
@@ -70,6 +70,9 @@ interface FieldQuickEntryPanelProps {
   onInstantSaveFinding: (component: string, finding: LibraryFindingItem, key: string) => void;
   /** Section with no components: record a free note under «أخرى» (by writing or with the camera). */
   onAddOtherNote?: (section: SectionName, via: 'write' | 'camera') => void;
+  /** «أخرى» above the search: a note that is not in the library (typed, or spoken in voice mode). */
+  onOpenOther?: (section: SectionName | null) => void;
+  voiceForOther?: boolean;
   /** «تم رصدها» / «سابقة» chips next to the sections. */
   reuse?: QuickPanelReuseProps;
 }
@@ -93,6 +96,8 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
   onSelectComponent,
   onInstantSaveFinding,
   onAddOtherNote,
+  onOpenOther,
+  voiceForOther = false,
   reuse,
 }) => {
   const [query, setQuery] = useState('');
@@ -207,6 +212,20 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
 
   const searchBlock = (
     <div ref={searchBoxRef} className="space-y-2">
+      {onOpenOther && (
+        <button
+          type="button"
+          onClick={() => onOpenOther(selectedSection)}
+          disabled={Boolean(savingPresetKey)}
+          className="w-full min-h-[42px] rounded-xl border border-dashed border-[#0F5C4D]/60 bg-[#0F5C4D]/5 dark:bg-[#0F5C4D]/15 text-[#0F5C4D] dark:text-[#34D399] text-sm font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
+        >
+          {voiceForOther ? <Mic className="w-4 h-4" /> : <PenLine className="w-4 h-4" />}
+          <span>أخرى</span>
+          <span className="text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
+            {voiceForOther ? 'ملاحظة مو بالمكتبة، اكتبها أو سجّلها' : 'ملاحظة مو بالمكتبة'}
+          </span>
+        </button>
+      )}
       <div className="relative">
         <Search className="w-4 h-4 text-[#94A3B8] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input

@@ -62,7 +62,10 @@ import {
 import { saveDefectVoiceNote } from '../../lib/voiceNotes';
 import { ClientProject } from '../../types/mudawwin';
 import { VoiceNotePlayer } from '../VoiceNotePlayer';
-import { FieldVoiceRecorderSheet } from './FieldVoiceRecorderSheet';
+import { FieldVoiceRecorderSheet, VoiceClip } from './FieldVoiceRecorderSheet';
+
+/** Title of a spoken «أخرى» note saved without typing; the desk writes it up from the recording. */
+const VOICE_NOTE_TITLE = 'ملاحظة صوتية';
 import { FieldCoverageView } from './FieldCoverageView';
 import { CoverageItem, buildCoverage } from '../../lib/coverage';
 import { SoundComponentMark } from '../../types/mudawwin';
@@ -200,26 +203,11 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   const [undoBanner, setUndoBanner] = useState<QuickSavedUndoState | null>(null);
   const undoTimerRef = useRef<number | null>(null);
 
-  // Voice mode (الإعدادات ← تخصيص): recorder pops up after each saved note
+  // «أخرى» note (not in the library): written, or spoken in voice mode (الإعدادات ← تخصيص).
+  // A ready library note never asks for a recording.
   const accountCustom = useAccountCustomization();
-  const [voiceTarget, setVoiceTarget] = useState<{ id: string; title: string } | null>(null);
-  const [voiceSaving, setVoiceSaving] = useState(false);
-  const promptVoiceFor = (defectId: string, title: string) => {
-    if (accountCustom.voiceNotes) setVoiceTarget({ id: defectId, title });
-  };
-  const handleSaveVoice = async (blob: Blob, mimeType: string, durationSec: number) => {
-    if (!voiceTarget) return;
-    setVoiceSaving(true);
-    try {
-      await saveDefectVoiceNote(workspace.id, report.id, voiceTarget.id, blob, mimeType, durationSec);
-      onToast('تم حفظ الملاحظة الصوتية');
-      setVoiceTarget(null);
-    } catch (err) {
-      onToast(err instanceof Error ? err.message : 'تعذر حفظ التسجيل');
-    } finally {
-      setVoiceSaving(false);
-    }
-  };
+  const [otherSheet, setOtherSheet] = useState<{ section: SectionName | null } | null>(null);
+  const [otherSaving, setOtherSaving] = useState(false);
 
   // Client projects (الإعدادات ← تخصيص) for «سابقة»
   const [clientProjects, setClientProjects] = useState<ClientProject[]>([]);
@@ -786,7 +774,6 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       undoTimerRef.current = window.setTimeout(() => {
         setUndoBanner(null);
       }, 6500);
-      promptVoiceFor(newDefectId, finding.title);
     } finally {
       setSavingPresetKey(null);
     }
@@ -874,7 +861,6 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     undoTimerRef.current = window.setTimeout(() => {
       setUndoBanner(null);
     }, 5500);
-    promptVoiceFor(newDefectId, finding.title);
   };
 
   // Camera-First instant save for personal phrasebook template (preserves isCustom if still uncompleted)
@@ -951,7 +937,6 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     undoTimerRef.current = window.setTimeout(() => {
       setUndoBanner(null);
     }, 5500);
-    promptVoiceFor(newDefectId, template.title);
   };
 
   // Camera-First instant save for custom typed title (marks isCustom: true + adds to personal phrasebook if new!)
@@ -959,9 +944,12 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     rawTitle: string,
     section: SectionName,
     comp: string,
-    capturedPhotos: CapturedFieldPhoto[]
+    capturedPhotos: CapturedFieldPhoto[],
+    voice?: VoiceClip | null
   ) => {
-    const cleanTitle = rawTitle.trim();
+    const typedTitle = rawTitle.trim();
+    // A spoken «أخرى» note may come without a title; the desk writes it up from the recording
+    const cleanTitle = typedTitle || (voice ? VOICE_NOTE_TITLE : '');
     if (!cleanTitle) return;
 
     const defectPhotos: DefectPhoto[] = capturedPhotos.slice(0, MAX_DEFECT_PHOTOS).map((p) => ({
@@ -1011,7 +999,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
         normalizeSection(t.section || t.category) === section &&
         (t.component || '').trim() === targetComp
     );
-    if (!alreadyExistsInPhrasebook) {
+    if (!alreadyExistsInPhrasebook && typedTitle) {
       addCustomPhrasebookTemplate(workspace.id, {
         title: cleanTitle,
         section,
@@ -1051,7 +1039,39 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     undoTimerRef.current = window.setTimeout(() => {
       setUndoBanner(null);
     }, 5500);
-    promptVoiceFor(newDefectId, cleanTitle);
+    if (voice) {
+      try {
+        await saveDefectVoiceNote(
+          workspace.id,
+          report.id,
+          newDefectId,
+          voice.blob,
+          voice.mimeType,
+          voice.durationSec
+        );
+        onToast('تم حفظ الملاحظة مع التسجيل الصوتي');
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'انحفظت الملاحظة لكن تعذر حفظ التسجيل');
+      }
+    }
+  };
+
+  // «أخرى» from the note picker (no camera): note without photos; photos can be added from its card
+  const handleSaveOtherFromPanel = async (
+    clip: VoiceClip | null,
+    typed: string,
+    section: SectionName | null
+  ) => {
+    if (!section || otherSaving) return;
+    setOtherSaving(true);
+    try {
+      await handleCameraQuickSaveCustom(typed, section, OTHER_COMPONENT, [], clip);
+      setOtherSheet(null);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'تعذر حفظ الملاحظة');
+    } finally {
+      setOtherSaving(false);
+    }
   };
 
   const handleCameraDone = async (captured: CapturedFieldPhoto[]) => {
@@ -1521,6 +1541,8 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
               onSelectComponent={setSelectedComponent}
               onInstantSaveFinding={handleInstantSavePresetFinding}
               onAddOtherNote={handleAddOtherNote}
+              onOpenOther={(section) => setOtherSheet({ section })}
+              voiceForOther={accountCustom.voiceNotes}
               reuse={{
                 recorded: recordedNotes,
                 past: pastNotes,
@@ -1924,6 +1946,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
                   onSavePreset: handleCameraQuickSavePreset,
                   onSavePhrasebookTemplate: handleCameraQuickSavePhrasebookTemplate,
                   onSaveCustom: handleCameraQuickSaveCustom,
+                  voiceForOther: accountCustom.voiceNotes,
                   onUndoLastSave: handleUndoQuickSave,
                   recordedNotes,
                   pastNotes,
@@ -2004,14 +2027,16 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
         </div>
       )}
 
-      {/* Voice mode: recorder after a saved note (record / redo / save, or skip) */}
-      {voiceTarget && (
+      {/* «أخرى» note from the picker: title and/or voice recording, then section */}
+      {otherSheet && (
         <FieldVoiceRecorderSheet
-          key={voiceTarget.id}
-          title={voiceTarget.title}
-          saving={voiceSaving}
-          onSave={handleSaveVoice}
-          onClose={() => setVoiceTarget(null)}
+          title={`${selectedFloor} · ${activeRoomName}`}
+          askTitle
+          allowVoice={accountCustom.voiceNotes}
+          initialSection={otherSheet.section}
+          saving={otherSaving}
+          onSave={handleSaveOtherFromPanel}
+          onClose={() => setOtherSheet(null)}
         />
       )}
 

@@ -1,3 +1,4 @@
+import type { VoiceClip } from './FieldVoiceRecorderSheet';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
@@ -75,8 +76,11 @@ export interface CameraQuickAddConfig {
     title: string,
     section: SectionName,
     component: string,
-    capturedPhotos: CapturedFieldPhoto[]
+    capturedPhotos: CapturedFieldPhoto[],
+    voice?: VoiceClip | null
   ) => Promise<void>;
+  /** Voice mode switch: the «أخرى» note offers the microphone. */
+  voiceForOther?: boolean;
   onUndoLastSave: () => Promise<void> | void;
   /** «تم رصدها» / «سابقة» one-tap lists inside the quick-add card. */
   recordedNotes?: ReuseNote[];
@@ -812,12 +816,13 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
   const handleQuickSaveCustom = async (
     title: string,
     section: SectionName,
-    component: string
+    component: string,
+    voice?: VoiceClip | null
   ) => {
     if (!quickAdd || savingQuickAdd) return;
     setSavingQuickAdd(true);
     try {
-      await quickAdd.onSaveCustom(title, section, component, photos);
+      await quickAdd.onSaveCustom(title, section, component, photos, voice);
       await finalizeAfterQuickSave();
     } finally {
       setSavingQuickAdd(false);
@@ -1554,6 +1559,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
           recordedNotes={quickAdd.recordedNotes}
           pastNotes={quickAdd.pastNotes}
           pastLabel={quickAdd.pastLabel}
+          voiceForOther={quickAdd.voiceForOther}
           notesLibrary={quickAdd.notesLibrary}
           customPhrasebook={quickAdd.customPhrasebook}
           photos={photos}
