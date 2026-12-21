@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Mic, Pause, Play, RotateCcw, Square, X } from 'lucide-react';
+import { SectionName } from '../../types/mudawwin';
+import { SECTIONS, SECTION_COLORS } from '../../data/notesLibraryV5';
 
 /** Longest clip; keeps one recording small enough for a single media document. */
 export const MAX_VOICE_SECONDS = 90;
@@ -12,24 +14,43 @@ function pickMimeType(): string {
 
 const fmt = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 
+export interface VoiceClip {
+  blob: Blob;
+  mimeType: string;
+  durationSec: number;
+}
+
 interface FieldVoiceRecorderSheetProps {
-  /** Title of the note the recording belongs to. */
+  /** Context line under the header (section, or the note the recording belongs to). */
   title: string;
+  /** «أخرى» note: shows a title box; saving needs a recording or a typed title. */
+  askTitle?: boolean;
+  initialTitle?: string;
+  /** «أخرى» note: section chips (required). */
+  initialSection?: SectionName | null;
+  /** Microphone shown (voice mode switch). Off: the «أخرى» sheet is a title box only. */
+  allowVoice?: boolean;
   saving?: boolean;
-  onSave: (blob: Blob, mimeType: string, durationSec: number) => Promise<void> | void;
+  onSave: (clip: VoiceClip | null, typedTitle: string, section: SectionName | null) => Promise<void> | void;
   onClose: () => void;
 }
 
 /**
- * Voice mode popup (الإعدادات ← تخصيص ← الوضع الصوتي): opens right after a note is saved.
- * Works like a voice recorder: record / stop, listen, redo, save — or skip.
+ * «أخرى» note recorder: a note that is not in the library is written or spoken.
+ * Works like a voice recorder: record / stop, listen, redo, save — or close.
  */
 export const FieldVoiceRecorderSheet: React.FC<FieldVoiceRecorderSheetProps> = ({
   title,
+  askTitle = false,
+  initialTitle = '',
+  initialSection = null,
+  allowVoice = true,
   saving = false,
   onSave,
   onClose,
 }) => {
+  const [typedTitle, setTypedTitle] = useState(initialTitle);
+  const [section, setSection] = useState<SectionName | null>(initialSection);
   const [phase, setPhase] = useState<'idle' | 'recording' | 'recorded'>('idle');
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -149,10 +170,19 @@ export const FieldVoiceRecorderSheet: React.FC<FieldVoiceRecorderSheetProps> = (
     void a.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
   };
 
+  const canSave =
+    !saving &&
+    phase !== 'recording' &&
+    (!askTitle || !!section) &&
+    (!!clip || (askTitle && typedTitle.trim().length > 0));
   const handleSave = async () => {
-    if (!clip || saving) return;
+    if (!canSave) return;
     audioRef.current?.pause();
-    await onSave(clip.blob, clip.mime, clip.duration);
+    await onSave(
+      clip ? { blob: clip.blob, mimeType: clip.mime, durationSec: clip.duration } : null,
+      typedTitle.trim(),
+      section
+    );
   };
 
   const progress = Math.min(1, elapsed / MAX_VOICE_SECONDS);
@@ -163,7 +193,7 @@ export const FieldVoiceRecorderSheet: React.FC<FieldVoiceRecorderSheetProps> = (
       <div className="relative w-full max-w-lg mb-[calc(14vh+env(safe-area-inset-bottom))] mx-2 rounded-3xl bg-white dark:bg-[#131C24] text-[#0F172A] dark:text-[#F1F5F9] border border-[#E2E8F0] dark:border-[#243240] shadow-2xl p-4 space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-[11px] font-bold text-[#0F5C4D] dark:text-[#34D399]">ملاحظة صوتية</div>
+            <div className="text-[11px] font-bold text-[#0F5C4D] dark:text-[#34D399]">{askTitle ? 'ملاحظة أخرى' : 'ملاحظة صوتية'}</div>
             <div className="text-sm font-semibold truncate">{title}</div>
           </div>
           <button
@@ -173,10 +203,45 @@ export const FieldVoiceRecorderSheet: React.FC<FieldVoiceRecorderSheetProps> = (
             className="h-8 px-2.5 rounded-lg bg-[#F1F4F6] dark:bg-[#1E293B] text-[#475569] dark:text-[#CBD5E1] text-xs font-semibold flex items-center gap-1 disabled:opacity-50"
           >
             <X className="w-3.5 h-3.5" />
-            <span>تخطي</span>
+            <span>{askTitle ? 'إلغاء' : 'تخطي'}</span>
           </button>
         </div>
 
+        {askTitle && (
+          <input
+            type="text"
+            value={typedTitle}
+            onChange={(e) => setTypedTitle(e.target.value)}
+            maxLength={180}
+            placeholder={allowVoice ? 'اكتب الملاحظة (اختياري إذا سجّلت صوت)' : 'اكتب الملاحظة'}
+            className="w-full h-11 px-3 rounded-xl border border-[#CBD5E1] dark:border-[#334155] bg-white dark:bg-[#0B1218] text-base"
+          />
+        )}
+
+        {askTitle && (
+          <div className="grid grid-cols-4 gap-1.5">
+            {SECTIONS.map((sec) => {
+              const active = section === sec;
+              return (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => setSection(sec)}
+                  style={
+                    active
+                      ? { backgroundColor: SECTION_COLORS[sec].hex, borderColor: SECTION_COLORS[sec].hex, color: '#fff' }
+                      : { borderColor: `${SECTION_COLORS[sec].hex}66`, color: SECTION_COLORS[sec].hex }
+                  }
+                  className="h-9 rounded-lg border text-xs font-bold"
+                >
+                  {sec}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {allowVoice && (
         <div className="flex flex-col items-center gap-2 py-2">
           {phase === 'recording' ? (
             <button
@@ -224,6 +289,19 @@ export const FieldVoiceRecorderSheet: React.FC<FieldVoiceRecorderSheetProps> = (
           </div>
           {error && <div className="text-[11px] font-semibold text-[#DC2626] text-center">{error}</div>}
         </div>
+        )}
+
+        {askTitle && phase === 'idle' && !clip && (
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={!canSave}
+            className="w-full h-12 rounded-xl bg-[#0F5C4D] text-white text-sm font-bold flex items-center justify-center gap-1.5 disabled:opacity-40"
+          >
+            <Check className="w-4 h-4" />
+            <span>{saving ? '...' : allowVoice ? 'حفظ بدون صوت' : 'حفظ'}</span>
+          </button>
+        )}
 
         {phase === 'recorded' && (
           <div className="grid grid-cols-2 gap-2">
@@ -239,7 +317,7 @@ export const FieldVoiceRecorderSheet: React.FC<FieldVoiceRecorderSheetProps> = (
             <button
               type="button"
               onClick={handleSave}
-              disabled={saving}
+              disabled={!canSave}
               className="h-12 rounded-xl bg-[#0F5C4D] text-white text-sm font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
             >
               <Check className="w-4 h-4" />

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Camera, Check, Plus, X } from 'lucide-react';
+import { Camera, Check, Mic, PenLine, Plus, X } from 'lucide-react';
 import {
   LibraryFindingItem,
   NotesLibraryData,
@@ -17,6 +17,7 @@ import {
 import { CapturedFieldPhoto } from './ContinuousCameraView';
 import { ReuseNote } from '../../lib/clientProjects';
 import { FieldReuseNotes, ReuseTab } from './FieldReuseNotes';
+import { FieldVoiceRecorderSheet, VoiceClip } from './FieldVoiceRecorderSheet';
 
 interface FieldCameraQuickAddOverlayProps {
   floor: string;
@@ -34,7 +35,14 @@ interface FieldCameraQuickAddOverlayProps {
   onChangeComponent: (component: string) => void;
   onSavePreset: (component: string, finding: LibraryFindingItem) => Promise<void> | void;
   onSavePhrasebookTemplate: (template: PhrasebookTemplate) => Promise<void> | void;
-  onSaveCustom: (title: string, section: SectionName, component: string) => Promise<void> | void;
+  onSaveCustom: (
+    title: string,
+    section: SectionName,
+    component: string,
+    voice?: VoiceClip | null
+  ) => Promise<void> | void;
+  /** Voice mode switch: «أخرى» offers the microphone. */
+  voiceForOther?: boolean;
   onAddAnotherShot: () => void;
   onRemovePhoto: (photoId: string) => void;
   onClose: () => void;
@@ -99,8 +107,10 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
   recordedNotes = [],
   pastNotes = [],
   pastLabel,
+  voiceForOther = false,
 }) => {
   const [titleInput, setTitleInput] = useState('');
+  const [otherOpen, setOtherOpen] = useState(false);
   const [reuseTab, setReuseTab] = useState<ReuseTab>(null);
   const [flashedKey, setFlashedKey] = useState<string | null>(null);
 
@@ -311,6 +321,20 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {/* «أخرى»: a note that is not in the library (write it or, in voice mode, say it) */}
+        <button
+          type="button"
+          onClick={() => setOtherOpen(true)}
+          disabled={saving}
+          className="w-full h-10 rounded-xl border border-dashed border-[#0F5C4D]/60 bg-[#0F5C4D]/5 dark:bg-[#0F5C4D]/15 text-[#0F5C4D] dark:text-[#34D399] text-sm font-bold flex items-center justify-center gap-1.5 disabled:opacity-50"
+        >
+          {voiceForOther ? <Mic className="w-4 h-4" /> : <PenLine className="w-4 h-4" />}
+          <span>أخرى</span>
+          <span className="text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8]">
+            {voiceForOther ? 'ملاحظة مو بالمكتبة، اكتبها أو سجّلها' : 'ملاحظة مو بالمكتبة'}
+          </span>
+        </button>
 
         {/* Row 1: Primary Photo Thumbnail (+ add angle) + Title Input + Conditional Save Button */}
         <form onSubmit={handleSubmitCustom} className="flex items-center gap-2">
@@ -584,6 +608,22 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
         </>)}
       </div>
     </div>
+    {otherOpen && (
+      <FieldVoiceRecorderSheet
+        title={`${floor} · ${room}`}
+        askTitle
+        allowVoice={voiceForOther}
+        initialTitle={titleInput.trim()}
+        initialSection={selectedSection}
+        saving={saving}
+        onSave={async (clip, typed, sec) => {
+          if (!sec) return;
+          await onSaveCustom(typed, sec, 'أخرى', clip);
+          setOtherOpen(false);
+        }}
+        onClose={() => setOtherOpen(false)}
+      />
+    )}
     </>
   );
 };

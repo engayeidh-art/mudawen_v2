@@ -183,6 +183,10 @@ interface ReportStudioProps {
   onToast: (msg: string) => void;
 }
 
+
+/** «أخرى» note from the field: not in the library, typed or spoken (has a voice recording). */
+const isOtherDefect = (d: DefectItem) => (d.component || '').trim() === 'أخرى' || Boolean(d.voiceNote);
+
 export const ReportStudio: React.FC<ReportStudioProps> = ({
   workspace,
   profile,
@@ -205,8 +209,8 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     isApartmentPropertyType(report.propertyType) ? 'الشقة' : 'الدور الأرضي'
   );
   const [selectedRoom, setSelectedRoom] = useState<string>('ALL');
-  const [selectedSection, setSelectedSection] = useState<SectionName | 'ALL' | 'CUSTOM'>('ALL');
-  const [defectSectionFilter, setDefectSectionFilter] = useState<SectionName | 'ALL' | 'CUSTOM'>('ALL');
+  const [selectedSection, setSelectedSection] = useState<SectionName | 'ALL' | 'CUSTOM' | 'OTHER'>('ALL');
+  const [defectSectionFilter, setDefectSectionFilter] = useState<SectionName | 'ALL' | 'CUSTOM' | 'OTHER'>('ALL');
   const [activeDefectId, setActiveDefectId] = useState<string | null>(null);
   const [smartPasteOpenId, setSmartPasteOpenId] = useState<string | null>(null);
   const [allApprovedNotice, setAllApprovedNotice] = useState(false);
@@ -710,10 +714,10 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     return defects;
   }, [defects, groupingMode, selectedFloor, selectedRoom]);
 
-  const activeSectionFilter: SectionName | 'ALL' | 'CUSTOM' =
+  const activeSectionFilter: SectionName | 'ALL' | 'CUSTOM' | 'OTHER' =
     groupingMode === 'category' ? selectedSection : defectSectionFilter;
 
-  const handleSelectTopSectionFilter = (next: SectionName | 'ALL' | 'CUSTOM') => {
+  const handleSelectTopSectionFilter = (next: SectionName | 'ALL' | 'CUSTOM' | 'OTHER') => {
     if (groupingMode === 'category') {
       setSelectedSection(next);
     } else {
@@ -722,12 +726,13 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   };
 
   const sectionFilterCounts = useMemo(() => {
-    const counts: Record<string, number> = { ALL: baseScopeDefects.length, CUSTOM: 0 };
+    const counts: Record<string, number> = { ALL: baseScopeDefects.length, CUSTOM: 0, OTHER: 0 };
     for (const sec of SECTIONS) counts[sec] = 0;
     for (const d of baseScopeDefects) {
       const sec = getDefectSection(d);
       counts[sec] = (counts[sec] || 0) + 1;
       if (d.isCustom === true) counts.CUSTOM += 1;
+      if (isOtherDefect(d)) counts.OTHER += 1;
     }
     return counts;
   }, [baseScopeDefects]);
@@ -736,6 +741,9 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     if (activeSectionFilter === 'ALL') return baseScopeDefects;
     if (activeSectionFilter === 'CUSTOM') {
       return baseScopeDefects.filter((d) => d.isCustom === true);
+    }
+    if (activeSectionFilter === 'OTHER') {
+      return baseScopeDefects.filter(isOtherDefect);
     }
     return baseScopeDefects.filter((d) => getDefectSection(d) === activeSectionFilter);
   }, [baseScopeDefects, activeSectionFilter]);
@@ -1096,7 +1104,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     const defaultComp = getComponentsForSpaceType(notesLibrary, roomSpace)[0] || '';
     const section: SectionName =
       payload?.section ||
-      (selectedSection !== 'ALL' && selectedSection !== 'CUSTOM' ? selectedSection : 'تشطيبات');
+      (selectedSection !== 'ALL' && selectedSection !== 'CUSTOM' && selectedSection !== 'OTHER' ? selectedSection : 'تشطيبات');
     const actionType: ActionType = payload?.actionType || 'لازم';
     const findingType: FindingType = payload?.findingType || 'عيب';
 
@@ -2602,6 +2610,8 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                         ? 'جميع الأقسام الأربعة'
                         : selectedSection === 'CUSTOM'
                         ? 'الملاحظات الجديدة من الميدان'
+                        : selectedSection === 'OTHER'
+                        ? 'ملاحظات «أخرى» من الميدان'
                         : selectedSection}
                     </h2>
                     {groupingMode === 'room' && selectedRoom !== 'ALL' && (
@@ -3022,6 +3032,27 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                       ({sectionFilterCounts.CUSTOM || 0})
                     </span>
                   </button>
+                  {(sectionFilterCounts.OTHER || 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleSelectTopSectionFilter('OTHER')}
+                      title="ملاحظات خارج المكتبة سجّلها الفاحص كتابة أو بالصوت"
+                      className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 ${
+                        activeSectionFilter === 'OTHER'
+                          ? 'bg-[#0F5C4D] text-white'
+                          : 'bg-[#0F5C4D]/10 text-[#0F5C4D] hover:bg-[#0F5C4D]/15'
+                      }`}
+                    >
+                      <span>أخرى</span>
+                      <span
+                        className={`font-mono text-[11px] tabular-nums ${
+                          activeSectionFilter === 'OTHER' ? 'text-white/90' : 'text-[#0F5C4D]'
+                        }`}
+                      >
+                        ({sectionFilterCounts.OTHER || 0})
+                      </span>
+                    </button>
+                  )}
                 </div>
 
                 {visibleDefects.length > 0 && (
