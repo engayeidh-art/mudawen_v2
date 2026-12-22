@@ -965,7 +965,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
         data-camera-control="true"
         className="relative shrink-0 pt-safe bg-[#090D12]/95 border-b border-white/10 z-30"
       >
-        <div className="px-3 h-[48px] flex items-center justify-between gap-2">
+        <div className={`px-3 ${isCameraFirst && quickAdd ? 'h-[60px]' : 'h-[48px]'} flex items-center justify-between gap-2`}>
           {isCameraFirst && quickAdd ? (
             <button
               type="button"
@@ -992,7 +992,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
             <button
               type="button"
               onClick={() => setLocationPickerOpen((v) => !v)}
-              className="min-w-0 max-w-[62%] h-9 px-3 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-white flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+              className="min-w-0 max-w-[62%] min-h-[48px] px-4 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/20 text-white flex items-center justify-center gap-2 active:scale-[0.98] transition-all"
               aria-label="تغيير الدور أو الغرفة"
             >
               {isServerUnsynced && (
@@ -1001,9 +1001,14 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
                   title="محفوظ بالجهاز — السيرفر غير محدّث"
                 />
               )}
-              <span className="text-xs font-bold truncate">
-                {floor === room ? floor : `${floor} › ${room}`}
-              </span>
+              {floor === room ? (
+                <span className="text-base font-bold truncate leading-tight">{floor}</span>
+              ) : (
+                <span className="min-w-0 flex flex-col items-center leading-tight">
+                  <span className="text-[12px] font-semibold text-white/80 truncate max-w-full">{floor}</span>
+                  <span className="text-base font-bold truncate max-w-full">{room}</span>
+                </span>
+              )}
               <ChevronDown
                 className={`w-3.5 h-3.5 text-white/75 shrink-0 transition-transform ${
                   locationPickerOpen ? 'rotate-180' : ''
@@ -1346,6 +1351,31 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
           data-camera-control="true"
           className="shrink-0 bg-[#090D12] border-t border-white/10 px-5 pt-3 pb-safe-3"
         >
+          {/* One tap = done for this discipline: saves the shots and opens that section's items & notes */}
+          {isCameraFirst && quickAdd && (
+            <div className="max-w-lg mx-auto grid grid-cols-3 gap-2 mb-3">
+              {(
+                [
+                  { label: 'مدني', section: 'تشطيبات' },
+                  { label: 'كهرباء', section: 'كهرباء' },
+                  { label: 'سباكة', section: 'سباكة' },
+                ] as { label: string; section: SectionName }[]
+              ).map((btn) => (
+                <button
+                  key={btn.label}
+                  type="button"
+                  disabled={photos.length === 0}
+                  onClick={() => {
+                    quickAdd.onChangeSection(btn.section);
+                    setQuickAddOpen(true);
+                  }}
+                  className="min-h-[56px] rounded-2xl bg-white/10 border border-white/20 text-white text-base font-bold active:scale-95 transition-transform disabled:opacity-35"
+                >
+                  {btn.label}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="max-w-lg mx-auto flex items-center justify-between gap-4">
             {/* Gallery Picker */}
             <button
