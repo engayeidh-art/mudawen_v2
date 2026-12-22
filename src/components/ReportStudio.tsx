@@ -517,6 +517,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   const [dragPhoto, setDragPhoto] = useState<{ sourceId: string; photoId: string } | null>(null);
   const [photoDropTargetId, setPhotoDropTargetId] = useState<string | null>(null);
   const [photoUndoSecondsLeft, setPhotoUndoSecondsLeft] = useState<number>(0);
+  const [showBulkAssign, setShowBulkAssign] = useState(false);
   const [bulkAssignField, setBulkAssignField] = useState<'section' | 'actionType' | 'findingType' | 'room'>('section');
   const [bulkAssignValue, setBulkAssignValue] = useState<string>(SECTIONS[0]);
   // «تجاهل» is saved on the report so ignored suggestions don't come back after a reload.
@@ -3070,11 +3071,11 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
               {/* Pinned tools while scrolling: filters + select all, undo banners, bulk actions */}
               <div
                 ref={pinnedToolsRef}
-                className="sticky z-[15] -mx-2 px-2 pt-1 pb-2 space-y-2 bg-[#F8F9FA]"
+                className="sticky z-[15] -mx-2 px-2 pt-1 pb-1.5 space-y-1.5 bg-[#F8F9FA]"
                 style={{ top: progressBarHeight }}
               >
               {/* Top 4-Sections Filter Bar + Select All */}
-              <div className="bg-white border border-[#E2E8F0] rounded-2xl p-2 flex flex-wrap items-center justify-between gap-2">
+              <div className="bg-white border border-[#E2E8F0] rounded-2xl p-1.5 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                   <button
                     type="button"
@@ -3163,13 +3164,13 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
 
               {/* Undo Delete Banner (10s countdown) */}
               {deletedUndoBanner && (
-                <div className="bg-[#0F172A] text-white rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs shadow-lg">
+                <div className="bg-[#0F172A] text-white rounded-xl px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs shadow-lg">
                   <span>{deletedUndoBanner.label}</span>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={handleUndoDeletedDefects}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F5C4D] hover:bg-[#0B463B] text-white font-semibold"
+                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0F5C4D] hover:bg-[#0B463B] text-white font-semibold"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>
@@ -3192,13 +3193,13 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
 
               {/* Undo Photo Removal Banner (10s countdown) */}
               {photoUndo && (
-                <div className="bg-[#0F172A] text-white rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs shadow-lg">
+                <div className="bg-[#0F172A] text-white rounded-xl px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs shadow-lg">
                   <span>{photoUndo.label}</span>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={handleUndoRemovePhoto}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F5C4D] hover:bg-[#0B463B] text-white font-semibold"
+                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0F5C4D] hover:bg-[#0B463B] text-white font-semibold"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       <span>
@@ -3219,33 +3220,9 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                 </div>
               )}
 
-              {/* Split Last Merge Banner */}
-              {mergeUndoBanner && (
-                <div className="bg-[#ECFDF5] border border-[#0F5C4D]/35 text-[#0F172A] rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <span className="font-medium text-[#0F5C4D]">{mergeUndoBanner.label}</span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleSplitLastMerge}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#0F5C4D] text-[#0F5C4D] hover:bg-[#0F5C4D] hover:text-white font-semibold transition-colors"
-                    >
-                      <Split className="w-3.5 h-3.5" />
-                      <span>فصل الملاحظات</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setMergeUndoBanner(null)}
-                      className="p-1 rounded-lg text-[#64748B] hover:text-[#0F172A]"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              )}
-
               {/* Multi-Select Bulk Action Toolbar */}
               {selectedForAiIds.size > 0 && (
-                <div className="bg-[#F0FDF4] border border-[#0F5C4D]/40 rounded-2xl p-3.5 space-y-3">
+                <div className="bg-[#F0FDF4] border border-[#0F5C4D]/40 rounded-xl px-3 py-1.5 space-y-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-xs font-bold text-[#0F5C4D]">
                       <span>تم تحديد {selectedForAiIds.size} ملاحظة</span>
@@ -3262,7 +3239,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                       <button
                         type="button"
                         onClick={() => handleBulkApprove(true)}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#16A34A] text-white text-xs font-semibold hover:bg-[#15803D]"
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#16A34A] text-white text-xs font-semibold hover:bg-[#15803D]"
                       >
                         <Check className="w-3.5 h-3.5" />
                         <span>اعتماد جماعي</span>
@@ -3270,8 +3247,20 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
 
                       <button
                         type="button"
+                        onClick={() => setShowBulkAssign((v) => !v)}
+                        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold ${
+                          showBulkAssign
+                            ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                            : 'bg-white text-[#334155] border-[#CBD5E1] hover:bg-[#F1F4F6]'
+                        }`}
+                      >
+                        <span>تعيين قيمة</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => setBulkDeleteConfirmIds(Array.from(selectedForAiIds))}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#DC2626]/40 text-[#DC2626] text-xs font-semibold hover:bg-[#FEF2F2]"
+                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-[#DC2626]/40 text-[#DC2626] text-xs font-semibold hover:bg-[#FEF2F2]"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         <span>حذف جماعي</span>
@@ -3279,8 +3268,9 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                     </div>
                   </div>
 
-                  {/* Bulk Assign Value Row */}
-                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#0F5C4D]/15 text-xs">
+                  {/* Bulk Assign Value Row (opens from «تعيين قيمة») */}
+                  {showBulkAssign && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-[#0F5C4D]/15 text-xs">
                     <span className="text-[#334155] font-medium">تعيين قيمة جماعي:</span>
                     <select
                       value={bulkAssignField}
@@ -3344,9 +3334,34 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                       تطبيق على المحدد
                     </button>
                   </div>
+                  )}
                 </div>
               )}
               </div>
+
+              {/* Split Last Merge Banner (not pinned: it stays until closed) */}
+              {mergeUndoBanner && (
+                <div className="bg-[#ECFDF5] border border-[#0F5C4D]/35 text-[#0F172A] rounded-xl px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-[#0F5C4D]">{mergeUndoBanner.label}</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSplitLastMerge}
+                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-[#0F5C4D] text-[#0F5C4D] hover:bg-[#0F5C4D] hover:text-white font-semibold transition-colors"
+                    >
+                      <Split className="w-3.5 h-3.5" />
+                      <span>فصل الملاحظات</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMergeUndoBanner(null)}
+                      className="p-1 rounded-lg text-[#64748B] hover:text-[#0F172A]"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Automatic Merge Suggestions (Same Floor + Room + Component + Similar Text) */}
               {autoMergeSuggestions.length > 0 && (
