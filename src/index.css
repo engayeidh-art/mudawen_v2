@@ -174,3 +174,13 @@ html.big-ui button.h-8, html.big-ui label.h-8 { height: 2.5rem; }
 html.big-ui button.h-9, html.big-ui label.h-9 { height: 2.75rem; }
 html.big-ui button.h-11, html.big-ui input.h-11 { height: 3.25rem; }
 html.big-ui input.h-9, html.big-ui input.h-10 { height: 2.75rem; }
+
+/* Phones: iPhone zooms the page in when a text box under 16px gets focus (the keyboard opens).
+ * 16px text in boxes on touch screens stops that zoom; pinch-zoom still works. */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  textarea,
+  select {
+    font-size: max(16px, 1em) !important;
+  }
+}
