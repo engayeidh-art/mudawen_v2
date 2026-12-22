@@ -76,6 +76,13 @@ export const MergeDefectsModal: React.FC<MergeDefectsModalProps> = ({
     return combined;
   }, [items, primary]);
 
+  // All distinct photos of the notes being merged, to warn when they pass the per-note limit
+  const totalUniquePhotos = useMemo(() => {
+    const keys = new Set<string>();
+    for (const item of items) for (const ph of getDefectPhotos(item)) keys.add(ph.id || ph.url);
+    return keys.size;
+  }, [items]);
+
   const [title, setTitle] = useState(primary?.title || '');
   const [floor, setFloor] = useState(primary?.floor || '');
   const [room, setRoom] = useState(primary?.room || '');
@@ -461,6 +468,12 @@ export const MergeDefectsModal: React.FC<MergeDefectsModalProps> = ({
 
             {/* Combined Final Photos */}
             <div className="space-y-2">
+              {totalUniquePhotos > MAX_DEFECT_PHOTOS && (
+                <div className="px-3 py-2 rounded-xl bg-[#FEF2F2] border border-[#DC2626]/40 text-[11px] font-semibold text-[#DC2626]">
+                  مجموع صور الملاحظات {totalUniquePhotos} صورة، والملاحظة الواحدة تاخذ {MAX_DEFECT_PHOTOS} بس.
+                  الصور الزايدة ({totalUniquePhotos - MAX_DEFECT_PHOTOS}) بتنحذف مع الدمج، قسّم الدمج على ملاحظتين.
+                </div>
+              )}
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-[#0F172A]">
                   الصور المدمجة في الملاحظة النهائية ({finalPhotos.length})

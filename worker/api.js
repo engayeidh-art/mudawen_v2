@@ -891,7 +891,7 @@ async function canWriteDoc(ctx, parsed, opKind, before, after) {
       }
       if (!verified) return false;
       if (!(await ctx.isMember(after.workspaceId))) return false;
-      if ('photos' in after && (!Array.isArray(after.photos) || after.photos.length > 40)) return false;
+      if ('photos' in after && (!Array.isArray(after.photos) || after.photos.length > 100)) return false;
       const pub = await ctx.getBefore('publicReports/' + rootId);
       return Boolean(pub && pub.workspaceId === after.workspaceId);
     }
@@ -923,7 +923,7 @@ async function canWriteDoc(ctx, parsed, opKind, before, after) {
         ((await ctx.isAdmin()) || (await ctx.isMember(wsId))) &&
         after.workspaceId === wsId &&
         after.reportId === repId &&
-        (!('photos' in after) || (Array.isArray(after.photos) && after.photos.length <= 40)) &&
+        (!('photos' in after) || (Array.isArray(after.photos) && after.photos.length <= 100)) &&
         ctx.isReqTime(after.updatedAt)
       );
     }

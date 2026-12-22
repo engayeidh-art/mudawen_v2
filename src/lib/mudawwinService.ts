@@ -65,7 +65,7 @@ import {
 import { dataUrlToBlob, deleteReportLocalPhotos, getLocalPhoto } from './photoVault';
 import { cloudMediaExists, uploadMediaToCloud } from './mediaStore';
 
-export const MAX_DEFECT_PHOTOS = 40;
+export const MAX_DEFECT_PHOTOS = 100;
 
 const OPTIMISTIC_OFFLINE_WAIT_MS = 900;
 let inFlightServerWritesCount = 0;
