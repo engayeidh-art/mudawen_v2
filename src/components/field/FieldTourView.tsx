@@ -202,10 +202,10 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
 
   // Voice mode (الإعدادات ← تخصيص): recorder pops up after each saved note
   const accountCustom = useAccountCustomization();
-  const [voiceTarget, setVoiceTarget] = useState<{ id: string; title: string } | null>(null);
+  const [voiceTarget, setVoiceTarget] = useState<{ id: string; title: string; autoStart?: boolean } | null>(null);
   const [voiceSaving, setVoiceSaving] = useState(false);
   const promptVoiceFor = (defectId: string, title: string, force = false) => {
-    if (force || accountCustom.voiceNotes) setVoiceTarget({ id: defectId, title });
+    if (force || accountCustom.voiceNotes) setVoiceTarget({ id: defectId, title, autoStart: force });
   };
   const handleSaveVoice = async (blob: Blob, mimeType: string, durationSec: number) => {
     if (!voiceTarget) return;
@@ -2011,6 +2011,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
         <FieldVoiceRecorderSheet
           key={voiceTarget.id}
           title={voiceTarget.title}
+          autoStart={Boolean(voiceTarget.autoStart)}
           saving={voiceSaving}
           onSave={handleSaveVoice}
           onClose={() => setVoiceTarget(null)}

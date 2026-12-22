@@ -16,6 +16,8 @@ interface FieldVoiceRecorderSheetProps {
   /** Title of the note the recording belongs to. */
   title: string;
   saving?: boolean;
+  /** Start recording as soon as the sheet opens (mic button on the camera screen). */
+  autoStart?: boolean;
   onSave: (blob: Blob, mimeType: string, durationSec: number) => Promise<void> | void;
   onClose: () => void;
 }
@@ -27,6 +29,7 @@ interface FieldVoiceRecorderSheetProps {
 export const FieldVoiceRecorderSheet: React.FC<FieldVoiceRecorderSheetProps> = ({
   title,
   saving = false,
+  autoStart = false,
   onSave,
   onClose,
 }) => {
@@ -154,6 +157,15 @@ export const FieldVoiceRecorderSheet: React.FC<FieldVoiceRecorderSheetProps> = (
     audioRef.current?.pause();
     await onSave(clip.blob, clip.mime, clip.duration);
   };
+
+  // One press on the camera's mic: recording starts right away (if the phone refuses, the record button stays)
+  const autoStartedRef = useRef(false);
+  useEffect(() => {
+    if (!autoStart || autoStartedRef.current) return;
+    autoStartedRef.current = true;
+    void startRecording();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart]);
 
   const progress = Math.min(1, elapsed / MAX_VOICE_SECONDS);
 
