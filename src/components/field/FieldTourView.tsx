@@ -204,8 +204,8 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   const accountCustom = useAccountCustomization();
   const [voiceTarget, setVoiceTarget] = useState<{ id: string; title: string } | null>(null);
   const [voiceSaving, setVoiceSaving] = useState(false);
-  const promptVoiceFor = (defectId: string, title: string) => {
-    if (accountCustom.voiceNotes) setVoiceTarget({ id: defectId, title });
+  const promptVoiceFor = (defectId: string, title: string, force = false) => {
+    if (force || accountCustom.voiceNotes) setVoiceTarget({ id: defectId, title });
   };
   const handleSaveVoice = async (blob: Blob, mimeType: string, durationSec: number) => {
     if (!voiceTarget) return;
@@ -959,7 +959,8 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     rawTitle: string,
     section: SectionName,
     comp: string,
-    capturedPhotos: CapturedFieldPhoto[]
+    capturedPhotos: CapturedFieldPhoto[],
+    opts?: { withVoice?: boolean; placeholderTitle?: boolean }
   ) => {
     const cleanTitle = rawTitle.trim();
     if (!cleanTitle) return;
@@ -1011,7 +1012,8 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
         normalizeSection(t.section || t.category) === section &&
         (t.component || '').trim() === targetComp
     );
-    if (!alreadyExistsInPhrasebook) {
+    // A placeholder title («أخرى», voice note) is not a phrase worth keeping in the personal library
+    if (!alreadyExistsInPhrasebook && !opts?.placeholderTitle) {
       addCustomPhrasebookTemplate(workspace.id, {
         title: cleanTitle,
         section,
@@ -1051,7 +1053,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     undoTimerRef.current = window.setTimeout(() => {
       setUndoBanner(null);
     }, 5500);
-    promptVoiceFor(newDefectId, cleanTitle);
+    promptVoiceFor(newDefectId, cleanTitle, Boolean(opts?.withVoice));
   };
 
   const handleCameraDone = async (captured: CapturedFieldPhoto[]) => {

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Camera, Check, Plus, X } from 'lucide-react';
+import { Camera, Check, Mic, Plus, X } from 'lucide-react';
 import {
   LibraryFindingItem,
   NotesLibraryData,
@@ -34,7 +34,12 @@ interface FieldCameraQuickAddOverlayProps {
   onChangeComponent: (component: string) => void;
   onSavePreset: (component: string, finding: LibraryFindingItem) => Promise<void> | void;
   onSavePhrasebookTemplate: (template: PhrasebookTemplate) => Promise<void> | void;
-  onSaveCustom: (title: string, section: SectionName, component: string) => Promise<void> | void;
+  onSaveCustom: (
+    title: string,
+    section: SectionName,
+    component: string,
+    opts?: { withVoice?: boolean; placeholderTitle?: boolean }
+  ) => Promise<void> | void;
   onAddAnotherShot: () => void;
   onRemovePhoto: (photoId: string) => void;
   onClose: () => void;
@@ -77,6 +82,8 @@ type SearchSuggestionItem =
  * Preserves existing layout (thumbnail, Title input + live suggestions on >=2 chars + Save button,
  * 4 Section buttons, filtered Room Component tiles, and preset Finding chips).
  */
+const OTHER_COMPONENT = 'أخرى';
+
 export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProps> = ({
   floor,
   room,
@@ -151,6 +158,8 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
     if (selectedComponent && filteredComponents.includes(selectedComponent)) {
       return selectedComponent;
     }
+    // «أخرى» is always offered: random notes and photos that fit no ready item
+    if (selectedComponent === OTHER_COMPONENT) return OTHER_COMPONENT;
     // Section with no ready components → «أخرى» is taken automatically
     return filteredComponents[0] || 'أخرى';
   }, [selectedComponent, filteredComponents]);
@@ -257,6 +266,17 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
     const clean = titleInput.trim();
     if (!clean || saving) return;
     await onSaveCustom(clean, selectedSection, activeComponent);
+  };
+
+  // Save the shots without picking a note: typed title, or a placeholder to fill in later
+  const handleQuickSave = async (withVoice: boolean) => {
+    if (saving) return;
+    const clean = titleInput.trim();
+    const placeholder = withVoice ? `ملاحظة صوتية — ${selectedSection}` : `أخرى — ${selectedSection}`;
+    await onSaveCustom(clean || placeholder, selectedSection, activeComponent, {
+      withVoice,
+      placeholderTitle: !clean,
+    });
   };
 
   const sectionColor = SECTION_COLORS[selectedSection];
@@ -381,6 +401,17 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
               <span>{saving ? '...' : 'حفظ'}</span>
             </button>
           )}
+          {/* Mic: save the shots here and record a voice note straight away (no note picking) */}
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => handleQuickSave(true)}
+            className="h-11 w-11 rounded-xl bg-[#DC2626] text-white flex items-center justify-center shrink-0 active:scale-95 transition-transform disabled:opacity-50"
+            aria-label="حفظ الصور وتسجيل ملاحظة صوتية"
+            title="حفظ الصور وتسجيل ملاحظة صوتية"
+          >
+            <Mic className="w-5 h-5" />
+          </button>
         </form>
 
         {/* Live Search Suggestions Strip (appears on >=2 typed chars: up to 8 ranked matches + always-last custom chip) */}
@@ -495,8 +526,18 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
               <span>أخرى</span>
             </div>
           </div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => handleQuickSave(false)}
+            style={{ backgroundColor: sectionColor.hex }}
+            className="w-full min-h-[44px] rounded-xl text-white text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform disabled:opacity-50"
+          >
+            <Check className="w-4 h-4" />
+            <span>{saving ? '...' : hasTypedTitle ? `حفظ «${trimmedTitle}» تحت «أخرى»` : 'حفظ الصور تحت «أخرى»'}</span>
+          </button>
           <div className="py-1 text-center text-[11px] font-semibold" style={{ color: sectionColor.hex }}>
-            اكتب العنوان فوق واضغط «حفظ» — تنحفظ تحت «أخرى»
+            العنوان اختياري — تنحفظ تحت «أخرى»
           </div>
           </div>
         ) : (
@@ -537,7 +578,41 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
               })}
               </React.Fragment>
               ))}
+              <button
+                type="button"
+                onClick={() => onChangeComponent(OTHER_COMPONENT)}
+                style={
+                  activeComponent === OTHER_COMPONENT
+                    ? { backgroundColor: sectionColor.hex, borderColor: sectionColor.hex }
+                    : { borderRightColor: sectionColor.hex }
+                }
+                className={`min-h-[36px] px-2 py-1 rounded-lg border border-r-[3px] border-dashed text-[11px] font-bold leading-tight text-center transition-colors truncate ${
+                  activeComponent === OTHER_COMPONENT
+                    ? 'text-white'
+                    : 'bg-[#F8F9FA] dark:bg-[#0B1117] border-[#E2E8F0] dark:border-[#243240] text-[#334155] dark:text-[#CBD5E1]'
+                }`}
+              >
+                أخرى
+              </button>
             </div>
+
+            {activeComponent === OTHER_COMPONENT && (
+              <div className="pt-1 space-y-1.5">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleQuickSave(false)}
+                  style={{ backgroundColor: sectionColor.hex }}
+                  className="w-full min-h-[44px] rounded-xl text-white text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform disabled:opacity-50"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>{saving ? '...' : hasTypedTitle ? `حفظ «${trimmedTitle}» تحت «أخرى»` : 'حفظ الصور تحت «أخرى»'}</span>
+                </button>
+                <div className="text-center text-[11px] text-[#64748B] dark:text-[#94A3B8]">
+                  العنوان اختياري، تقدر تكتبه بعدين من المكتب
+                </div>
+              </div>
+            )}
 
             {/* Row 4: Preset Finding Chips (1-tap instant save -> returns to live camera) */}
             {presetFindings.length > 0 && (

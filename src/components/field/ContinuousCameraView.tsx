@@ -75,7 +75,8 @@ export interface CameraQuickAddConfig {
     title: string,
     section: SectionName,
     component: string,
-    capturedPhotos: CapturedFieldPhoto[]
+    capturedPhotos: CapturedFieldPhoto[],
+    opts?: { withVoice?: boolean; placeholderTitle?: boolean }
   ) => Promise<void>;
   onUndoLastSave: () => Promise<void> | void;
   /** «تم رصدها» / «سابقة» one-tap lists inside the quick-add card. */
@@ -812,12 +813,13 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
   const handleQuickSaveCustom = async (
     title: string,
     section: SectionName,
-    component: string
+    component: string,
+    opts?: { withVoice?: boolean; placeholderTitle?: boolean }
   ) => {
     if (!quickAdd || savingQuickAdd) return;
     setSavingQuickAdd(true);
     try {
-      await quickAdd.onSaveCustom(title, section, component, photos);
+      await quickAdd.onSaveCustom(title, section, component, photos, opts);
       await finalizeAfterQuickSave();
     } finally {
       setSavingQuickAdd(false);
