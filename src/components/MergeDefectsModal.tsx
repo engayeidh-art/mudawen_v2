@@ -46,20 +46,6 @@ function getOrdinalLabel(idx: number): string {
   return ORDINAL_LABELS[idx] || `الملاحظة رقم ${idx + 1}`;
 }
 
-function mergeUniqueTexts(values: (string | undefined)[]): string {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of values) {
-    const clean = (raw || '').trim();
-    if (!clean) continue;
-    const norm = clean.replace(/\s+/g, ' ');
-    if (seen.has(norm)) continue;
-    seen.add(norm);
-    out.push(clean);
-  }
-  return out.join('\n');
-}
-
 export const MergeDefectsModal: React.FC<MergeDefectsModalProps> = ({
   items,
   workspaceId,
@@ -68,12 +54,17 @@ export const MergeDefectsModal: React.FC<MergeDefectsModalProps> = ({
   onConfirmMerge,
   onCancel,
 }) => {
-  const primary = items[0];
+  // The note the inspector picks as the main one: its id is kept and only its data
+  // (title, location, classification, description, recommendation) goes into the final note.
+  const [mainId, setMainId] = useState<string>(items[0]?.id || '');
+  const primary = items.find((i) => i.id === mainId) || items[0];
 
   const initialCombinedPhotos = useMemo(() => {
     const seen = new Set<string>();
     const combined: DefectPhoto[] = [];
-    for (const item of items) {
+    // Main note's photos first, then the other notes' photos.
+    const ordered = primary ? [primary, ...items.filter((i) => i.id !== primary.id)] : items;
+    for (const item of ordered) {
       for (const ph of getDefectPhotos(item)) {
         const key = ph.id || ph.url;
         if (key && !seen.has(key) && combined.length < MAX_DEFECT_PHOTOS) {
@@ -83,7 +74,7 @@ export const MergeDefectsModal: React.FC<MergeDefectsModalProps> = ({
       }
     }
     return combined;
-  }, [items]);
+  }, [items, primary]);
 
   const [title, setTitle] = useState(primary?.title || '');
   const [floor, setFloor] = useState(primary?.floor || '');
@@ -98,15 +89,9 @@ export const MergeDefectsModal: React.FC<MergeDefectsModalProps> = ({
   const [findingType, setFindingType] = useState<FindingType>(() =>
     primary ? getDefectFindingType(primary) : 'عيب'
   );
-  const [sbcCode, setSbcCode] = useState(
-    primary?.sbcCode || items.find((i) => i.sbcCode)?.sbcCode || ''
-  );
-  const [description, setDescription] = useState(() =>
-    mergeUniqueTexts(items.map((i) => i.description))
-  );
-  const [recommendation, setRecommendation] = useState(() =>
-    mergeUniqueTexts(items.map((i) => i.recommendation))
-  );
+  const [sbcCode, setSbcCode] = useState(primary?.sbcCode || '');
+  const [description, setDescription] = useState(primary?.description || '');
+  const [recommendation, setRecommendation] = useState(primary?.recommendation || '');
   const [finalPhotos, setFinalPhotos] = useState<DefectPhoto[]>(initialCombinedPhotos);
   const [submitting, setSubmitting] = useState(false);
 
@@ -121,6 +106,18 @@ export const MergeDefectsModal: React.FC<MergeDefectsModalProps> = ({
     setSbcCode(src.sbcCode || '');
     setDescription(src.description || '');
     setRecommendation(src.recommendation || '');
+  };
+
+  const handlePickMain = (src: DefectItem) => {
+    if (src.id === mainId) return;
+    setMainId(src.id);
+    applySourceToFinal(src);
+    // Put the main note's photos first so its photo stays the primary one.
+    const srcKeys = new Set(getDefectPhotos(src).map((p) => p.id || p.url));
+    setFinalPhotos((prev) => [
+      ...prev.filter((p) => srcKeys.has(p.id || p.url)),
+      ...prev.filter((p) => !srcKeys.has(p.id || p.url)),
+    ]);
   };
 
   const handleConfirm = async () => {
@@ -179,7 +176,7 @@ export const MergeDefectsModal: React.FC<MergeDefectsModalProps> = ({
                 معاينة واعتماد دمج {items.length} ملاحظات
               </h2>
               <p className="text-[11px] text-[#64748B]">
-                راجع كل ملاحظة ببياناتها وصورها، ثم راجع الملاحظة النهائية واعتمد الدمج.
+                اختر الملاحظة الرئيسية لتُعتمد بياناتها، وتُضم صور الملاحظات الأخرى إليها.
               </p>
             </div>
           </div>
@@ -205,7 +202,9 @@ export const MergeDefectsModal: React.FC<MergeDefectsModalProps> = ({
             return (
               <section
                 key={item.id}
-                className="bg-white border border-[#E2E8F0] rounded-2xl p-4 space-y-3 shadow-xs"
+                className={`bg-white border rounded-2xl p-4 space-y-3 shadow-xs ${
+                  item.id === primary?.id ? 'border-[#0F5C4D] ring-1 ring-[#0F5C4D]' : 'border-[#E2E8F0]'
+                }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#F1F4F6]">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -224,13 +223,20 @@ export const MergeDefectsModal: React.FC<MergeDefectsModalProps> = ({
                       {itemFinding}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => applySourceToFinal(item)}
-                    className="px-2.5 py-1 rounded-lg border border-[#0F5C4D]/35 text-[#0F5C4D] hover:bg-[#ECFDF5] text-[11px] font-semibold transition-colors"
-                  >
-                    استخدام نصوص هذه الملاحظة في النهائية
-                  </button>
+                  {item.id === primary?.id ? (
+                    <span className="px-2.5 py-1 rounded-lg bg-[#0F5C4D] text-white text-[11px] font-bold flex items-center gap-1">
+                      <Check className="w-3.5 h-3.5" />
+                      <span>الملاحظة الرئيسية</span>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handlePickMain(item)}
+                      className="px-2.5 py-1 rounded-lg border border-[#0F5C4D]/35 text-[#0F5C4D] hover:bg-[#ECFDF5] text-[11px] font-semibold transition-colors"
+                    >
+                      اعتمادها ملاحظة رئيسية
+                    </button>
+                  )}
                 </div>
 
                 {/* Location & Reference */}

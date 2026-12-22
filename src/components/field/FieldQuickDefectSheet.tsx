@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Camera, Check, Plus, Trash2, X } from 'lucide-react';
+import { Camera, Check, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import {
   ActionType,
   DefectItem,
@@ -93,6 +93,25 @@ export const FieldQuickDefectSheet: React.FC<FieldQuickDefectSheetProps> = ({
   const [existingPhotos, setExistingPhotos] = useState<DefectPhoto[]>(() =>
     editingDefect ? getDefectPhotos(editingDefect) : []
   );
+  // Last removed saved photo, so the inspector can bring it back (تراجع)
+  const [removedExisting, setRemovedExisting] = useState<{ photo: DefectPhoto; index: number } | null>(null);
+  const handleRemoveExistingPhoto = (photoId: string) => {
+    const idx = existingPhotos.findIndex((p) => p.id === photoId);
+    if (idx < 0) return;
+    setRemovedExisting({ photo: existingPhotos[idx], index: idx });
+    setExistingPhotos((prev) => prev.filter((p) => p.id !== photoId));
+  };
+  const handleUndoRemoveExisting = () => {
+    if (!removedExisting) return;
+    const { photo, index } = removedExisting;
+    setExistingPhotos((prev) => {
+      if (prev.some((p) => p.id === photo.id)) return prev;
+      const next = [...prev];
+      next.splice(Math.min(index, next.length), 0, photo);
+      return next;
+    });
+    setRemovedExisting(null);
+  };
 
   const [selectedComponent, setSelectedComponent] = useState<string>(
     editingDefect?.component ??
@@ -351,6 +370,29 @@ export const FieldQuickDefectSheet: React.FC<FieldQuickDefectSheetProps> = ({
                 اختياري · اضغط على أي صورة للتكبير
               </span>
             </div>
+            {removedExisting && (
+              <div className="mb-2 flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#0F172A] text-white text-xs">
+                <span>تم حذف صورة من الملاحظة</span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleUndoRemoveExisting}
+                    className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0F5C4D] text-white font-semibold active:scale-95"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>تراجع</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRemovedExisting(null)}
+                    className="p-1 rounded-lg text-white/70"
+                    aria-label="إخفاء"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar pb-1">
               {totalPhotosCount < MAX_DEFECT_PHOTOS && (
                 <button
@@ -385,7 +427,7 @@ export const FieldQuickDefectSheet: React.FC<FieldQuickDefectSheetProps> = ({
                   )}
                   <button
                     type="button"
-                    onClick={() => setExistingPhotos((prev) => prev.filter((p) => p.id !== ph.id))}
+                    onClick={() => handleRemoveExistingPhoto(ph.id)}
                     className="absolute top-1 left-1 w-6 h-6 rounded-full bg-black/75 text-white flex items-center justify-center"
                     aria-label="حذف الصورة"
                   >

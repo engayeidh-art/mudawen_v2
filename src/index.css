@@ -100,6 +100,7 @@
 html.night { color-scheme: dark; background-color: #0B1117; color: #F1F5F9; }
 html.night body:not(.keep-light, .keep-light *) { background-color: #0B1117; }
 html.night .bg-white:not(.keep-light, .keep-light *) { background-color: #131C24; }
+html.night .bg-white\/95:not(.keep-light, .keep-light *) { background-color: rgba(19,28,36,.95); }
 html.night .bg-\[\#FFFFFF\]:not(.keep-light, .keep-light *) { background-color: #131C24; }
 html.night .bg-\[\#F8F9FA\]:not(.keep-light, .keep-light *) { background-color: #0F161D; }
 html.night .bg-\[\#F8FAFC\]:not(.keep-light, .keep-light *) { background-color: #0F161D; }

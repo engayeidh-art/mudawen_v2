@@ -214,6 +214,10 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
 
   // Smooth scroll refs for editor container & individual defect cards
   const mainScrollRef = useRef<HTMLElement | null>(null);
+  // Sticky approval bar + pinned list tools: their heights keep scroll targets visible below them.
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const pinnedToolsRef = useRef<HTMLDivElement | null>(null);
+  const [progressBarHeight, setProgressBarHeight] = useState(0);
   const cardRefs = useRef<Record<string, HTMLElement | null>>({});
 
   // Desktop Library Picker modal + 10-second Undo after replacing existing text
@@ -400,7 +404,8 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
         if (!container || !cardEl) return;
         const containerRect = container.getBoundingClientRect();
         const cardRect = cardEl.getBoundingClientRect();
-        const stickyProgressOffset = 44;
+        const stickyProgressOffset =
+          (progressBarRef.current?.offsetHeight || 44) + (pinnedToolsRef.current?.offsetHeight || 0) + 8;
         const targetScrollTop =
           container.scrollTop + (cardRect.top - containerRect.top) - stickyProgressOffset;
         container.scrollTo({
@@ -503,6 +508,13 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     label: string;
   } | null>(null);
   const [mergePreviewItems, setMergePreviewItems] = useState<DefectItem[] | null>(null);
+  // Undo for removing a photo from a note (10s)
+  const [photoUndo, setPhotoUndo] = useState<{
+    defectId: string;
+    before: Partial<DefectItem>;
+    label: string;
+  } | null>(null);
+  const [photoUndoSecondsLeft, setPhotoUndoSecondsLeft] = useState<number>(0);
   const [bulkAssignField, setBulkAssignField] = useState<'section' | 'actionType' | 'findingType' | 'room'>('section');
   const [bulkAssignValue, setBulkAssignValue] = useState<string>(SECTIONS[0]);
   // «تجاهل» is saved on the report so ignored suggestions don't come back after a reload.
@@ -1630,6 +1642,20 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   };
 
   const handleRemoveDefectPhoto = async (defect: DefectItem, targetPhotoId: string) => {
+    setPhotoUndo({
+      defectId: defect.id,
+      before: {
+        photos: getDefectPhotos(defect),
+        photoId: defect.photoId || '',
+        photoUrl: defect.photoUrl || '',
+        photoStoragePath: defect.photoStoragePath || '',
+        photoSyncState: defect.photoSyncState || 'synced',
+        approved: Boolean(defect.approved),
+        approvedAt: defect.approvedAt || '',
+      },
+      label: `تمت إزالة صورة من «${defect.title || 'الملاحظة'}»`,
+    });
+    setPhotoUndoSecondsLeft(10);
     const remaining = getDefectPhotos(defect).filter((p) => p.id !== targetPhotoId);
     const primary = remaining[0];
     await handleUpdateDefect(defect.id, {
@@ -1639,7 +1665,49 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
       photoStoragePath: primary?.storagePath || '',
       photoSyncState: primary?.syncState || 'synced',
     });
-    onToast('تمت إزالة الصورة من الملاحظة');
+  };
+
+  // Auto-dismiss photo undo banner after 10 seconds with live countdown
+  useEffect(() => {
+    if (!photoUndo) {
+      setPhotoUndoSecondsLeft(0);
+      return;
+    }
+    if (photoUndoSecondsLeft <= 0) {
+      setPhotoUndo(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setPhotoUndoSecondsLeft((sec) => sec - 1);
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [photoUndo, photoUndoSecondsLeft]);
+
+  // Keep the pinned list tools right under the sticky approval bar.
+  useEffect(() => {
+    const el = progressBarRef.current;
+    if (!el) {
+      setProgressBarHeight(0);
+      return;
+    }
+    const update = () => setProgressBarHeight(el.offsetHeight);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [centerMode, totalDefectsCount > 0]);
+
+  const handleUndoRemovePhoto = async () => {
+    if (!photoUndo) return;
+    const { defectId, before } = photoUndo;
+    setPhotoUndo(null);
+    setPhotoUndoSecondsLeft(0);
+    if (!defects.some((d) => d.id === defectId)) {
+      onToast('تعذرت الاستعادة: الملاحظة لم تعد موجودة');
+      return;
+    }
+    await updateDefectItem(workspace.id, report.id, defectId, before);
+    onToast('تمت استعادة الصورة');
   };
 
   const handleSavePropertyDetails = async () => {
@@ -1835,6 +1903,23 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                 زيارة متابعة
                 {(report.followUpVisits?.length || 0) > 0 ? ` (${report.followUpVisits?.length}/3)` : ''}
               </span>
+            </button>
+          )}
+          {centerMode === 'defects' && selectedForAiIds.size >= 2 && (
+            <button
+              type="button"
+              onClick={() => {
+                const selectedList = visibleDefects.filter((d) => selectedForAiIds.has(d.id));
+                handleOpenMergePreview(
+                  selectedList.length >= 2
+                    ? selectedList
+                    : defects.filter((d) => selectedForAiIds.has(d.id))
+                );
+              }}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#7E22CE] text-white text-xs font-semibold hover:bg-[#6B21A8] transition-colors whitespace-nowrap"
+            >
+              <Merge className="w-3.5 h-3.5" />
+              <span>دمج المحدد ({selectedForAiIds.size})</span>
             </button>
           )}
           <button
@@ -2196,7 +2281,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
         <main ref={mainScrollRef} className="flex-1 overflow-y-auto min-w-0">
           {/* Sticky 4px Approval Progress Bar (Visible while scrolling defects) */}
           {centerMode === 'defects' && totalDefectsCount > 0 && (
-            <div className="sticky top-0 z-20 bg-white/95 backdrop-blur-xs border-b border-[#E2E8F0] px-6 py-2">
+            <div ref={progressBarRef} className="sticky top-0 z-20 bg-white/95 backdrop-blur-xs border-b border-[#E2E8F0] px-6 py-2">
               <div className="max-w-5xl mx-auto flex items-center gap-3">
                 <div className="flex-1 h-[4px] rounded-full bg-[#E2E8F0] overflow-hidden">
                   <div
@@ -2958,6 +3043,12 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                 </div>
               )}
 
+              {/* Pinned tools while scrolling: filters + select all, undo banners, bulk actions */}
+              <div
+                ref={pinnedToolsRef}
+                className="sticky z-[15] -mx-2 px-2 pt-1 pb-2 space-y-2 bg-[#F8F9FA]"
+                style={{ top: progressBarHeight }}
+              >
               {/* Top 4-Sections Filter Bar + Select All */}
               <div className="bg-white border border-[#E2E8F0] rounded-2xl p-2 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
@@ -3048,7 +3139,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
 
               {/* Undo Delete Banner (10s countdown) */}
               {deletedUndoBanner && (
-                <div className="sticky top-12 z-20 bg-[#0F172A] text-white rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs shadow-lg">
+                <div className="bg-[#0F172A] text-white rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs shadow-lg">
                   <span>{deletedUndoBanner.label}</span>
                   <div className="flex items-center gap-2">
                     <button
@@ -3066,6 +3157,35 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                       onClick={() => {
                         setDeletedUndoBanner(null);
                         setDeletedUndoSecondsLeft(0);
+                      }}
+                      className="p-1 rounded-lg text-white/70 hover:text-white"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Undo Photo Removal Banner (10s countdown) */}
+              {photoUndo && (
+                <div className="bg-[#0F172A] text-white rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs shadow-lg">
+                  <span>{photoUndo.label}</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleUndoRemovePhoto}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F5C4D] hover:bg-[#0B463B] text-white font-semibold"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>
+                        تراجع{photoUndoSecondsLeft > 0 ? ` (${photoUndoSecondsLeft}ث)` : ''}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPhotoUndo(null);
+                        setPhotoUndoSecondsLeft(0);
                       }}
                       className="p-1 rounded-lg text-white/70 hover:text-white"
                     >
@@ -3123,24 +3243,6 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                         <Check className="w-3.5 h-3.5" />
                         <span>اعتماد جماعي</span>
                       </button>
-
-                      {selectedForAiIds.size >= 2 && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const selectedList = visibleDefects.filter((d) => selectedForAiIds.has(d.id));
-                            handleOpenMergePreview(
-                              selectedList.length >= 2
-                                ? selectedList
-                                : defects.filter((d) => selectedForAiIds.has(d.id))
-                            );
-                          }}
-                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0F5C4D] text-white text-xs font-semibold hover:bg-[#0B463B]"
-                        >
-                          <Merge className="w-3.5 h-3.5" />
-                          <span>دمج المحدد ({selectedForAiIds.size})</span>
-                        </button>
-                      )}
 
                       <button
                         type="button"
@@ -3220,6 +3322,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                   </div>
                 </div>
               )}
+              </div>
 
               {/* Automatic Merge Suggestions (Same Floor + Room + Component + Similar Text) */}
               {autoMergeSuggestions.length > 0 && (
