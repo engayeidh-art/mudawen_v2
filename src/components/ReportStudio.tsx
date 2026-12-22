@@ -510,10 +510,12 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   const [mergePreviewItems, setMergePreviewItems] = useState<DefectItem[] | null>(null);
   // Undo for removing a photo from a note (10s)
   const [photoUndo, setPhotoUndo] = useState<{
-    defectId: string;
-    before: Partial<DefectItem>;
+    items: { defectId: string; before: Partial<DefectItem> }[];
     label: string;
   } | null>(null);
+  // Drag a photo onto another note card to move it there
+  const [dragPhoto, setDragPhoto] = useState<{ sourceId: string; photoId: string } | null>(null);
+  const [photoDropTargetId, setPhotoDropTargetId] = useState<string | null>(null);
   const [photoUndoSecondsLeft, setPhotoUndoSecondsLeft] = useState<number>(0);
   const [bulkAssignField, setBulkAssignField] = useState<'section' | 'actionType' | 'findingType' | 'room'>('section');
   const [bulkAssignValue, setBulkAssignValue] = useState<string>(SECTIONS[0]);
@@ -1545,6 +1547,15 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     const remainingSourcePhotos = getDefectPhotos(sourceDefect).filter((p) => p.id !== photo.id);
     const nextSourcePrimary = remainingSourcePhotos[0];
 
+    setPhotoUndo({
+      items: [
+        { defectId: sourceDefect.id, before: snapshotDefectPhotos(sourceDefect) },
+        { defectId: targetDefect.id, before: snapshotDefectPhotos(targetDefect) },
+      ],
+      label: `تم نقل الصورة إلى «${targetDefect.title || 'الملاحظة المستهدفة'}»`,
+    });
+    setPhotoUndoSecondsLeft(10);
+
     await Promise.all([
       handleUpdateDefect(targetDefect.id, {
         photos: nextTargetPhotos,
@@ -1563,7 +1574,17 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     ]);
 
     setMovePhotoModal(null);
-    onToast(`تم نقل الصورة إلى «${targetDefect.title || 'الملاحظة المستهدفة'}»`);
+  };
+
+  const handleDropPhotoOnDefect = (targetDefect: DefectItem) => {
+    const drag = dragPhoto;
+    setDragPhoto(null);
+    setPhotoDropTargetId(null);
+    if (!drag || drag.sourceId === targetDefect.id) return;
+    const source = defects.find((d) => d.id === drag.sourceId);
+    const photo = source ? getDefectPhotos(source).find((p) => p.id === drag.photoId) : undefined;
+    if (!source || !photo) return;
+    void handleMovePhotoToDefect(source, photo, targetDefect);
   };
 
   const handleUploadDefectPhotos = async (defect: DefectItem, files: File[], slot: 'before' | 'after') => {
@@ -1641,18 +1662,19 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     onToast('تم تعيين الصورة المختارة كصورة رئيسية للتأشير');
   };
 
+  const snapshotDefectPhotos = (defect: DefectItem): Partial<DefectItem> => ({
+    photos: getDefectPhotos(defect),
+    photoId: defect.photoId || '',
+    photoUrl: defect.photoUrl || '',
+    photoStoragePath: defect.photoStoragePath || '',
+    photoSyncState: defect.photoSyncState || 'synced',
+    approved: Boolean(defect.approved),
+    approvedAt: defect.approvedAt || '',
+  });
+
   const handleRemoveDefectPhoto = async (defect: DefectItem, targetPhotoId: string) => {
     setPhotoUndo({
-      defectId: defect.id,
-      before: {
-        photos: getDefectPhotos(defect),
-        photoId: defect.photoId || '',
-        photoUrl: defect.photoUrl || '',
-        photoStoragePath: defect.photoStoragePath || '',
-        photoSyncState: defect.photoSyncState || 'synced',
-        approved: Boolean(defect.approved),
-        approvedAt: defect.approvedAt || '',
-      },
+      items: [{ defectId: defect.id, before: snapshotDefectPhotos(defect) }],
       label: `تمت إزالة صورة من «${defect.title || 'الملاحظة'}»`,
     });
     setPhotoUndoSecondsLeft(10);
@@ -1699,14 +1721,16 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
 
   const handleUndoRemovePhoto = async () => {
     if (!photoUndo) return;
-    const { defectId, before } = photoUndo;
+    const { items } = photoUndo;
     setPhotoUndo(null);
     setPhotoUndoSecondsLeft(0);
-    if (!defects.some((d) => d.id === defectId)) {
+    if (items.some((it) => !defects.some((d) => d.id === it.defectId))) {
       onToast('تعذرت الاستعادة: الملاحظة لم تعد موجودة');
       return;
     }
-    await updateDefectItem(workspace.id, report.id, defectId, before);
+    await Promise.all(
+      items.map((it) => updateDefectItem(workspace.id, report.id, it.defectId, it.before))
+    );
     onToast('تمت استعادة الصورة');
   };
 
@@ -3447,6 +3471,22 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                         ref={(el) => {
                           cardRefs.current[defect.id] = el;
                         }}
+                        onDragOver={(e) => {
+                          if (!dragPhoto || dragPhoto.sourceId === defect.id) return;
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'move';
+                          if (photoDropTargetId !== defect.id) setPhotoDropTargetId(defect.id);
+                        }}
+                        onDragLeave={(e) => {
+                          if (photoDropTargetId === defect.id && !e.currentTarget.contains(e.relatedTarget as Node)) {
+                            setPhotoDropTargetId(null);
+                          }
+                        }}
+                        onDrop={(e) => {
+                          if (!dragPhoto) return;
+                          e.preventDefault();
+                          handleDropPhotoOnDefect(defect);
+                        }}
                         onKeyDown={(e) => {
                           if (isExpanded && (e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                             e.preventDefault();
@@ -3454,6 +3494,8 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                           }
                         }}
                         className={`bg-white rounded-2xl border transition-colors ${
+                          photoDropTargetId === defect.id ? 'ring-4 ring-[#0F5C4D]/50 ' : ''
+                        }${
                           isCustomDefect
                             ? isExpanded
                               ? 'border-2 border-[#9333EA] shadow-xs'
@@ -3689,7 +3731,19 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                               <div className="xl:col-span-5 space-y-2">
                                 {primaryPhoto ? (
                                   <>
-                                    <div className="relative h-[220px] w-full rounded-xl overflow-hidden border border-[#E2E8F0] bg-[#F1F3F5] flex items-center justify-center">
+                                    <div
+                                      draggable={defects.length > 1}
+                                      onDragStart={(e) => {
+                                        e.dataTransfer.effectAllowed = 'move';
+                                        e.dataTransfer.setData('text/plain', primaryPhoto.id);
+                                        setDragPhoto({ sourceId: defect.id, photoId: primaryPhoto.id });
+                                      }}
+                                      onDragEnd={() => {
+                                        setDragPhoto(null);
+                                        setPhotoDropTargetId(null);
+                                      }}
+                                      className="relative h-[220px] w-full rounded-xl overflow-hidden border border-[#E2E8F0] bg-[#F1F3F5] flex items-center justify-center"
+                                    >
                                       <AnnotatedImage
                                         photoUrl={primaryPhoto.url}
                                         photoId={primaryPhoto.id}
@@ -3711,6 +3765,16 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                         {defectPhotos.map((ph, pIdx) => (
                                           <div
                                             key={ph.id}
+                                            draggable={defects.length > 1}
+                                            onDragStart={(e) => {
+                                              e.dataTransfer.effectAllowed = 'move';
+                                              e.dataTransfer.setData('text/plain', ph.id);
+                                              setDragPhoto({ sourceId: defect.id, photoId: ph.id });
+                                            }}
+                                            onDragEnd={() => {
+                                              setDragPhoto(null);
+                                              setPhotoDropTargetId(null);
+                                            }}
                                             className={`relative w-14 h-12 rounded-lg overflow-hidden border shrink-0 group ${
                                               pIdx === 0
                                                 ? 'border-[#0F5C4D] ring-1 ring-[#0F5C4D]'
@@ -3735,6 +3799,18 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                                 title="تعيين كصورة رئيسية"
                                               >
                                                 <Star className="w-2.5 h-2.5" />
+                                              </button>
+                                            )}
+                                            {defects.length > 1 && (
+                                              <button
+                                                type="button"
+                                                onClick={() =>
+                                                  setMovePhotoModal({ sourceDefect: defect, photo: ph, search: '' })
+                                                }
+                                                className="absolute bottom-0.5 left-0.5 w-4 h-4 rounded-full bg-black/75 text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
+                                                title="نقل هذه الصورة إلى ملاحظة أخرى"
+                                              >
+                                                <ArrowLeftRight className="w-2.5 h-2.5" />
                                               </button>
                                             )}
                                             <button
@@ -4272,41 +4348,84 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
+            <div className="flex items-center gap-3 p-2 rounded-xl bg-[#F8F9FA] border border-[#E2E8F0]">
+              <div className="w-16 h-14 rounded-lg overflow-hidden border border-[#E2E8F0] shrink-0">
+                <AnnotatedImage
+                  photoUrl={movePhotoModal.photo.url}
+                  photoId={movePhotoModal.photo.id}
+                  alt="الصورة المراد نقلها"
+                  workspaceId={workspace.id}
+                  reportId={report.id}
+                  className="w-full h-full"
+                />
+              </div>
+              <div className="min-w-0 text-[11px] text-[#64748B]">
+                <div className="text-xs font-semibold text-[#0F172A] truncate">
+                  من: {movePhotoModal.sourceDefect.title || 'ملاحظة بدون عنوان'}
+                </div>
+                <div>اختر الملاحظة التي تنتقل إليها. تقدر أيضاً تسحب الصورة مباشرة إلى أي ملاحظة في القائمة.</div>
+              </div>
+            </div>
             <input
               type="text"
+              autoFocus
               value={movePhotoModal.search}
               onChange={(e) => setMovePhotoModal({ ...movePhotoModal, search: e.target.value })}
-              placeholder="ابحث بالعنوان أو الغرفة أو الدور..."
+              placeholder="ابحث بالرقم أو العنوان أو الغرفة أو العنصر..."
               className="w-full px-3 py-2 rounded-xl border border-[#CBD5E1] text-xs focus:outline-none focus:border-[#0F5C4D]"
             />
             <div className="flex-1 overflow-y-auto divide-y divide-[#E2E8F0] border border-[#E2E8F0] rounded-xl">
-              {defects
-                .filter((d) => {
-                  if (d.id === movePhotoModal.sourceDefect.id) return false;
-                  const q = movePhotoModal.search.trim().toLowerCase();
+              {(() => {
+                const src = movePhotoModal.sourceDefect;
+                const q = movePhotoModal.search.trim().toLowerCase().replace(/^#/, '');
+                // Same numbers as the cards in the list on screen (#3, #4…)
+                const shownNum = new Map(visibleDefects.map((d, i) => [d.id, i + 1]));
+                const numbered = defects.map((d) => ({ d, num: shownNum.get(d.id) || 0 }));
+                const matches = numbered.filter(({ d, num }) => {
+                  if (d.id === src.id) return false;
                   if (!q) return true;
                   return (
+                    (num > 0 && String(num) === q) ||
                     (d.title || '').toLowerCase().includes(q) ||
                     (d.floor || '').toLowerCase().includes(q) ||
-                    (d.room || '').toLowerCase().includes(q)
+                    (d.room || '').toLowerCase().includes(q) ||
+                    (d.component || '').toLowerCase().includes(q)
                   );
-                })
-                .map((target) => {
-                  const targetCount = getDefectPhotos(target).length;
+                });
+                const sameRoom = matches.filter(({ d }) => d.floor === src.floor && d.room === src.room);
+                const others = matches.filter(({ d }) => !(d.floor === src.floor && d.room === src.room));
+                const renderRow = ({ d: target, num }: { d: DefectItem; num: number }) => {
+                  const targetPhotos = getDefectPhotos(target);
+                  const targetCount = targetPhotos.length;
+                  const thumb = targetPhotos[0];
                   return (
                     <button
                       key={target.id}
                       type="button"
                       disabled={targetCount >= MAX_DEFECT_PHOTOS}
-                      onClick={() => handleMovePhotoToDefect(movePhotoModal.sourceDefect, movePhotoModal.photo, target)}
-                      className="w-full text-right px-3.5 py-2.5 hover:bg-[#F8F9FA] disabled:opacity-40 flex items-center justify-between gap-2"
+                      onClick={() => handleMovePhotoToDefect(src, movePhotoModal.photo, target)}
+                      className="w-full text-right px-3 py-2 hover:bg-[#F8F9FA] disabled:opacity-40 flex items-center gap-2.5"
                     >
-                      <div className="min-w-0">
+                      <span className="text-[11px] font-mono text-[#64748B] w-7 shrink-0">{num > 0 ? `#${num}` : ''}</span>
+                      <div className="w-10 h-9 rounded-md overflow-hidden border border-[#E2E8F0] bg-[#F1F4F6] shrink-0">
+                        {thumb && (
+                          <AnnotatedImage
+                            photoUrl={thumb.url}
+                            photoId={thumb.id}
+                            alt=""
+                            workspaceId={workspace.id}
+                            reportId={report.id}
+                            className="w-full h-full"
+                          />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
                         <div className="text-xs font-semibold text-[#0F172A] truncate">
                           {target.title || 'ملاحظة بدون عنوان'}
                         </div>
                         <div className="text-[11px] text-[#64748B] truncate">
                           {formatLocationLabel(target.floor, target.room)}
+                          {target.component ? ` · ${target.component}` : ''}
                         </div>
                       </div>
                       <span className="text-[11px] font-mono text-[#0F5C4D] shrink-0">
@@ -4314,7 +4433,27 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                       </span>
                     </button>
                   );
-                })}
+                };
+                return (
+                  <>
+                    {sameRoom.length > 0 && (
+                      <div className="px-3 py-1.5 text-[11px] font-bold text-[#0F5C4D] bg-[#F0FDF4]">
+                        نفس المكان ({sameRoom.length})
+                      </div>
+                    )}
+                    {sameRoom.map(renderRow)}
+                    {sameRoom.length > 0 && others.length > 0 && (
+                      <div className="px-3 py-1.5 text-[11px] font-bold text-[#475569] bg-[#F8F9FA]">
+                        باقي الملاحظات ({others.length})
+                      </div>
+                    )}
+                    {others.map(renderRow)}
+                    {matches.length === 0 && (
+                      <div className="px-3 py-4 text-center text-[11px] text-[#64748B]">لا توجد ملاحظة مطابقة</div>
+                    )}
+                  </>
+                );
+              })()}
             </div>
           </div>
         </div>
