@@ -3,6 +3,12 @@ import {lazy, Suspense} from 'react';
 import App from './App.tsx';
 import './index.css';
 
+// iPhone Safari ignores user-scalable=no for pinch: block its page-zoom gesture.
+// The photo viewer zooms with its own touch handlers, so it keeps working.
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) {
+  document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+}
+
 // /import is the one-time data copy tool. A phone or browser whose old offline copy answers
 // every address with the app still lands here, so open the tool from the app shell too.
 const ImportApp = lazy(() => import('./importTool/ImportApp'));
