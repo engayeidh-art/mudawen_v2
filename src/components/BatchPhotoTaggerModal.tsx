@@ -35,7 +35,14 @@ import {
   Workspace,
 } from '../types/mudawwin';
 import {
-  SECTIONS,
+  PICKER_TABS,
+  PICKER_TAB_META,
+  PickerTab,
+  SHORT_LABEL_MAX,
+  findingLabel,
+  getPickerTab,
+  getTabFindings,
+  sectionForTab,
   SPACE_TYPES,
   actionTypeToLegacySeverity,
   buildFloorRoomTree,
@@ -304,7 +311,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
   const [newRoomSpaceType, setNewRoomSpaceType] = useState<SpaceType>(SPACE_TYPES[0]);
 
   // Bottom Quick-Add Defect Picker state (exact same structure as FieldCameraQuickAddOverlay)
-  const [selectedSection, setSelectedSection] = useState<SectionName>('تشطيبات');
+  const [selectedSection, setSelectedSection] = useState<PickerTab>('تشطيبات');
   const [selectedComponent, setSelectedComponent] = useState<string>('');
   const [titleInput, setTitleInput] = useState('');
   const [flashedKey, setFlashedKey] = useState<string | null>(null);
@@ -610,35 +617,22 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
   }, [spaceGroups]);
 
   const sectionCounts = useMemo(() => {
-    const counts: Record<SectionName, number> = {
-      إنشاء: 0,
-      تشطيبات: 0,
-      كهرباء: 0,
-      سباكة: 0,
-    };
-    for (const sec of SECTIONS) {
-      counts[sec] = roomComponents.filter((comp) =>
-        getFindingsForComponent(notesLibrary, comp).some(
-          (f) => normalizeSection(f.section) === sec
-        )
-      ).length;
+    const counts: Record<PickerTab, number> = { تشطيبات: 0, سباكة: 0, كهرباء: 0, أخرى: 0 };
+    for (const tab of PICKER_TABS) {
+      counts[tab] = roomComponents.filter((c) => getTabFindings(notesLibrary, c, tab).length > 0).length;
     }
     return counts;
   }, [notesLibrary, roomComponents]);
 
   useEffect(() => {
     if (sectionCounts[selectedSection] === 0) {
-      const fallback = SECTIONS.find((s) => sectionCounts[s] > 0);
+      const fallback = PICKER_TABS.find((s) => sectionCounts[s] > 0);
       if (fallback) setSelectedSection(fallback);
     }
   }, [sectionCounts, selectedSection]);
 
   const filteredComponents = useMemo(() => {
-    return roomComponents.filter((comp) =>
-      getFindingsForComponent(notesLibrary, comp).some(
-        (f) => normalizeSection(f.section) === selectedSection
-      )
-    );
+    return roomComponents.filter((c) => getTabFindings(notesLibrary, c, selectedSection).length > 0);
   }, [notesLibrary, roomComponents, selectedSection]);
 
   const activeComponent = useMemo(() => {
@@ -657,9 +651,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
 
   const presetFindings = useMemo(() => {
     if (!activeComponent) return [] as LibraryFindingItem[];
-    return getFindingsForComponent(notesLibrary, activeComponent).filter(
-      (f) => normalizeSection(f.section) === selectedSection
-    );
+    return getTabFindings(notesLibrary, activeComponent, selectedSection);
   }, [notesLibrary, activeComponent, selectedSection]);
 
   // Live Arabic-normalized search suggestions (identical 3-tier order to FieldCameraQuickAddOverlay)
@@ -680,7 +672,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
     ) => {
       if (results.length >= 8) return;
       const normTitle = normalizeArabicText(finding.title);
-      if (!normTitle.includes(normQuery)) return;
+      if (!`${normTitle} ${normalizeArabicText(finding.shortTitle || '')}`.includes(normQuery)) return;
       if (seenTitles.has(normTitle)) return;
       seenTitles.add(normTitle);
       results.push({
@@ -1036,7 +1028,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
     if (!currentPhoto) return;
     if (item.kind === 'library') {
       const sec = normalizeSection(item.finding.section);
-      setSelectedSection(sec);
+      setSelectedSection(getPickerTab(item.component, sec));
       setSelectedComponent(item.component);
       enqueueTaggedDefect({
         flashKey: item.key,
@@ -1052,7 +1044,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
     } else {
       const sec = normalizeSection(item.template.section || item.template.category);
       const comp = item.template.component || activeComponent || '';
-      setSelectedSection(sec);
+      setSelectedSection(getPickerTab(comp, sec));
       if (comp) setSelectedComponent(comp);
       enqueueTaggedDefect({
         flashKey: item.key,
@@ -1075,7 +1067,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
     if (!clean || !currentPhoto) return;
     enqueueTaggedDefect({
       title: clean,
-      section: selectedSection,
+      section: sectionForTab(notesLibrary, selectedSection, activeComponent),
       component: activeComponent || '',
       actionType: 'لازم',
       findingType: 'عيب',
@@ -1127,7 +1119,8 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
   const trimmedTitle = titleInput.trim();
   const hasTypedTitle = trimmedTitle.length > 0;
   const showSuggestions = trimmedTitle.length >= 2;
-  const useHorizontalFindings = presetFindings.length > 6;
+  const useHorizontalFindings =
+    presetFindings.length > 6 && presetFindings.some((f) => findingLabel(f).length > SHORT_LABEL_MAX);
 
   // Hidden file inputs kept mounted across both expanded & minimized states
   const hiddenInputs = (
@@ -1998,9 +1991,9 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                 </div>
               )}
 
-              {/* Row 2: 4 Sections Strip (إنشاء / تشطيبات / كهرباء / سباكة) */}
+              {/* Row 2: 4 Tabs Strip (المعماري / السباكة / الكهرباء / أخرى) */}
               <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#F1F4F6] dark:bg-[#0B1117]">
-                {SECTIONS.map((sec) => {
+                {PICKER_TABS.map((sec) => {
                   const active = selectedSection === sec;
                   const count = sectionCounts[sec];
                   return (
@@ -2016,7 +2009,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                           : 'text-[#334155] dark:text-[#CBD5E1] hover:bg-white/60 dark:hover:bg-[#1E293B]'
                       }`}
                     >
-                      <span>{sec}</span>
+                      <span>{PICKER_TAB_META[sec].label}</span>
                     </button>
                   );
                 })}
@@ -2089,7 +2082,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                                   : 'border-[#CBD5E1] dark:border-[#243240] bg-[#F8F9FA] dark:bg-[#0B1117] text-[#0F172A] dark:text-[#F1F5F9] hover:border-[#0F5C4D] hover:bg-[#F0FDF4] dark:hover:bg-[#0F5C4D]/15'
                               }`}
                             >
-                              <span className="line-clamp-2">{finding.title}</span>
+                              <span className="line-clamp-2">{findingLabel(finding)}</span>
                               {isFlashed && <Check className="w-3.5 h-3.5 shrink-0 stroke-[3]" />}
                             </button>
                           );

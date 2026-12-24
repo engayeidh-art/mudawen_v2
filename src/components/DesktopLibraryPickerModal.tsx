@@ -12,12 +12,15 @@ import {
 import {
   ACTION_TYPE_META,
   FloorRoomGroup,
-  SECTIONS,
+  PICKER_TABS,
+  PICKER_TAB_META,
+  PickerTab,
+  getPickerTab,
+  getTabFindings,
   getPickerSpaceGroups,
   getDefectActionType,
   getDefectFindingType,
   getDefectSection,
-  getFindingsForComponent,
   inferSpaceTypeFromRoom,
   normalizeActionType,
   normalizeFindingType,
@@ -77,8 +80,10 @@ export const DesktopLibraryPickerModal: React.FC<DesktopLibraryPickerModalProps>
     return defaultFloorGroup?.rooms[0] || initialRoom || 'الصالة';
   });
 
-  const [selectedSection, setSelectedSection] = useState<SectionName>(() =>
-    targetDefect ? getDefectSection(targetDefect) : 'تشطيبات'
+  const [selectedSection, setSelectedSection] = useState<PickerTab>(() =>
+    targetDefect
+      ? getPickerTab(targetDefect.component || '', getDefectSection(targetDefect))
+      : 'تشطيبات'
   );
   const [selectedComponent, setSelectedComponent] = useState<string>(targetDefect?.component || '');
   const [searchQuery, setSearchQuery] = useState('');
@@ -102,9 +107,7 @@ export const DesktopLibraryPickerModal: React.FC<DesktopLibraryPickerModalProps>
     const list: { component: string; findings: LibraryFindingItem[]; spaceType: SpaceType }[] = [];
     for (const g of groups) {
       for (const comp of g.components) {
-        const matching = getFindingsForComponent(notesLibrary, comp).filter(
-          (f) => normalizeSection(f.section) === selectedSection
-        );
+        const matching = getTabFindings(notesLibrary, comp, selectedSection);
         if (matching.length > 0) {
           list.push({ component: comp, findings: matching, spaceType: g.type });
         }
@@ -161,7 +164,7 @@ export const DesktopLibraryPickerModal: React.FC<DesktopLibraryPickerModalProps>
       floor: selectedFloor,
       room: selectedRoom,
       component,
-      section: normalizeSection(item.section || selectedSection),
+      section: normalizeSection(item.section),
       actionType: normalizeActionType(item.actionType),
       findingType: normalizeFindingType(item.findingType),
       title: item.title,
@@ -342,7 +345,7 @@ export const DesktopLibraryPickerModal: React.FC<DesktopLibraryPickerModalProps>
 
             {/* Step 2: 4 Sections Row */}
             <div className="grid grid-cols-4 gap-2">
-              {SECTIONS.map((sec) => {
+              {PICKER_TABS.map((sec) => {
                 const active = selectedSection === sec;
                 return (
                   <button
@@ -358,7 +361,7 @@ export const DesktopLibraryPickerModal: React.FC<DesktopLibraryPickerModalProps>
                         : 'bg-[#F8F9FA] text-[#334155] border-[#E2E8F0] hover:border-[#0F5C4D]'
                     }`}
                   >
-                    {sec}
+                    {PICKER_TAB_META[sec].label}
                   </button>
                 );
               })}
@@ -367,13 +370,13 @@ export const DesktopLibraryPickerModal: React.FC<DesktopLibraryPickerModalProps>
             {/* Step 3: Component Tiles (ONLY components with findings in selected Section & Room SpaceType) */}
             <div className="space-y-1.5">
               <div className="text-[11px] font-semibold text-[#64748B]">
-                المكوّنات في «{selectedSection}» ({roomComponentsForSection.length})
+                المكوّنات في «{PICKER_TAB_META[selectedSection].label}» ({roomComponentsForSection.length})
               </div>
               {roomComponentsForSection.length === 0 ? (
                 <div className="p-3 rounded-xl bg-[#F8F9FA] border border-[#E2E8F0] text-xs text-[#64748B] text-center">
                   {showAllSpaces
-                    ? `لا توجد ملاحظات مسجّلة في قسم «${selectedSection}». جرّب قسماً آخر.`
-                    : `لا توجد ملاحظات مسجّلة في قسم «${selectedSection}» لنوع الفراغ «${activeSpaceType}». جرّب قسماً آخر.`}
+                    ? `لا توجد ملاحظات مسجّلة في قسم «${PICKER_TAB_META[selectedSection].label}». جرّب قسماً آخر.`
+                    : `لا توجد ملاحظات مسجّلة في قسم «${PICKER_TAB_META[selectedSection].label}» لنوع الفراغ «${activeSpaceType}». جرّب قسماً آخر.`}
                 </div>
               ) : (
                 <div className="flex flex-wrap gap-1.5">

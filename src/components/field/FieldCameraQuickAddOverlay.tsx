@@ -8,10 +8,15 @@ import {
   SpaceType,
 } from '../../types/mudawwin';
 import {
-  SECTIONS,
+  PICKER_TABS,
+  PICKER_TAB_META,
+  PickerTab,
   SECTION_COLORS,
+  SHORT_LABEL_MAX,
+  findingLabel,
   getPickerSpaceGroups,
-  getFindingsForComponent,
+  getTabFindings,
+  sectionForTab,
   normalizeSection,
 } from '../../data/notesLibraryV5';
 import { CapturedFieldPhoto } from './ContinuousCameraView';
@@ -27,10 +32,10 @@ interface FieldCameraQuickAddOverlayProps {
   notesLibrary: NotesLibraryData;
   customPhrasebook: PhrasebookTemplate[];
   photos: CapturedFieldPhoto[];
-  selectedSection: SectionName;
+  selectedSection: PickerTab;
   selectedComponent: string;
   saving: boolean;
-  onChangeSection: (section: SectionName) => void;
+  onChangeSection: (section: PickerTab) => void;
   onChangeComponent: (component: string) => void;
   onSavePreset: (component: string, finding: LibraryFindingItem) => Promise<void> | void;
   onSavePhrasebookTemplate: (template: PhrasebookTemplate) => Promise<void> | void;
@@ -120,29 +125,16 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
 
   // Count room components per section so the 4-section row stays accurate
   const sectionCounts = useMemo(() => {
-    const counts: Record<SectionName, number> = {
-      إنشاء: 0,
-      تشطيبات: 0,
-      كهرباء: 0,
-      سباكة: 0,
-    };
-    for (const sec of SECTIONS) {
-      counts[sec] = roomComponents.filter((comp) =>
-        getFindingsForComponent(notesLibrary, comp).some(
-          (f) => normalizeSection(f.section) === sec
-        )
-      ).length;
+    const counts: Record<PickerTab, number> = { تشطيبات: 0, سباكة: 0, كهرباء: 0, أخرى: 0 };
+    for (const tab of PICKER_TABS) {
+      counts[tab] = roomComponents.filter((c) => getTabFindings(notesLibrary, c, tab).length > 0).length;
     }
     return counts;
   }, [notesLibrary, roomComponents]);
 
   // Components strictly belonging to current room's SpaceType AND having findings in selectedSection
   const filteredComponents = useMemo(() => {
-    return roomComponents.filter((comp) =>
-      getFindingsForComponent(notesLibrary, comp).some(
-        (f) => normalizeSection(f.section) === selectedSection
-      )
-    );
+    return roomComponents.filter((c) => getTabFindings(notesLibrary, c, selectedSection).length > 0);
   }, [notesLibrary, roomComponents, selectedSection]);
 
   // Same tiles, grouped under their space type when the whole library is shown
@@ -173,9 +165,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
   // Preset findings strictly for activeComponent + selectedSection
   const presetFindings = useMemo(() => {
     if (!activeComponent) return [] as LibraryFindingItem[];
-    return getFindingsForComponent(notesLibrary, activeComponent).filter(
-      (f) => normalizeSection(f.section) === selectedSection
-    );
+    return getTabFindings(notesLibrary, activeComponent, selectedSection);
   }, [notesLibrary, activeComponent, selectedSection]);
 
   // Live Arabic-normalized search suggestions when engineer types 2+ chars:
@@ -192,7 +182,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
     const tryPushLibrary = (comp: string, finding: LibraryFindingItem, keyPrefix: string, idx: number) => {
       if (results.length >= 8) return;
       const normTitle = normalizeArabicText(finding.title);
-      if (!normTitle.includes(normQuery)) return;
+      if (!`${normTitle} ${normalizeArabicText(finding.shortTitle || '')}`.includes(normQuery)) return;
       if (seenTitles.has(normTitle)) return;
       seenTitles.add(normTitle);
       results.push({
@@ -261,30 +251,38 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
     }
   };
 
+  // A free note keeps a real section; «أخرى» is only a picker tab
+  const freeNoteSection = sectionForTab(notesLibrary, selectedSection, activeComponent);
+
   const handleSubmitCustom = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const clean = titleInput.trim();
     if (!clean || saving) return;
-    await onSaveCustom(clean, selectedSection, activeComponent);
+    await onSaveCustom(clean, freeNoteSection, activeComponent);
   };
 
   // Save the shots without picking a note: typed title, or a placeholder to fill in later
   const handleQuickSave = async (withVoice: boolean) => {
     if (saving) return;
     const clean = titleInput.trim();
-    const placeholder = withVoice ? `ملاحظة صوتية — ${selectedSection}` : `أخرى — ${selectedSection}`;
-    await onSaveCustom(clean || placeholder, selectedSection, activeComponent, {
+    const placeholder = withVoice
+      ? `ملاحظة صوتية — ${activeComponent === OTHER_COMPONENT ? freeNoteSection : activeComponent}`
+      : activeComponent === OTHER_COMPONENT
+      ? `أخرى — ${freeNoteSection}`
+      : `ملاحظة — ${activeComponent}`;
+    await onSaveCustom(clean || placeholder, freeNoteSection, activeComponent, {
       withVoice,
       placeholderTitle: !clean,
     });
   };
 
-  const sectionColor = SECTION_COLORS[selectedSection];
+  const sectionColor = PICKER_TAB_META[selectedSection];
   const trimmedTitle = titleInput.trim();
   const hasTypedTitle = trimmedTitle.length > 0;
   const showSuggestions = trimmedTitle.length >= 2;
   const primaryPhoto = photos[0];
-  const useHorizontalFindings = presetFindings.length > 6;
+  const useHorizontalFindings =
+    presetFindings.length > 6 && presetFindings.some((f) => findingLabel(f).length > SHORT_LABEL_MAX);
 
   return (
     <>
@@ -483,9 +481,9 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
         )}
 
         {!reuseTab && (<>
-        {/* Row 2: 4 Sections Strip (إنشاء / تشطيبات / كهرباء / سباكة) */}
+        {/* Row 2: 4 Tabs Strip (المعماري / السباكة / الكهرباء / أخرى) */}
         <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#F1F4F6] dark:bg-[#0B1117]">
-          {SECTIONS.map((sec) => {
+          {PICKER_TABS.map((sec) => {
             const active = selectedSection === sec;
             const count = sectionCounts[sec];
             return (
@@ -495,10 +493,10 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
                 onClick={() => onChangeSection(sec)}
                 style={
                   active
-                    ? { backgroundColor: SECTION_COLORS[sec].hex }
+                    ? { backgroundColor: PICKER_TAB_META[sec].hex }
                     : count === 0
                     ? undefined
-                    : { color: SECTION_COLORS[sec].hex }
+                    : { color: PICKER_TAB_META[sec].hex }
                 }
                 className={`h-9 rounded-lg text-[11px] font-bold transition-colors flex items-center justify-center gap-1 ${
                   active
@@ -508,7 +506,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
                     : ''
                 }`}
               >
-                <span>{sec}</span>
+                <span>{PICKER_TAB_META[sec].label}</span>
               </button>
             );
           })}
@@ -566,7 +564,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
                         ? { backgroundColor: sectionColor.hex, borderColor: sectionColor.hex }
                         : { borderRightColor: sectionColor.hex }
                     }
-                    className={`min-h-[36px] px-2 py-1 rounded-lg border border-r-[3px] text-[11px] font-semibold leading-tight text-center transition-colors truncate ${
+                    className={`min-h-[36px] px-2 py-1 rounded-lg border border-r-[3px] text-[11px] font-semibold leading-tight text-center transition-colors ${
                       isSelected
                         ? 'text-white'
                         : 'bg-[#F8F9FA] dark:bg-[#0B1117] border-[#E2E8F0] dark:border-[#243240] text-[#334155] dark:text-[#CBD5E1]'
@@ -646,12 +644,22 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
                             : 'border-[#CBD5E1] dark:border-[#243240] text-[#0F172A] dark:text-[#F1F5F9]'
                         }`}
                       >
-                        <span className="line-clamp-2">{finding.title}</span>
+                        <span className={useHorizontalFindings ? 'line-clamp-2' : 'text-xs'}>{findingLabel(finding)}</span>
                         {isFlashed && <Check className="w-3.5 h-3.5 shrink-0 stroke-[3]" />}
                       </button>
                     );
                   })}
                 </div>
+                {/* Not in the list: keep the shots under this same component */}
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleQuickSave(false)}
+                  style={{ borderColor: sectionColor.hex, color: sectionColor.hex }}
+                  className="mt-1.5 w-full min-h-[42px] px-3 rounded-xl border border-dashed text-xs font-bold active:scale-[0.98] transition-transform disabled:opacity-50"
+                >
+                  {hasTypedTitle ? `حفظ «${trimmedTitle}» تحت «${activeComponent}»` : `ملاحظة أخرى في «${activeComponent}»`}
+                </button>
               </div>
             )}
           </>

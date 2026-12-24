@@ -1,12 +1,47 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Check, Search, X } from 'lucide-react';
-import { LibraryFindingItem, NotesLibraryData, SectionName, SpaceType } from '../../types/mudawwin';
+import {
+  AirVent,
+  AppWindow,
+  Archive,
+  ArrowRight,
+  Bath,
+  BrickWall,
+  Building2,
+  Cable,
+  Camera,
+  Check,
+  CircleDot,
+  Cylinder,
+  DoorOpen,
+  Droplets,
+  Fan,
+  Flame,
+  Gauge,
+  Grid3x3,
+  LayoutGrid,
+  Lightbulb,
+  LucideIcon,
+  PanelTop,
+  Pencil,
+  Plug,
+  Search,
+  ShieldCheck,
+  Tag,
+  TrendingUp,
+  Wifi,
+  X,
+} from 'lucide-react';
+import { LibraryFindingItem, NotesLibraryData, SpaceType } from '../../types/mudawwin';
 import {
   ACTION_TYPE_META,
-  SECTIONS,
+  PICKER_TABS,
+  PICKER_TAB_META,
+  PickerTab,
   SECTION_COLORS,
-  SECTION_META,
-  getFindingsForComponent,
+  SHORT_LABEL_MAX,
+  findingLabel,
+  getPickerTab,
+  getTabFindings,
   searchLibraryFindings,
   getPickerSpaceGroups,
   normalizeSection,
@@ -23,37 +58,29 @@ export interface QuickPanelReuseProps {
   onPick: (item: ReuseNote) => void;
 }
 
-const SECTION_LONG_LABEL: Record<SectionName, string> = {
-  إنشاء: 'الإنشاء والعزل',
-  تشطيبات: 'معماري / تشطيبات',
-  كهرباء: 'الكهرباء والسلامة',
-  سباكة: 'السباكة والتكييف',
-};
-
-const SECTION_ACCENT_STYLE: Record<
-  SectionName,
-  { border: string; badge: string; activeBg: string }
-> = {
-  إنشاء: {
-    border: 'hover:border-[#0F5C4D]',
-    badge: 'text-[#0F5C4D] dark:text-[#34D399]',
-    activeBg: 'bg-[#0F5C4D]/10 dark:bg-[#0F5C4D]/25 border-[#0F5C4D]/35',
-  },
-  تشطيبات: {
-    border: 'hover:border-[#334155]',
-    badge: 'text-[#334155] dark:text-[#E2E8F0]',
-    activeBg: 'bg-[#334155]/10 dark:bg-[#334155]/30 border-[#334155]/35',
-  },
-  كهرباء: {
-    border: 'hover:border-[#B45309]',
-    badge: 'text-[#B45309] dark:text-[#FBBF24]',
-    activeBg: 'bg-[#B45309]/10 dark:bg-[#B45309]/25 border-[#B45309]/35',
-  },
-  سباكة: {
-    border: 'hover:border-[#1D4ED8]',
-    badge: 'text-[#1D4ED8] dark:text-[#60A5FA]',
-    activeBg: 'bg-[#1D4ED8]/10 dark:bg-[#1D4ED8]/25 border-[#1D4ED8]/35',
-  },
+const COMPONENT_ICONS: Record<string, LucideIcon> = {
+  الأرضيات: Grid3x3,
+  الجدران: BrickWall,
+  الأسقف: PanelTop,
+  الأبواب: DoorOpen,
+  النوافذ: AppWindow,
+  الدرج: TrendingUp,
+  'الأدوات الصحية': Bath,
+  الصفايات: CircleDot,
+  'شبكة المياه والتغذية': Droplets,
+  السخانات: Flame,
+  الخزانات: Cylinder,
+  المضخات: Gauge,
+  'لوحات التوزيع': LayoutGrid,
+  'المفاتيح والأفياش': Plug,
+  الإنارة: Lightbulb,
+  'الأسلاك والتمديدات': Cable,
+  'التأريض والحماية': ShieldCheck,
+  الواجهات: Building2,
+  الدواليب: Archive,
+  'التيار الخفيف': Wifi,
+  التكييف: AirVent,
+  الشفاط: Fan,
 };
 
 interface FieldQuickEntryPanelProps {
@@ -61,15 +88,15 @@ interface FieldQuickEntryPanelProps {
   roomSpaceType: SpaceType;
   /** Show the whole library grouped by space type (projects without rooms / account switch). */
   showAllSpaces?: boolean;
-  selectedSection: SectionName | null;
+  selectedSection: PickerTab | null;
   selectedComponent: string | null;
   justSavedKey: string | null;
   savingPresetKey: string | null;
-  onSelectSection: (section: SectionName | null) => void;
+  onSelectSection: (section: PickerTab | null) => void;
   onSelectComponent: (component: string | null) => void;
   onInstantSaveFinding: (component: string, finding: LibraryFindingItem, key: string) => void;
-  /** Section with no components: record a free note under «أخرى» (by writing or with the camera). */
-  onAddOtherNote?: (section: SectionName, via: 'write' | 'camera') => void;
+  /** Free note (by writing or with the camera): under the open component, or «أخرى» when the tab has none. */
+  onAddOtherNote?: (section: PickerTab, via: 'write' | 'camera', component?: string) => void;
   /** «تم رصدها» / «سابقة» chips next to the sections. */
   reuse?: QuickPanelReuseProps;
 }
@@ -122,18 +149,9 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
 
   // Count how many components in this room's SpaceType have findings for each of the 4 sections
   const sectionComponentCounts = useMemo(() => {
-    const map: Record<SectionName, number> = {
-      إنشاء: 0,
-      تشطيبات: 0,
-      كهرباء: 0,
-      سباكة: 0,
-    };
-    for (const sec of SECTIONS) {
-      map[sec] = roomComponents.filter((comp) =>
-        getFindingsForComponent(notesLibrary, comp).some(
-          (f) => normalizeSection(f.section) === sec
-        )
-      ).length;
+    const map: Record<PickerTab, number> = { تشطيبات: 0, سباكة: 0, كهرباء: 0, أخرى: 0 };
+    for (const tab of PICKER_TABS) {
+      map[tab] = roomComponents.filter((c) => getTabFindings(notesLibrary, c, tab).length > 0).length;
     }
     return map;
   }, [notesLibrary, roomComponents]);
@@ -144,9 +162,7 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
     return roomComponents
       .map((comp) => ({
         name: comp,
-        count: getFindingsForComponent(notesLibrary, comp).filter(
-          (f) => normalizeSection(f.section) === selectedSection
-        ).length,
+        count: getTabFindings(notesLibrary, comp, selectedSection).length,
       }))
       .filter((item) => item.count > 0);
   }, [notesLibrary, roomComponents, selectedSection]);
@@ -154,10 +170,18 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
   // Findings strictly for selectedComponent + selectedSection
   const selectedFindings = useMemo(() => {
     if (!selectedSection || !selectedComponent) return [] as LibraryFindingItem[];
-    return getFindingsForComponent(notesLibrary, selectedComponent).filter(
-      (f) => normalizeSection(f.section) === selectedSection
-    );
+    return getTabFindings(notesLibrary, selectedComponent, selectedSection);
   }, [notesLibrary, selectedComponent, selectedSection]);
+
+  // Two even columns in library order; texts too long for half the width go below, full width
+  const orderedFindings = useMemo(() => {
+    const items = selectedFindings.map((finding, idx) => ({
+      finding,
+      idx,
+      wide: selectedFindings.length <= 3 || findingLabel(finding).length > SHORT_LABEL_MAX,
+    }));
+    return [...items.filter((i) => !i.wide), ...items.filter((i) => i.wide)];
+  }, [selectedFindings]);
 
   // Quick search (2+ letters) across every finding of this room's components, all sections
   const searchHits = useMemo(
@@ -260,7 +284,10 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
                       {hit.finding.title}
                     </div>
                     <div className="text-[10px] mt-0.5 text-[#64748B] dark:text-[#94A3B8]">
-                      <span className="font-bold" style={{ color: color.hex }}>{sec}</span> · {hit.component}
+                      <span className="font-bold" style={{ color: color.hex }}>
+                        {PICKER_TAB_META[getPickerTab(hit.component, hit.finding.section)].label}
+                      </span>{' '}
+                      · {hit.component}
                     </div>
                   </div>
                   {isJustSaved ? (
@@ -311,35 +338,27 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
           اختر القسم للتسجيل الفوري:
         </div>
         <div className="grid grid-cols-2 gap-2.5">
-          {SECTIONS.map((sec) => {
-            const count = sectionComponentCounts[sec];
-            const accent = SECTION_ACCENT_STYLE[sec];
+          {PICKER_TABS.map((tab) => {
+            const count = sectionComponentCounts[tab];
+            const meta = PICKER_TAB_META[tab];
             return (
               <button
-                key={sec}
+                key={tab}
                 type="button"
                 onClick={() => {
-                  onSelectSection(sec);
+                  onSelectSection(tab);
                   onSelectComponent(null);
                 }}
-                style={{ borderRightColor: SECTION_COLORS[sec].hex, backgroundColor: SECTION_COLORS[sec].soft }}
-                className={`min-h-[72px] px-4 py-3 rounded-xl border border-r-[6px] border-[#CBD5E1] dark:border-[#243240] ${accent.border} active:scale-[0.98] transition-all flex flex-col items-start justify-center gap-0.5 text-right ${
+                style={{ borderRightColor: meta.hex, backgroundColor: meta.soft }}
+                className={`min-h-[72px] px-4 py-3 rounded-xl border border-r-[6px] border-[#CBD5E1] dark:border-[#243240] active:scale-[0.98] transition-all flex flex-col items-start justify-center gap-0.5 text-right ${
                   count === 0 ? 'opacity-55' : ''
                 }`}
               >
-                <div className="w-full flex items-baseline justify-between gap-2">
-                  <span
-                    className="text-base font-display font-bold"
-                    style={{ color: SECTION_COLORS[sec].hex }}
-                  >
-                    {sec}
-                  </span>
-                  <span className="text-[11px] font-mono tabular-nums text-[#64748B] dark:text-[#94A3B8]">
-                    {count}
-                  </span>
-                </div>
+                <span className="text-base font-display font-bold" style={{ color: meta.hex }}>
+                  {meta.label}
+                </span>
                 <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-                  {SECTION_LONG_LABEL[sec]}
+                  عدد البنود: {count}
                 </span>
               </button>
             );
@@ -351,7 +370,7 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
   }
 
   // Step 2 & 3: Selected Section active (other 3 hidden) -> Component Grid -> Inline Findings under tapped row
-  const color = SECTION_COLORS[selectedSection];
+  const color = PICKER_TAB_META[selectedSection];
 
   return (
     <div className="pt-2.5 border-t border-[#F1F4F6] dark:border-[#1E293B] space-y-2.5">
@@ -364,10 +383,7 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
         style={{ borderColor: `${color.hex}55`, borderRightColor: color.hex, backgroundColor: color.soft }}
       >
         <div className="min-w-0">
-          <span className="text-xs font-bold" style={{ color: color.hex }}>{selectedSection}</span>
-          <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mr-1.5">
-            · {SECTION_LONG_LABEL[selectedSection]}
-          </span>
+          <span className="text-sm font-bold" style={{ color: color.hex }}>{color.label}</span>
         </div>
         <button
           type="button"
@@ -400,8 +416,8 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
           >
             <p className="text-[11px] font-semibold" style={{ color: color.hex }}>
               {showAllSpaces
-                ? `ما فيه بنود جاهزة لقسم «${selectedSection}» — سجّل ملاحظتك تحت «أخرى»`
-                : `ما فيه بنود جاهزة لقسم «${selectedSection}» في (${roomSpaceType}) — سجّل ملاحظتك تحت «أخرى»`}
+                ? `ما فيه بنود جاهزة لقسم «${color.label}» — سجّل ملاحظتك تحت «أخرى»`
+                : `ما فيه بنود جاهزة لقسم «${color.label}» في (${roomSpaceType}) — سجّل ملاحظتك تحت «أخرى»`}
             </p>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -440,6 +456,7 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
                 <div className={`grid gap-2 ${cols === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
                   {row.map((comp) => {
                     const isSelected = selectedComponent === comp.name;
+                    const Icon = COMPONENT_ICONS[comp.name] || Tag;
                     return (
                       <button
                         key={comp.name}
@@ -450,15 +467,22 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
                             ? { backgroundColor: color.hex, borderColor: color.hex }
                             : { borderRightColor: color.hex }
                         }
-                        className={`min-h-[48px] px-3 py-2 rounded-xl border border-r-4 text-right transition-all active:scale-[0.98] flex items-center justify-between gap-1.5 ${
+                        className={`min-h-[56px] px-3 py-2 rounded-xl border border-r-4 text-right transition-all active:scale-[0.98] flex items-center justify-between gap-1.5 ${
                           isSelected
                             ? 'text-white shadow-xs'
                             : 'bg-[#F8F9FA] dark:bg-[#0B1117] border-[#E2E8F0] dark:border-[#243240] text-[#0F172A] dark:text-[#F1F5F9]'
                         }`}
                       >
-                        <span className="text-xs font-semibold leading-snug">{comp.name}</span>
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Icon
+                            className="w-5 h-5 shrink-0"
+                            style={isSelected ? undefined : { color: color.hex }}
+                            aria-hidden="true"
+                          />
+                          <span className="text-[13px] font-semibold leading-snug">{comp.name}</span>
+                        </span>
                         <span
-                          className={`font-mono text-[10px] shrink-0 ${
+                          className={`font-mono text-[11px] shrink-0 ${
                             isSelected ? 'text-white/80' : 'text-[#64748B] dark:text-[#94A3B8]'
                           }`}
                         >
@@ -492,51 +516,70 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                      {selectedFindings.map((finding, idx) => {
+                    <div className="grid grid-cols-2 gap-2">
+                      {orderedFindings.map(({ finding, idx, wide }) => {
                         const itemKey = `${activeInThisRow.name}::${selectedSection}::${idx}`;
                         const isJustSaved = justSavedKey === itemKey;
                         const isSavingThis = savingPresetKey === itemKey;
-                        const actMeta = ACTION_TYPE_META[finding.actionType];
                         return (
                           <button
                             key={itemKey}
                             type="button"
                             disabled={Boolean(savingPresetKey)}
+                            title={finding.title}
                             onClick={() =>
                               onInstantSaveFinding(activeInThisRow.name, finding, itemKey)
                             }
-                            style={isJustSaved ? undefined : { borderRightColor: color.hex }}
-                            className={`min-h-[52px] text-right p-2.5 rounded-xl border border-r-4 transition-all active:scale-[0.98] flex items-center justify-between gap-2 ${
+                            className={`min-h-[50px] text-right px-3 py-2 rounded-xl border transition-all active:scale-[0.98] flex items-center justify-between gap-2 ${
+                              wide ? 'col-span-2' : ''
+                            } ${
                               isJustSaved
                                 ? 'border-[#16A34A] bg-[#DCFCE7] dark:bg-[#16A34A]/25'
                                 : 'border-[#E2E8F0] dark:border-[#243240] bg-white dark:bg-[#131C24]'
                             }`}
                           >
-                            <div className="min-w-0">
-                              <div className="text-xs font-semibold text-[#0F172A] dark:text-[#F1F5F9] leading-snug">
-                                {finding.title}
-                              </div>
-                              <div className="text-[10px] text-[#64748B] dark:text-[#94A3B8] mt-0.5">
-                                {finding.findingType}
-                              </div>
-                            </div>
+                            <span className="text-sm font-semibold text-[#0F172A] dark:text-[#F1F5F9] leading-snug">
+                              {findingLabel(finding)}
+                            </span>
                             {isJustSaved ? (
-                              <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#16A34A] dark:text-[#4ADE80] shrink-0">
-                                <Check className="w-4 h-4 stroke-[3]" />
-                                <span>تم</span>
-                              </span>
+                              <Check
+                                className="w-5 h-5 stroke-[3] text-[#16A34A] dark:text-[#4ADE80] shrink-0"
+                                aria-label="تم الحفظ"
+                              />
                             ) : isSavingThis ? (
                               <span className="text-[10px] text-[#64748B] shrink-0">...</span>
-                            ) : (
-                              <span className={`text-[11px] font-semibold shrink-0 ${actMeta.textClass}`}>
-                                {finding.actionType}
-                              </span>
-                            )}
+                            ) : null}
                           </button>
                         );
                       })}
                     </div>
+
+                    {/* Anything not in the list: a free note kept under this same component */}
+                    {onAddOtherNote && (
+                      <div className="pt-1 flex items-center gap-2">
+                        <span className="flex-1 text-xs font-semibold text-[#475569] dark:text-[#CBD5E1]">
+                          ملاحظة أخرى
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onAddOtherNote(selectedSection, 'camera', activeInThisRow.name)}
+                          style={{ borderColor: color.hex, color: color.hex }}
+                          className="min-h-[44px] px-3.5 rounded-xl border border-dashed bg-white dark:bg-[#131C24] text-xs font-bold flex items-center gap-1.5 active:scale-[0.98]"
+                        >
+                          <Camera className="w-4 h-4" />
+                          <span>تصوير</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onAddOtherNote(selectedSection, 'write', activeInThisRow.name)}
+                          style={{ borderColor: color.hex, color: color.hex }}
+                          className="min-h-[44px] px-3.5 rounded-xl border border-dashed bg-white dark:bg-[#131C24] text-xs font-bold flex items-center gap-1.5 active:scale-[0.98]"
+                        >
+                          <Pencil className="w-4 h-4" />
+                          <span>كتابة</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

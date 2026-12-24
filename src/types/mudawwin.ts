@@ -42,6 +42,8 @@ export type InspectionCategoryId =
 
 export interface LibraryFindingItem {
   title: string;
+  /** Short name shown on the picker buttons only; notes and reports always use `title`. */
+  shortTitle?: string;
   section: SectionName;
   actionType: ActionType;
   findingType: FindingType;

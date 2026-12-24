@@ -69,6 +69,62 @@ export const SECTION_COLORS: Record<SectionName, { hex: string; soft: string; da
   سباكة: { hex: '#2563EB', soft: '#2563EB14', darkText: '#93C5FD' },
 };
 
+/**
+ * Picker tabs (المعماري / السباكة / الكهرباء / أخرى). Display only: a note always keeps a real
+ * SectionName, so «أخرى» never reaches the report. The «تشطيبات» tab also holds old «إنشاء» items.
+ */
+export type PickerTab = Exclude<SectionName, 'إنشاء'> | 'أخرى';
+
+export const PICKER_TABS: PickerTab[] = ['تشطيبات', 'سباكة', 'كهرباء', 'أخرى'];
+
+export const PICKER_TAB_META: Record<
+  PickerTab,
+  { label: string; hex: string; soft: string }
+> = {
+  تشطيبات: { label: 'المعماري', hex: SECTION_COLORS['تشطيبات'].hex, soft: SECTION_COLORS['تشطيبات'].soft },
+  سباكة: { label: 'السباكة', hex: SECTION_COLORS['سباكة'].hex, soft: SECTION_COLORS['سباكة'].soft },
+  كهرباء: { label: 'الكهرباء', hex: SECTION_COLORS['كهرباء'].hex, soft: SECTION_COLORS['كهرباء'].soft },
+  أخرى: { label: 'أخرى', hex: '#7587A0', soft: '#7587A01F' },
+};
+
+const OTHER_TAB_COMPONENTS = new Set(['الواجهات', 'الدواليب', 'التيار الخفيف', 'التكييف', 'الشفاط']);
+
+export function getPickerTab(component: string, section?: string): PickerTab {
+  if (OTHER_TAB_COMPONENTS.has((component || '').trim())) return 'أخرى';
+  const sec = normalizeSection(section);
+  return sec === 'إنشاء' ? 'تشطيبات' : sec;
+}
+
+/** Ready notes of a component that belong to a picker tab, in library order. */
+export function getTabFindings(
+  library: NotesLibraryData,
+  component: string,
+  tab: PickerTab
+): LibraryFindingItem[] {
+  return getFindingsForComponent(library, component).filter(
+    (f) => getPickerTab(component, f.section) === tab
+  );
+}
+
+/** The real section to store on a free note recorded from a picker tab. */
+export function sectionForTab(
+  library: NotesLibraryData,
+  tab: PickerTab | null | undefined,
+  component?: string
+): SectionName {
+  if (tab && tab !== 'أخرى') return tab;
+  const first = component ? getFindingsForComponent(library, component)[0] : undefined;
+  return first ? normalizeSection(first.section) : 'تشطيبات';
+}
+
+/** Text on a picker button. */
+export function findingLabel(finding: LibraryFindingItem): string {
+  return finding.shortTitle || finding.title;
+}
+
+/** Longest button text that still reads well in half the phone's width. */
+export const SHORT_LABEL_MAX = 22;
+
 /** Arabic-insensitive text for quick search (no tashkeel, أ/إ/آ = ا, ة = ه, ى = ي). */
 export function normalizeArabicSearch(text: string): string {
   return (text || '')
@@ -108,7 +164,7 @@ export function searchLibraryFindings(
     entry.findings.forEach((finding, index) => {
       const key = `${entry.component}::${finding.title}`;
       if (seen.has(key)) return;
-      if (normalizeArabicSearch(finding.title).includes(q)) {
+      if (normalizeArabicSearch(`${finding.title} ${finding.shortTitle || ''}`).includes(q)) {
         seen.add(key);
         titleHits.push({ component: entry.component, finding, index });
       } else if (compMatch) {
@@ -3055,6 +3111,9 @@ export function normalizeLoadedLibrary(raw: unknown): NotesLibraryData {
         .filter((f) => f && typeof f.title === 'string' && f.title.trim())
         .map((f) => ({
           title: String(f.title).trim(),
+          ...(typeof f.shortTitle === 'string' && f.shortTitle.trim()
+            ? { shortTitle: f.shortTitle.trim() }
+            : {}),
           section: normalizeSection(f.section),
           actionType: normalizeActionType(f.actionType),
           findingType: normalizeFindingType(f.findingType),

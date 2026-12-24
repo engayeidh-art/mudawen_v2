@@ -34,11 +34,15 @@ import {
 import { RESOLUTION_META } from '../../data/sbcCatalog';
 import {
   ACTION_TYPE_META,
-  SECTIONS,
+  PICKER_TABS,
+  PickerTab,
   SPACE_TYPES,
   actionTypeToLegacySeverity,
   buildFloorRoomTree,
   getPickerComponents,
+  getPickerTab,
+  getTabFindings,
+  sectionForTab,
   getDefaultFloorsForPropertyType,
   getDefectActionType,
   getDefectFindingType,
@@ -165,7 +169,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
 
   // Quick Entry is ALWAYS default; Detailed Entry is hidden behind a small side button
   const [entryMode, setEntryMode] = useState<'quick' | 'detailed'>('quick');
-  const [selectedQuickSection, setSelectedQuickSection] = useState<SectionName | null>(null);
+  const [selectedQuickSection, setSelectedQuickSection] = useState<PickerTab | null>(null);
 
   // Add custom floor inline
   const [addingFloor, setAddingFloor] = useState(false);
@@ -186,7 +190,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   // Continuous camera + modal states (Camera-First: opens immediately on entering inspection!)
   const [cameraOpen, setCameraOpen] = useState(true);
   const [cameraPurpose, setCameraPurpose] = useState<'new' | 'append' | 'after' | 'sheet' | 'sound'>('new');
-  const [cameraQuickSection, setCameraQuickSection] = useState<SectionName>('تشطيبات');
+  const [cameraQuickSection, setCameraQuickSection] = useState<PickerTab>('تشطيبات');
   const [cameraQuickComponent, setCameraQuickComponent] = useState<string>('');
   const [targetDefectId, setTargetDefectId] = useState<string | null>(null);
   const [snappedPhotos, setSnappedPhotos] = useState<CapturedFieldPhoto[]>([]);
@@ -447,11 +451,9 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     handleInstantSavePresetFinding(item.component, item.finding, item.key);
 
   // Helper: check if a room's spaceType has any components for a given section
-  const spaceTypeHasSection = (spaceType: SpaceType, sec: SectionName): boolean => {
+  const spaceTypeHasSection = (spaceType: SpaceType, tab: PickerTab): boolean => {
     const comps = getPickerComponents(notesLibrary, spaceType, showAllSpaces);
-    return comps.some((c) =>
-      getFindingsForComponent(notesLibrary, c).some((f) => normalizeSection(f.section) === sec)
-    );
+    return comps.some((c) => getTabFindings(notesLibrary, c, tab).length > 0);
   };
 
   // Keep the last component open when moving to another floor/room, if it exists there
@@ -459,11 +461,11 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   const keepComponentIfAvailable = (
     spaceType: SpaceType,
     comp: string | null | undefined,
-    sec: SectionName | null
+    tab: PickerTab | null
   ): boolean => {
-    if (!comp || !sec) return false;
+    if (!comp || !tab) return false;
     if (!getPickerComponents(notesLibrary, spaceType, showAllSpaces).includes(comp)) return false;
-    return getFindingsForComponent(notesLibrary, comp).some((f) => normalizeSection(f.section) === sec);
+    return getTabFindings(notesLibrary, comp, tab).length > 0;
   };
 
   // Switch floor -> auto-select its first room (or itself if single-space)
@@ -485,7 +487,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       setSelectedQuickSection(null);
     }
     if (!spaceTypeHasSection(nextSt, cameraQuickSection)) {
-      const fallback = SECTIONS.find((s) => spaceTypeHasSection(nextSt, s)) || 'تشطيبات';
+      const fallback = PICKER_TABS.find((s) => spaceTypeHasSection(nextSt, s)) || 'تشطيبات';
       setCameraQuickSection(fallback);
       setCameraQuickComponent('');
     } else if (!keepComponentIfAvailable(nextSt, cameraQuickComponent, cameraQuickSection)) {
@@ -504,7 +506,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       setSelectedQuickSection(null);
     }
     if (!spaceTypeHasSection(nextSt, cameraQuickSection)) {
-      const fallback = SECTIONS.find((s) => spaceTypeHasSection(nextSt, s)) || 'تشطيبات';
+      const fallback = PICKER_TABS.find((s) => spaceTypeHasSection(nextSt, s)) || 'تشطيبات';
       setCameraQuickSection(fallback);
       setCameraQuickComponent('');
     } else if (!keepComponentIfAvailable(nextSt, cameraQuickComponent, cameraQuickSection)) {
@@ -682,15 +684,16 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
 
   // Section with no ready components → «أخرى» is taken automatically (write a note or shoot first)
   const OTHER_COMPONENT = 'أخرى';
-  const handleAddOtherNote = (section: SectionName, via: 'write' | 'camera') => {
+  const handleAddOtherNote = (tab: PickerTab, via: 'write' | 'camera', component?: string) => {
+    const target = component || OTHER_COMPONENT;
     setTargetDefectId(null);
     setEditingDefectId(null);
-    setSelectedComponent(OTHER_COMPONENT);
-    setPrefillComponent(OTHER_COMPONENT);
+    setSelectedComponent(target);
+    setPrefillComponent(target);
     setSnappedPhotos([]);
     if (via === 'camera') {
-      setCameraQuickSection(section);
-      setCameraQuickComponent(OTHER_COMPONENT);
+      setCameraQuickSection(tab);
+      setCameraQuickComponent(target);
       setCameraPurpose('new');
       setCameraOpen(true);
     } else {
@@ -861,7 +864,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     }
 
     // Remember section & component for the next photo in this room
-    setCameraQuickSection(section);
+    setCameraQuickSection(getPickerTab(comp, section));
     setCameraQuickComponent(comp);
 
     if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
@@ -938,7 +941,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       );
     }
 
-    setCameraQuickSection(section);
+    setCameraQuickSection(getPickerTab(comp, section));
     if (comp) setCameraQuickComponent(comp);
 
     if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
@@ -1040,7 +1043,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       );
     }
 
-    setCameraQuickSection(section);
+    setCameraQuickSection(getPickerTab(comp, section));
     if (comp) setCameraQuickComponent(comp);
 
     if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
@@ -1843,7 +1846,11 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
               : activeRoomSpaceType
           }
           notesLibrary={notesLibrary}
-          initialSection={selectedQuickSection}
+          initialSection={
+            selectedQuickSection
+              ? sectionForTab(notesLibrary, selectedQuickSection, prefillComponent)
+              : null
+          }
           initialComponent={prefillComponent}
           editingDefect={editingDefect}
           currentDefectCount={defects.length}

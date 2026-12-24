@@ -17,7 +17,7 @@ import {
 
 /**
  * Exports the active NotesLibraryData to a 2-sheet Arabic Excel (.xlsx) workbook:
- * - Sheet 1 (الملاحظات): المكوّن | عنوان الملاحظة | القسم | نوع الإجراء | نوع الملاحظة | الوصف | التوصية | المرجع
+ * - Sheet 1 (الملاحظات): المكوّن | الاسم المختصر | عنوان الملاحظة | القسم | نوع الإجراء | نوع الملاحظة | الوصف | التوصية | المرجع
  * - Sheet 2 (أنواع الفراغات): نوع الفراغ | المكوّن
  */
 export function exportNotesLibraryToExcel(library: NotesLibraryData): void {
@@ -26,6 +26,7 @@ export function exportNotesLibraryToExcel(library: NotesLibraryData): void {
     for (const f of comp.findings) {
       findingsRows.push({
         'المكوّن': comp.component,
+        'الاسم المختصر': f.shortTitle || '',
         'عنوان الملاحظة': f.title,
         'القسم': f.section,
         'نوع الإجراء': f.actionType,
@@ -51,6 +52,7 @@ export function exportNotesLibraryToExcel(library: NotesLibraryData): void {
   const wsFindings = XLSX.utils.json_to_sheet(findingsRows);
   wsFindings['!cols'] = [
     { wch: 24 },
+    { wch: 20 },
     { wch: 30 },
     { wch: 20 },
     { wch: 12 },
@@ -180,6 +182,7 @@ export async function parseNotesLibraryFromFile(
       continue;
     }
 
+    const shortTitle = getCell(row, ['الاسم المختصر', 'shortTitle']);
     const sectionRaw = getCell(row, ['القسم', 'section', 'Section', 'المحور']);
     const actionRaw = getCell(row, ['نوع الإجراء', 'نوع الاجراء', 'الإجراء', 'actionType', 'action']);
     const findingTypeRaw = getCell(row, ['نوع الملاحظة', 'النوع', 'findingType', 'type']);
@@ -190,6 +193,7 @@ export async function parseNotesLibraryFromFile(
 
     const item: LibraryFindingItem = {
       title: title.slice(0, 180),
+      ...(shortTitle ? { shortTitle: shortTitle.slice(0, 40) } : {}),
       section: normalizeSection(sectionRaw),
       actionType: normalizeActionType(actionRaw),
       findingType: normalizeFindingType(findingTypeRaw),

@@ -21,7 +21,7 @@ import {
   SectionName,
   SpaceType,
 } from '../../types/mudawwin';
-import { FloorRoomGroup } from '../../data/notesLibraryV5';
+import { FloorRoomGroup, PickerTab } from '../../data/notesLibraryV5';
 import {
   captureCompressedVideoFrame,
   clearCameraDraftStrip,
@@ -52,7 +52,7 @@ export interface CameraQuickAddConfig {
   showAllSpaces?: boolean;
   notesLibrary: NotesLibraryData;
   customPhrasebook: PhrasebookTemplate[];
-  selectedSection: SectionName;
+  selectedSection: PickerTab;
   selectedComponent: string;
   totalDefectsCount: number;
   floorDefectCounts: Record<string, number>;
@@ -60,7 +60,7 @@ export interface CameraQuickAddConfig {
   undoToast: { defectId: string; title: string } | null;
   onSelectFloor: (floor: string) => void;
   onSelectRoom: (room: string) => void;
-  onChangeSection: (section: SectionName) => void;
+  onChangeSection: (section: PickerTab) => void;
   onChangeComponent: (component: string) => void;
   onSavePreset: (
     component: string,
@@ -1355,13 +1355,14 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
         >
           {/* One tap = done for this discipline: saves the shots and opens that section's items & notes */}
           {isCameraFirst && quickAdd && (
-            <div className="max-w-lg mx-auto grid grid-cols-3 gap-2 mb-3">
+            <div className="max-w-lg mx-auto grid grid-cols-4 gap-2 mb-3">
               {(
                 [
                   { label: 'مدني', section: 'تشطيبات' },
                   { label: 'كهرباء', section: 'كهرباء' },
                   { label: 'سباكة', section: 'سباكة' },
-                ] as { label: string; section: SectionName }[]
+                  { label: 'أخرى', section: 'أخرى' },
+                ] as { label: string; section: PickerTab }[]
               ).map((btn) => (
                 <button
                   key={btn.label}
