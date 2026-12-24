@@ -195,6 +195,8 @@ export function buildRecordedNotes(defects: DefectItem[]): ReuseNote[] {
   const sorted = [...defects].sort((a, b) => (b.orderIndex || 0) - (a.orderIndex || 0));
   for (const d of sorted) {
     if (!d.title) continue;
+    // Temporary titles of free / voice notes say nothing on their own: not worth reusing
+    if (/^(ملاحظة|ملاحظة صوتية|أخرى) — /.test(d.title.trim())) continue;
     const comp = (d.component || '').trim();
     const key = `rec::${normalizeArabicSearch(d.title)}::${comp}`;
     const hit = map.get(key);
