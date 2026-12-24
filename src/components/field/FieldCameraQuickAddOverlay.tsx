@@ -270,7 +270,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
       ? `ملاحظة صوتية — ${activeComponent === OTHER_COMPONENT ? freeNoteSection : activeComponent}`
       : activeComponent === OTHER_COMPONENT
       ? `أخرى — ${freeNoteSection}`
-      : `ملاحظة — ${activeComponent}`;
+      : `أخرى — ${activeComponent}`;
     await onSaveCustom(clean || placeholder, freeNoteSection, activeComponent, {
       withVoice,
       placeholderTitle: !clean,
@@ -582,8 +582,8 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
                 : hasTypedTitle
                 ? `حفظ «${trimmedTitle}»`
                 : isOther
-                ? 'ملاحظة أخرى بدون بند'
-                : `ملاحظة أخرى في «${activeComponent}»`}
+                ? 'أخرى — بدون بند'
+                : `أخرى — ${activeComponent}`}
             </span>
           </button>
           <button
