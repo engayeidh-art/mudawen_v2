@@ -21,7 +21,7 @@ import {
   SectionName,
   SpaceType,
 } from '../../types/mudawwin';
-import { FloorRoomGroup, PickerTab } from '../../data/notesLibraryV5';
+import { FloorRoomGroup, PICKER_TAB_META, PickerTab } from '../../data/notesLibraryV5';
 import {
   captureCompressedVideoFrame,
   clearCameraDraftStrip,
@@ -1372,7 +1372,8 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
                     quickAdd.onChangeSection(btn.section);
                     setQuickAddOpen(true);
                   }}
-                  className="min-h-[56px] rounded-2xl bg-white/10 border border-white/20 text-white text-base font-bold active:scale-95 transition-transform disabled:opacity-35"
+                  style={{ borderBottomColor: PICKER_TAB_META[btn.section].hex }}
+                  className="min-h-[56px] rounded-2xl bg-white/10 border border-b-4 border-white/20 text-white text-base font-bold active:scale-95 transition-transform disabled:opacity-35"
                 >
                   {btn.label}
                 </button>

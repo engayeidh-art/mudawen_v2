@@ -22,6 +22,7 @@ import {
 import { CapturedFieldPhoto } from './ContinuousCameraView';
 import { ReuseNote } from '../../lib/clientProjects';
 import { FieldReuseNotes, ReuseTab } from './FieldReuseNotes';
+import { componentIcon } from './componentIcons';
 
 interface FieldCameraQuickAddOverlayProps {
   floor: string;
@@ -82,7 +83,7 @@ type SearchSuggestionItem =
     };
 
 /**
- * Ultra-compact Quick-Add overlay shown directly over the live camera
+ * Quick-Add sheet shown directly over the live camera
  * when tapping «تم (N)» in Mobile Field Mode.
  * Preserves existing layout (thumbnail, Title input + live suggestions on >=2 chars + Save button,
  * 4 Section buttons, filtered Room Component tiles, and preset Finding chips).
@@ -281,8 +282,14 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
   const hasTypedTitle = trimmedTitle.length > 0;
   const showSuggestions = trimmedTitle.length >= 2;
   const primaryPhoto = photos[0];
-  const useHorizontalFindings =
-    presetFindings.length > 6 && presetFindings.some((f) => findingLabel(f).length > SHORT_LABEL_MAX);
+  const isOther = activeComponent === OTHER_COMPONENT;
+  // Two even columns in library order; texts too long for half the width go below, full width
+  const orderedFindings = presetFindings.map((finding, idx) => ({
+    finding,
+    idx,
+    wide: presetFindings.length <= 3 || findingLabel(finding).length > SHORT_LABEL_MAX,
+  }));
+  orderedFindings.sort((a, b) => Number(a.wide) - Number(b.wide) || a.idx - b.idx);
 
   return (
     <>
@@ -296,125 +303,85 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
       onPointerDown={(e) => e.stopPropagation()}
       aria-hidden="true"
     />
-    {/* Card raised off the bottom edge so the note chips sit in the thumb zone (mid / just below mid) */}
+    {/* Tall sheet with a fixed height: tabs stay in place, notes fill the middle, free note + mic sit at the thumb */}
     <div
-      className="fixed inset-x-2 bottom-[calc(17vh+env(safe-area-inset-bottom))] z-[70] max-h-[76vh] overflow-y-auto overscroll-contain bg-white dark:bg-[#131C24] text-[#0F172A] dark:text-[#F1F5F9] rounded-3xl border border-[#E2E8F0] dark:border-[#243240] shadow-2xl px-3.5 pt-2.5 pb-3"
+      className="fixed inset-x-0 bottom-0 z-[70] h-[93dvh] flex flex-col bg-white dark:bg-[#131C24] text-[#0F172A] dark:text-[#F1F5F9] rounded-t-3xl border-t border-[#E2E8F0] dark:border-[#243240] shadow-2xl"
       onClick={(e) => e.stopPropagation()}
     >
-      <div className="max-w-lg mx-auto space-y-2">
-        {/* Compact Top Bar: Room context + Close button (keeps photos in strip) */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-[11px] font-bold text-[#0F5C4D] dark:text-[#34D399] truncate">
-              {floor === room ? floor : `${floor} · ${room}`}
-            </span>
-            {!showAllSpaces && (
-              <span className="text-[10px] text-[#64748B] dark:text-[#94A3B8] shrink-0">
-                ({roomSpaceType})
-              </span>
-            )}
-            {photos.length > 0 && (
-              <span className="px-1.5 py-0.5 rounded bg-[#0F5C4D]/10 text-[#0F5C4D] dark:text-[#34D399] text-[10px] font-mono font-bold shrink-0">
-                {photos.length} {photos.length === 1 ? 'صورة' : 'صور'}
-              </span>
-            )}
+      {/* Where am I + back to the camera */}
+      <div className="shrink-0 w-full max-w-lg mx-auto px-4 pt-2.5 pb-1.5 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-base font-display font-bold text-[#0F5C4D] dark:text-[#34D399] truncate">
+            {floor === room ? floor : room}
           </div>
+          {floor !== room && (
+            <div className="text-xs text-[#64748B] dark:text-[#94A3B8] truncate">{floor}</div>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={saving}
+          className="w-11 h-11 rounded-xl bg-[#F1F4F6] dark:bg-[#1E293B] text-[#475569] dark:text-[#CBD5E1] flex items-center justify-center shrink-0"
+          aria-label="إغلاق والعودة للكاميرا"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain w-full max-w-lg mx-auto px-4 pb-3 space-y-3">
+        {/* Shots + title / search */}
+        <form onSubmit={handleSubmitCustom} className="flex items-center gap-2">
+          {primaryPhoto && (
+            <div className="relative w-14 h-14 rounded-xl overflow-hidden border border-[#CBD5E1] dark:border-[#334155] bg-black shrink-0">
+              <img src={primaryPhoto.previewUrl} alt="لقطة" className="w-full h-full object-cover" />
+              {photos.length > 1 && (
+                <span className="absolute bottom-0.5 right-0.5 px-1.5 rounded-md bg-black/75 text-[11px] font-mono font-bold text-white">
+                  {photos.length}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => onRemovePhoto(primaryPhoto.id)}
+                className="absolute top-0 left-0 w-6 h-6 rounded-br-lg bg-black/75 text-white flex items-center justify-center"
+                aria-label="حذف الصورة"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
           <button
             type="button"
-            onClick={onClose}
-            disabled={saving}
-            className="w-7 h-7 rounded-lg bg-[#F1F4F6] dark:bg-[#1E293B] text-[#475569] dark:text-[#CBD5E1] flex items-center justify-center shrink-0"
-            aria-label="إغلاق والعودة للكاميرا"
+            onClick={onAddAnotherShot}
+            className="w-12 h-14 rounded-xl border border-dashed border-[#0F5C4D] dark:border-[#34D399] text-[#0F5C4D] dark:text-[#34D399] flex flex-col items-center justify-center shrink-0 active:scale-95"
+            aria-label={primaryPhoto ? 'لقطة إضافية لنفس الملاحظة' : 'التقاط صورة'}
           >
-            <X className="w-4 h-4" />
+            {primaryPhoto && <Plus className="w-4 h-4" />}
+            <Camera className="w-5 h-5" />
           </button>
-        </div>
 
-        {/* Row 1: Primary Photo Thumbnail (+ add angle) + Title Input + Conditional Save Button */}
-        <form onSubmit={handleSubmitCustom} className="flex items-center gap-2">
-          <div className="flex items-center gap-1 shrink-0">
-            {primaryPhoto ? (
-              <div className="relative w-9 h-12 rounded-lg overflow-hidden border border-[#CBD5E1] dark:border-[#334155] bg-black shrink-0">
-                <img
-                  src={primaryPhoto.previewUrl}
-                  alt="لقطة"
-                  className="w-full h-full object-cover"
-                />
-                {photos.length > 1 && (
-                  <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/75 text-[9px] font-mono font-bold text-white">
-                    {photos.length}
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => onRemovePhoto(primaryPhoto.id)}
-                  className="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-black/75 text-white flex items-center justify-center"
-                  aria-label="حذف الصورة"
-                >
-                  <X className="w-2.5 h-2.5" />
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={onAddAnotherShot}
-                className="w-9 h-12 rounded-lg border border-dashed border-[#0F5C4D] text-[#0F5C4D] dark:text-[#34D399] flex items-center justify-center shrink-0"
-                aria-label="التقاط صورة"
-              >
-                <Camera className="w-4 h-4" />
-              </button>
-            )}
-
-            {primaryPhoto && (
-              <button
-                type="button"
-                onClick={onAddAnotherShot}
-                className="w-7 h-12 rounded-lg border border-[#CBD5E1] dark:border-[#334155] bg-[#F8F9FA] dark:bg-[#0B1117] text-[#0F5C4D] dark:text-[#34D399] flex flex-col items-center justify-center shrink-0 active:scale-95"
-                title="لقطة إضافية لنفس الملاحظة"
-                aria-label="لقطة إضافية"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <Camera className="w-3 h-3" />
-              </button>
-            )}
-          </div>
-
-          {/* Freehand Title Input (also drives instant Arabic search suggestions on >=2 chars) */}
+          {/* Free title (also drives instant search on >=2 chars) */}
           <input
             type="text"
             value={titleInput}
             onChange={(e) => setTitleInput(e.target.value)}
-            placeholder="العنوان أو ابحث بالكتابة..."
-            className="flex-1 min-w-0 h-11 px-3 rounded-xl border border-[#CBD5E1] dark:border-[#243240] bg-[#F8F9FA] dark:bg-[#0B1117] text-xs font-medium text-[#0F172A] dark:text-[#F1F5F9] placeholder:text-[#94A3B8] focus:outline-none focus:border-[#0F5C4D]"
+            placeholder="ابحث أو اكتب عنوانًا"
+            className="flex-1 min-w-0 h-14 px-3.5 rounded-xl border border-[#CBD5E1] dark:border-[#243240] bg-[#F8F9FA] dark:bg-[#0B1117] text-sm font-medium text-[#0F172A] dark:text-[#F1F5F9] placeholder:text-[#64748B] dark:placeholder:text-[#94A3B8] focus:outline-none focus:border-[#0F5C4D]"
           />
-
-          {/* Existing Save Button appears when engineer types a custom title */}
           {hasTypedTitle && (
             <button
               type="submit"
               disabled={saving}
-              className="h-11 px-3.5 rounded-xl bg-[#0F5C4D] text-white text-xs font-bold flex items-center gap-1 shrink-0 active:scale-95 transition-transform disabled:opacity-50"
+              className="h-14 px-4 rounded-xl bg-[#0F5C4D] text-white text-sm font-bold shrink-0 active:scale-95 transition-transform disabled:opacity-50"
             >
-              <Check className="w-4 h-4" />
-              <span>{saving ? '...' : 'حفظ'}</span>
+              {saving ? '...' : 'حفظ'}
             </button>
           )}
-          {/* Mic: save the shots here and record a voice note straight away (no note picking) */}
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => handleQuickSave(true)}
-            className="h-11 w-11 rounded-xl bg-[#DC2626] text-white flex items-center justify-center shrink-0 active:scale-95 transition-transform disabled:opacity-50"
-            aria-label="حفظ الصور وتسجيل ملاحظة صوتية"
-            title="حفظ الصور وتسجيل ملاحظة صوتية"
-          >
-            <Mic className="w-5 h-5" />
-          </button>
         </form>
 
         {/* Live Search Suggestions Strip (appears on >=2 typed chars: up to 8 ranked matches + always-last custom chip) */}
         {showSuggestions && (
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <div className="grid grid-cols-1 gap-2">
             {searchSuggestions.map((item) => {
               const isFlashed = flashedKey === item.key;
               return (
@@ -431,7 +398,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
                         }
                       : undefined
                   }
-                  className={`min-h-[34px] px-2.5 py-1 rounded-xl border text-[11px] font-semibold whitespace-nowrap shrink-0 flex items-center gap-1.5 active:scale-[0.97] transition-all ${
+                  className={`min-h-[48px] px-3 py-2 rounded-xl border text-sm text-right font-semibold flex items-center justify-between gap-1.5 active:scale-[0.97] transition-all ${
                     isFlashed
                       ? 'border-[#16A34A] bg-[#DCFCE7] text-[#15803D]'
                       : item.isCustom
@@ -454,7 +421,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
               type="button"
               disabled={saving}
               onClick={() => handleSubmitCustom()}
-              className="min-h-[34px] px-2.5 py-1 rounded-xl border-2 border-[#9333EA] bg-[#FAF5FF] dark:bg-[#9333EA]/20 text-[#7E22CE] dark:text-[#E9D5FF] text-[11px] font-bold whitespace-nowrap shrink-0 flex items-center gap-1 active:scale-[0.97]"
+              className="min-h-[48px] px-3 py-2 rounded-xl border-2 border-[#9333EA] bg-[#FAF5FF] dark:bg-[#9333EA]/20 text-[#7E22CE] dark:text-[#E9D5FF] text-sm font-bold flex items-center gap-1 active:scale-[0.97]"
             >
               <span>+ إضافة «{trimmedTitle}»</span>
             </button>
@@ -464,7 +431,6 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
         {/* «تم رصدها» / «سابقة»: one tap records a note already seen, with this photo */}
         {!showSuggestions && (
           <FieldReuseNotes
-            compact
             recorded={recordedNotes}
             past={pastNotes}
             pastLabel={pastLabel}
@@ -480,7 +446,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
           />
         )}
 
-        {!reuseTab && (<>
+        {!reuseTab && !showSuggestions && (<>
         {/* Row 2: 4 Tabs Strip (المعماري / السباكة / الكهرباء / أخرى) */}
         <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#F1F4F6] dark:bg-[#0B1117]">
           {PICKER_TABS.map((sec) => {
@@ -498,7 +464,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
                     ? undefined
                     : { color: PICKER_TAB_META[sec].hex }
                 }
-                className={`h-9 rounded-lg text-[11px] font-bold transition-colors flex items-center justify-center gap-1 ${
+                className={`h-12 rounded-lg text-sm font-bold transition-colors flex items-center justify-center gap-1 ${
                   active
                     ? 'text-white shadow-xs'
                     : count === 0
@@ -512,159 +478,125 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
           })}
         </div>
 
-        {/* Row 3: Compact Component Tiles (STRICTLY current room SpaceType + selected section) */}
-        {filteredComponents.length === 0 ? (
-          <div className="space-y-1.5">
-          <div className="grid grid-cols-3 gap-1">
-            <div
-              style={{ backgroundColor: sectionColor.hex, borderColor: sectionColor.hex }}
-              className="min-h-[36px] px-2 py-1 rounded-lg border text-white text-[11px] font-semibold flex items-center justify-center gap-1"
-            >
-              <Check className="w-3.5 h-3.5" />
-              <span>أخرى</span>
-            </div>
+        {/* Components of this tab in the current space */}
+        <div className="space-y-2">
+          {filteredGroups.map((group, groupIdx) => (
+            <React.Fragment key={group.type}>
+              {showAllSpaces && (
+                <div className="text-xs font-bold text-[#0F5C4D] dark:text-[#34D399]">{group.type}</div>
+              )}
+              <div className="grid grid-cols-3 gap-2">
+                {group.components.map((comp) => {
+                  const isSelected = activeComponent === comp;
+                  const Icon = componentIcon(comp);
+                  return (
+                    <button
+                      key={comp}
+                      type="button"
+                      onClick={() => onChangeComponent(comp)}
+                      aria-pressed={isSelected}
+                      style={
+                        isSelected ? { backgroundColor: sectionColor.hex, borderColor: sectionColor.hex } : undefined
+                      }
+                      className={`min-h-[60px] px-1.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 text-[13px] font-semibold leading-tight text-center transition-colors ${
+                        isSelected
+                          ? 'text-white'
+                          : 'bg-[#F8F9FA] dark:bg-[#0B1117] border-[#E2E8F0] dark:border-[#243240] text-[#334155] dark:text-[#CBD5E1]'
+                      }`}
+                    >
+                      <Icon
+                        className="w-5 h-5 shrink-0"
+                        style={isSelected ? undefined : { color: sectionColor.hex }}
+                        aria-hidden="true"
+                      />
+                      <span>{comp}</span>
+                    </button>
+                  );
+                })}
+                {/* A shot that fits no component at all */}
+                {groupIdx === filteredGroups.length - 1 && (
+                  <button
+                    type="button"
+                    onClick={() => onChangeComponent(OTHER_COMPONENT)}
+                    aria-pressed={isOther}
+                    style={isOther ? { backgroundColor: sectionColor.hex, borderColor: sectionColor.hex } : undefined}
+                    className={`min-h-[60px] px-1.5 py-2 rounded-xl border border-dashed text-[13px] font-semibold leading-tight ${
+                      isOther
+                        ? 'text-white'
+                        : 'border-[#94A3B8] dark:border-[#475569] text-[#475569] dark:text-[#CBD5E1]'
+                    }`}
+                  >
+                    بدون بند
+                  </button>
+                )}
+              </div>
+            </React.Fragment>
+          ))}
+        </div>
+
+        {/* Ready notes: one tap saves and returns to the live camera */}
+        {orderedFindings.length > 0 && (
+          <div className="pt-3 border-t border-[#E2E8F0] dark:border-[#243240] grid grid-cols-2 gap-2">
+            {orderedFindings.map(({ finding, idx, wide }) => {
+              const key = `${activeComponent}::${selectedSection}::${idx}`;
+              const isFlashed = flashedKey === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  disabled={saving}
+                  title={finding.title}
+                  onClick={() => handleTapPreset(finding, idx)}
+                  style={isFlashed ? undefined : { backgroundColor: sectionColor.soft }}
+                  className={`min-h-[50px] px-3.5 py-2 rounded-xl border text-right text-[15px] font-semibold leading-snug transition-all active:scale-[0.97] flex items-center justify-between gap-1.5 ${
+                    wide ? 'col-span-2' : ''
+                  } ${
+                    isFlashed
+                      ? 'border-[#16A34A] bg-[#DCFCE7] dark:bg-[#16A34A]/25 text-[#15803D] dark:text-[#4ADE80]'
+                      : 'border-[#E2E8F0] dark:border-[#243240] text-[#0F172A] dark:text-[#F1F5F9]'
+                  }`}
+                >
+                  <span>{findingLabel(finding)}</span>
+                  {isFlashed && <Check className="w-5 h-5 shrink-0 stroke-[3]" />}
+                </button>
+              );
+            })}
           </div>
+        )}
+        </>)}
+      </div>
+
+      {/* Thumb bar: keep the shots under the open component without a ready note, or talk */}
+      <div className="shrink-0 border-t border-[#E2E8F0] dark:border-[#243240]">
+        <div className="w-full max-w-lg mx-auto px-4 pt-3 pb-safe-3 flex items-center gap-2">
           <button
             type="button"
             disabled={saving}
             onClick={() => handleQuickSave(false)}
-            style={{ backgroundColor: sectionColor.hex }}
-            className="w-full min-h-[44px] rounded-xl text-white text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform disabled:opacity-50"
+            style={{ borderColor: sectionColor.hex, color: sectionColor.hex }}
+            className="flex-1 min-w-0 min-h-[52px] px-3 rounded-xl border-2 border-dashed text-sm font-bold active:scale-[0.98] transition-transform disabled:opacity-50"
           >
-            <Check className="w-4 h-4" />
-            <span>{saving ? '...' : hasTypedTitle ? `حفظ «${trimmedTitle}» تحت «أخرى»` : 'حفظ الصور تحت «أخرى»'}</span>
+            <span className="block truncate">
+              {saving
+                ? '...'
+                : hasTypedTitle
+                ? `حفظ «${trimmedTitle}»`
+                : isOther
+                ? 'ملاحظة أخرى بدون بند'
+                : `ملاحظة أخرى في «${activeComponent}»`}
+            </span>
           </button>
-          <div className="py-1 text-center text-[11px] font-semibold" style={{ color: sectionColor.hex }}>
-            العنوان اختياري — تنحفظ تحت «أخرى»
-          </div>
-          </div>
-        ) : (
-          <>
-            <div
-              className={`grid grid-cols-3 gap-1 ${
-                'max-h-[19vh] overflow-y-auto overscroll-contain'
-              }`}
-            >
-              {filteredGroups.map((group) => (
-              <React.Fragment key={group.type}>
-              {showAllSpaces && (
-                <div className="col-span-3 pt-1 text-[10px] font-bold text-[#0F5C4D] dark:text-[#34D399]">
-                  {group.type}
-                </div>
-              )}
-              {group.components.map((comp) => {
-                const isSelected = activeComponent === comp;
-                return (
-                  <button
-                    key={comp}
-                    type="button"
-                    onClick={() => onChangeComponent(comp)}
-                    style={
-                      isSelected
-                        ? { backgroundColor: sectionColor.hex, borderColor: sectionColor.hex }
-                        : { borderRightColor: sectionColor.hex }
-                    }
-                    className={`min-h-[36px] px-2 py-1 rounded-lg border border-r-[3px] text-[11px] font-semibold leading-tight text-center transition-colors ${
-                      isSelected
-                        ? 'text-white'
-                        : 'bg-[#F8F9FA] dark:bg-[#0B1117] border-[#E2E8F0] dark:border-[#243240] text-[#334155] dark:text-[#CBD5E1]'
-                    }`}
-                  >
-                    {comp}
-                  </button>
-                );
-              })}
-              </React.Fragment>
-              ))}
-              <button
-                type="button"
-                onClick={() => onChangeComponent(OTHER_COMPONENT)}
-                style={
-                  activeComponent === OTHER_COMPONENT
-                    ? { backgroundColor: sectionColor.hex, borderColor: sectionColor.hex }
-                    : { borderRightColor: sectionColor.hex }
-                }
-                className={`min-h-[36px] px-2 py-1 rounded-lg border border-r-[3px] border-dashed text-[11px] font-bold leading-tight text-center transition-colors truncate ${
-                  activeComponent === OTHER_COMPONENT
-                    ? 'text-white'
-                    : 'bg-[#F8F9FA] dark:bg-[#0B1117] border-[#E2E8F0] dark:border-[#243240] text-[#334155] dark:text-[#CBD5E1]'
-                }`}
-              >
-                أخرى
-              </button>
-            </div>
-
-            {activeComponent === OTHER_COMPONENT && (
-              <div className="pt-1 space-y-1.5">
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => handleQuickSave(false)}
-                  style={{ backgroundColor: sectionColor.hex }}
-                  className="w-full min-h-[44px] rounded-xl text-white text-sm font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform disabled:opacity-50"
-                >
-                  <Check className="w-4 h-4" />
-                  <span>{saving ? '...' : hasTypedTitle ? `حفظ «${trimmedTitle}» تحت «أخرى»` : 'حفظ الصور تحت «أخرى»'}</span>
-                </button>
-                <div className="text-center text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-                  العنوان اختياري، تقدر تكتبه بعدين من المكتب
-                </div>
-              </div>
-            )}
-
-            {/* Row 4: Preset Finding Chips (1-tap instant save -> returns to live camera) */}
-            {presetFindings.length > 0 && (
-              <div className="pt-1 border-t border-[#F1F4F6] dark:border-[#1E293B]">
-                <div
-                  className={
-                    useHorizontalFindings
-                      ? 'grid grid-rows-2 grid-flow-col auto-cols-max gap-1.5 overflow-x-auto no-scrollbar pb-0.5'
-                      : 'grid grid-cols-2 gap-1.5'
-                  }
-                >
-                  {presetFindings.map((finding, idx) => {
-                    const key = `${activeComponent}::${selectedSection}::${idx}`;
-                    const isFlashed = flashedKey === key;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        disabled={saving}
-                        onClick={() => handleTapPreset(finding, idx)}
-                        style={
-                          isFlashed
-                            ? undefined
-                            : { borderRightColor: sectionColor.hex, backgroundColor: sectionColor.soft }
-                        }
-                        className={`min-h-[42px] px-2.5 py-1.5 rounded-xl border border-r-4 text-right text-[11px] font-semibold leading-snug transition-all active:scale-[0.97] flex items-center justify-between gap-1.5 ${
-                          useHorizontalFindings ? 'max-w-[205px]' : ''
-                        } ${
-                          isFlashed
-                            ? 'border-[#16A34A] bg-[#DCFCE7] dark:bg-[#16A34A]/25 text-[#15803D] dark:text-[#4ADE80]'
-                            : 'border-[#CBD5E1] dark:border-[#243240] text-[#0F172A] dark:text-[#F1F5F9]'
-                        }`}
-                      >
-                        <span className={useHorizontalFindings ? 'line-clamp-2' : 'text-xs'}>{findingLabel(finding)}</span>
-                        {isFlashed && <Check className="w-3.5 h-3.5 shrink-0 stroke-[3]" />}
-                      </button>
-                    );
-                  })}
-                </div>
-                {/* Not in the list: keep the shots under this same component */}
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => handleQuickSave(false)}
-                  style={{ borderColor: sectionColor.hex, color: sectionColor.hex }}
-                  className="mt-1.5 w-full min-h-[42px] px-3 rounded-xl border border-dashed text-xs font-bold active:scale-[0.98] transition-transform disabled:opacity-50"
-                >
-                  {hasTypedTitle ? `حفظ «${trimmedTitle}» تحت «${activeComponent}»` : `ملاحظة أخرى في «${activeComponent}»`}
-                </button>
-              </div>
-            )}
-          </>
-        )}
-        </>)}
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => handleQuickSave(true)}
+            className="min-h-[52px] px-4 rounded-xl bg-[#DC2626] text-white text-sm font-bold flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform disabled:opacity-50"
+            aria-label="حفظ الصور وتسجيل ملاحظة صوتية"
+          >
+            <Mic className="w-5 h-5" />
+            <span>صوت</span>
+          </button>
+        </div>
       </div>
     </div>
     </>

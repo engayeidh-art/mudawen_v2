@@ -75,7 +75,7 @@ export const SECTION_COLORS: Record<SectionName, { hex: string; soft: string; da
  */
 export type PickerTab = Exclude<SectionName, 'إنشاء'> | 'أخرى';
 
-export const PICKER_TABS: PickerTab[] = ['تشطيبات', 'سباكة', 'كهرباء', 'أخرى'];
+export const PICKER_TABS: PickerTab[] = ['تشطيبات', 'كهرباء', 'سباكة', 'أخرى'];
 
 export const PICKER_TAB_META: Record<
   PickerTab,

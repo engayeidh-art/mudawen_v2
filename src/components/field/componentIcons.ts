@@ -1,0 +1,56 @@
+import {
+  AirVent,
+  AppWindow,
+  Archive,
+  Bath,
+  BrickWall,
+  Building2,
+  Cable,
+  CircleDot,
+  Cylinder,
+  DoorOpen,
+  Droplets,
+  Fan,
+  Flame,
+  Gauge,
+  Grid3x3,
+  LayoutGrid,
+  Lightbulb,
+  PanelTop,
+  Plug,
+  ShieldCheck,
+  TrendingUp,
+  Wifi,
+  LucideIcon,
+  Tag,
+} from 'lucide-react';
+
+const COMPONENT_ICONS: Record<string, LucideIcon> = {
+  الأرضيات: Grid3x3,
+  الجدران: BrickWall,
+  الأسقف: PanelTop,
+  الأبواب: DoorOpen,
+  النوافذ: AppWindow,
+  الدرج: TrendingUp,
+  'الأدوات الصحية': Bath,
+  الصفايات: CircleDot,
+  'شبكة المياه والتغذية': Droplets,
+  السخانات: Flame,
+  الخزانات: Cylinder,
+  المضخات: Gauge,
+  'لوحات التوزيع': LayoutGrid,
+  'المفاتيح والأفياش': Plug,
+  الإنارة: Lightbulb,
+  'الأسلاك والتمديدات': Cable,
+  'التأريض والحماية': ShieldCheck,
+  الواجهات: Building2,
+  الدواليب: Archive,
+  'التيار الخفيف': Wifi,
+  التكييف: AirVent,
+  الشفاط: Fan,
+};
+
+/** Icon of a library component on the picker tiles. */
+export function componentIcon(component: string): LucideIcon {
+  return COMPONENT_ICONS[component] || Tag;
+}

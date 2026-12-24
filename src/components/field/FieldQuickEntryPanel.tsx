@@ -1,34 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AirVent,
-  AppWindow,
-  Archive,
   ArrowRight,
-  Bath,
-  BrickWall,
-  Building2,
-  Cable,
   Camera,
   Check,
-  CircleDot,
-  Cylinder,
-  DoorOpen,
-  Droplets,
-  Fan,
-  Flame,
-  Gauge,
-  Grid3x3,
-  LayoutGrid,
-  Lightbulb,
-  LucideIcon,
-  PanelTop,
   Pencil,
-  Plug,
   Search,
-  ShieldCheck,
-  Tag,
-  TrendingUp,
-  Wifi,
   X,
 } from 'lucide-react';
 import { LibraryFindingItem, NotesLibraryData, SpaceType } from '../../types/mudawwin';
@@ -48,6 +24,7 @@ import {
 } from '../../data/notesLibraryV5';
 import { ReuseNote } from '../../lib/clientProjects';
 import { FieldReuseNotes, ReuseTab } from './FieldReuseNotes';
+import { componentIcon } from './componentIcons';
 
 export interface QuickPanelReuseProps {
   recorded: ReuseNote[];
@@ -57,31 +34,6 @@ export interface QuickPanelReuseProps {
   onLinkProject?: (projectId: string) => void;
   onPick: (item: ReuseNote) => void;
 }
-
-const COMPONENT_ICONS: Record<string, LucideIcon> = {
-  الأرضيات: Grid3x3,
-  الجدران: BrickWall,
-  الأسقف: PanelTop,
-  الأبواب: DoorOpen,
-  النوافذ: AppWindow,
-  الدرج: TrendingUp,
-  'الأدوات الصحية': Bath,
-  الصفايات: CircleDot,
-  'شبكة المياه والتغذية': Droplets,
-  السخانات: Flame,
-  الخزانات: Cylinder,
-  المضخات: Gauge,
-  'لوحات التوزيع': LayoutGrid,
-  'المفاتيح والأفياش': Plug,
-  الإنارة: Lightbulb,
-  'الأسلاك والتمديدات': Cable,
-  'التأريض والحماية': ShieldCheck,
-  الواجهات: Building2,
-  الدواليب: Archive,
-  'التيار الخفيف': Wifi,
-  التكييف: AirVent,
-  الشفاط: Fan,
-};
 
 interface FieldQuickEntryPanelProps {
   notesLibrary: NotesLibraryData;
@@ -456,7 +408,7 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
                 <div className={`grid gap-2 ${cols === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
                   {row.map((comp) => {
                     const isSelected = selectedComponent === comp.name;
-                    const Icon = COMPONENT_ICONS[comp.name] || Tag;
+                    const Icon = componentIcon(comp.name);
                     return (
                       <button
                         key={comp.name}
