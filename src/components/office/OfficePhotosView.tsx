@@ -468,8 +468,8 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
         if (x.status === 'approved' && !n.approved) return false;
       }
       if (skip !== 'place') {
-        if (x.tab && noteTab(n) !== x.tab) return false;
-        if (x.comp && noteComponent(n) !== x.comp) return false;
+        // An item shows all its notes, even one saved under another section
+        if (x.comp ? noteComponent(n) !== x.comp : x.tab && noteTab(n) !== x.tab) return false;
       }
       if (skip !== 'floor' && x.floor && !defectLocations(n).some((l) => l.floor === x.floor)) return false;
       if (x.q) {
@@ -1144,7 +1144,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     return [...m.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
   }, [notes, lib]);
   const tempHere = f.tab
-    ? notes.filter((n) => isUnwritten(n) && noteTab(n) === f.tab && (!f.comp || noteComponent(n) === f.comp)).length
+    ? notes.filter((n) => isUnwritten(n) && (f.comp ? noteComponent(n) === f.comp : noteTab(n) === f.tab)).length
     : 0;
   const filterCount = [f.status, f.tab, f.floor, f.q].filter(Boolean).length;
 
