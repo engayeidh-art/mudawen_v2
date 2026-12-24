@@ -712,6 +712,66 @@ export async function restoreDefectItems(
   }
 }
 
+/**
+ * Applies one office action (move / merge / delete / approve many…) as a single atomic batch, so a
+ * dropped connection can never leave a photo in neither note. Offline it waits in the outbox whole.
+ */
+export async function applyDefectChanges(
+  workspaceId: string,
+  reportId: string,
+  changes: {
+    set?: DefectItem[];
+    update?: { id: string; patch: Partial<DefectItem> }[];
+    remove?: string[];
+    reportFields?: Partial<InspectionReport>;
+  }
+): Promise<void> {
+  const base = ['workspaces', workspaceId, 'reports', reportId] as const;
+  const path = `workspaces/${workspaceId}/reports/${reportId}/defects`;
+  const batch = writeBatch(db);
+  let count = 0;
+  for (const item of changes.set || []) {
+    const { id, createdAt, updatedAt: _u, ...rest } = item;
+    batch.set(
+      doc(db, ...base, 'defects', id),
+      cleanPayload({
+        ...rest,
+        reportId,
+        workspaceId,
+        createdAt: createdAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+    count += 1;
+  }
+  for (const { id, patch } of changes.update || []) {
+    const safe = cleanPayload({ ...patch, updatedAt: serverTimestamp() });
+    delete safe.id;
+    delete safe.reportId;
+    delete safe.workspaceId;
+    delete safe.createdAt;
+    batch.update(doc(db, ...base, 'defects', id), safe);
+    count += 1;
+  }
+  for (const id of changes.remove || []) {
+    batch.delete(doc(db, ...base, 'defects', id));
+    count += 1;
+  }
+  if (changes.reportFields) {
+    batch.update(
+      doc(db, ...base),
+      cleanPayload({ ...changes.reportFields, updatedAt: serverTimestamp() })
+    );
+    count += 1;
+  }
+  if (count === 0) return;
+  try {
+    await runOptimisticWrite(batch.commit(), OperationType.WRITE, path);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
 // ==================== DETERMINISTIC PRE-DELIVERY QA GATE ====================
 
 export interface QACheckItem {
@@ -937,6 +997,7 @@ export async function issueOrReissueReport(params: {
         workspaceId: d.workspaceId,
         floor: d.floor,
         room: d.room,
+        locations: d.locations || [],
         component: d.component || '',
         category: normalizedSec,
         section: normalizedSec,

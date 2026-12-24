@@ -261,6 +261,7 @@ export interface InspectionReport {
   engineerSnapshot?: EngineerSnapshot;
   reportTextDefaults?: ReportTextDefaults;
   followUpVisits?: FollowUpVisit[];
+  photoTrash?: PhotoTrashEntry[];
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
@@ -286,6 +287,22 @@ export interface DefectPhoto {
   storagePath?: string;
   syncState: PhotoSyncState;
   createdAt?: number;
+  floor?: string; // Where this photo was taken, once its note covers several places
+  room?: string;
+}
+
+export interface DefectLocation {
+  floor: string;
+  room: string;
+}
+
+/** Photos (or whole notes) removed in the office photos page, kept so they can be put back. */
+export interface PhotoTrashEntry {
+  note: DefectItem; // the note as it was, without its photos
+  num: number;
+  photos: DefectPhoto[];
+  whole: boolean;
+  at: string;
 }
 
 export interface DefectItem {
@@ -294,6 +311,8 @@ export interface DefectItem {
   workspaceId: string;
   floor: string;
   room: string;
+  locations?: DefectLocation[]; // All places of one merged note (only when 2+; the first mirrors floor/room)
+  hiddenLocations?: DefectLocation[]; // Places of its photos the engineer keeps out of the report
   component?: string;
   category: InspectionCategoryId;
   section?: SectionName;

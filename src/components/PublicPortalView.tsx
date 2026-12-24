@@ -26,6 +26,7 @@ import {
   getDefectPhotos,
   groupCleanRoomsByFloor,
 } from '../lib/mudawwinService';
+import { defectLocationLabel } from '../lib/defectLocations';
 import { normalizePublicReportMeta } from '../lib/reportDocumentBuilder';
 import { AnnotatedImage } from './AnnotatedImage';
 import { LightboxPhotoItem, PhotoLightboxModal } from './PhotoLightboxModal';
@@ -68,7 +69,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
       id: ph.id,
       url: ph.url,
       alt: `${d.title} — صورة ${idx + 1}`,
-      caption: `${d.floor} — ${d.room} · ${d.title} (${idx === 0 ? 'الصورة الرئيسية' : `صورة ${idx + 1}`})`,
+      caption: `${defectLocationLabel(d)} · ${d.title} (${idx === 0 ? 'الصورة الرئيسية' : `صورة ${idx + 1}`})`,
       annotations: idx === 0 ? d.annotations : undefined,
     }));
     if (d.afterPhotoUrl || d.afterPhotoId) {
@@ -76,7 +77,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
         id: d.afterPhotoId || undefined,
         url: d.afterPhotoUrl || undefined,
         alt: `${d.title} — بعد الإصلاح`,
-        caption: `${d.floor} — ${d.room} · ${d.title} (بعد الإصلاح)`,
+        caption: `${defectLocationLabel(d)} · ${d.title} (بعد الإصلاح)`,
       });
     }
     if (items.length === 0) return;
@@ -567,7 +568,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
                                   </>
                                 )}
                                 <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
-                                <span className="text-[#475569]">{d.floor} — {d.room}</span>
+                                <span className="text-[#475569]">{defectLocationLabel(d)}</span>
                                 {d.sbcCode && (
                                   <>
                                     <span aria-hidden="true" className="text-[#CBD5E1]">·</span>

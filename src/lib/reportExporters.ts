@@ -3,6 +3,7 @@ import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { RESOLUTION_META } from '../data/sbcCatalog';
+import { defectLocations } from './defectLocations';
 import { BuiltReportDocument, sanitizeZipSegment } from './reportDocumentBuilder';
 
 async function waitForImagesInContainer(container: HTMLElement): Promise<void> {
@@ -181,8 +182,8 @@ export async function exportPlatformZipBundle(
 
     excelRows.push({
       'رقم الملاحظة': item.defectNumber,
-      الدور: item.floor,
-      الفراغ: item.room,
+      الدور: [...new Set(defectLocations(item.defect).map((l) => l.floor))].join('، ') || item.floor,
+      الفراغ: [...new Set(defectLocations(item.defect).map((l) => l.room))].join('، ') || item.room,
       المكوّن: item.component || '',
       القسم: item.section,
       'نوع الإجراء': item.actionType,

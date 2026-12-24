@@ -25,7 +25,7 @@ import {
 import { getDefectPhotos, makeId, updateDefectItem, updateReportFields } from '../lib/mudawwinService';
 import { saveAndUploadPhoto } from '../lib/photoVault';
 import { AnnotatedImage } from './AnnotatedImage';
-import { formatLocationLabel } from '../lib/reportDocumentBuilder';
+import { defectLocationLabel } from '../lib/defectLocations';
 
 interface FollowUpVisitsPanelProps {
   workspaceId: string;
@@ -454,7 +454,7 @@ export const FollowUpVisitsPanel: React.FC<FollowUpVisitsPanelProps> = ({
                         <span className="font-semibold text-[#334155]">{findingType}</span>
                         <span className="text-[#94A3B8]">·</span>
                         <span className="text-[#475569]">
-                          {formatLocationLabel(defect.floor, defect.room)}
+                          {defectLocationLabel(defect)}
                         </span>
                         <span className="text-[#94A3B8]">·</span>
                         <span className="text-[#64748B]">{sec}</span>

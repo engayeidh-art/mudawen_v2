@@ -1,4 +1,5 @@
 import {
+  collection,
   db,
   DocumentReference,
   disableNetwork,
@@ -6,6 +7,7 @@ import {
   enableNetwork,
   getDoc,
   getDocFromCache,
+  getDocsFromCache,
   onSnapshot,
   serverTimestamp,
   setDoc,
@@ -435,6 +437,33 @@ export interface PhotoQueueContext {
   slot?: 'before' | 'after' | 'gallery';
 }
 
+/** Same patch for any other note of the report that holds this photo (moved or copied there). */
+async function patchPhotoInOtherNotes(
+  workspaceId: string,
+  reportId: string,
+  exceptId: string,
+  res: UploadPhotoResult
+): Promise<void> {
+  const all = await getDocsFromCache(collection(db, 'workspaces', workspaceId, 'reports', reportId, 'defects'));
+  for (const d of all.docs) {
+    if (d.id === exceptId) continue;
+    const data = d.data() as DefectItem;
+    const photos = Array.isArray(data.photos) ? data.photos : [];
+    if (!photos.some((p) => p.id === res.photoId)) continue;
+    const next = { url: res.downloadUrl, storagePath: res.storagePath, syncState: res.syncState };
+    await settleWithin(
+      updateDoc(d.ref, {
+        photos: photos.map((p) => (p.id === res.photoId ? { ...p, ...next } : p)),
+        ...(data.photoId === res.photoId
+          ? { photoUrl: next.url, photoStoragePath: next.storagePath, photoSyncState: next.syncState }
+          : {}),
+        updatedAt: serverTimestamp(),
+      }),
+      PATCH_ACK_WAIT_MS
+    );
+  }
+}
+
 /**
  * Automatically patches a Firestore defect document when a background/offline photo finishes syncing
  * so the Desktop Studio receives live cloud URLs for every multi-photo shot without manual action.
@@ -449,7 +478,10 @@ async function syncResultBackToDefectDoc(
   try {
     const defRef = doc(db, 'workspaces', workspaceId, 'reports', reportId, 'defects', defectId);
     const snap = await getDoc(defRef);
-    if (!snap.exists()) return;
+    if (!snap.exists()) {
+      if (slot !== 'after') await patchPhotoInOtherNotes(workspaceId, reportId, defectId, res);
+      return;
+    }
     const data = snap.data() as DefectItem;
 
     if (slot === 'after') {
@@ -480,7 +512,10 @@ async function syncResultBackToDefectDoc(
     if (existingPhotos.length > 0) {
       patch.photos = existingPhotos;
     }
-    if (data.photoId === res.photoId || slot === 'before') {
+    // The photo may have been moved to another note before its upload finished: never let it
+    // overwrite the main photo of the note it left, and update the note that has it now.
+    if (idx < 0) await patchPhotoInOtherNotes(workspaceId, reportId, defectId, res);
+    if (data.photoId === res.photoId || (slot === 'before' && !data.photoId && existingPhotos.length === 0)) {
       patch.photoUrl = res.downloadUrl;
       patch.photoStoragePath = res.storagePath;
       patch.photoSyncState = res.syncState;

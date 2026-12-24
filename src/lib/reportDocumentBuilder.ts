@@ -21,6 +21,7 @@ import {
   getDefectSection,
 } from '../data/notesLibraryV5';
 import { getDefectPhotos, groupCleanRoomsByFloor } from './mudawwinService';
+import { defectLocationLabel, formatLocationLabel } from './defectLocations';
 import { resolvePhotoDisplayUrl } from './photoVault';
 
 export interface NormalizedReportMeta {
@@ -66,6 +67,7 @@ export interface NumberedDefect {
   groupLabel: string;
   floor: string;
   room: string;
+  locationLabel: string; // one place, or every place of a merged note
   component: string;
   section: SectionName;
   actionType: ActionType;
@@ -135,13 +137,7 @@ export interface BuiltReportDocument {
   remainingRepairs: NumberedDefect[];
 }
 
-/** "floor › room", or just the floor when the floor is one space (no rooms / الموقع العام / السطح). */
-export function formatLocationLabel(floor: string, room: string): string {
-  const f = (floor || '').trim();
-  const r = (room || '').trim();
-  if (!r || r === f || r === 'غير محدد') return f || r;
-  return `${f} › ${r}`;
-}
+export { formatLocationLabel };
 
 export function normalizeInspectionReportMeta(
   report: InspectionReport,
@@ -358,6 +354,7 @@ export function buildReportDocument(
       groupLabel: entry.groupLabel,
       floor: d.floor || 'غير محدد',
       room: d.room || 'غير محدد',
+      locationLabel: defectLocationLabel(d),
       component: d.component || '',
       section: getDefectSection(d),
       actionType: getDefectActionType(d),
@@ -474,7 +471,7 @@ export function buildReportDocument(
       appendixItems.push({
         defectNumber: nd.defectNumber,
         defectTitle: nd.defect.title,
-        locationLabel: formatLocationLabel(nd.floor, nd.room),
+        locationLabel: nd.locationLabel,
         actionType: nd.actionType,
         photo: ph,
       });
@@ -490,7 +487,7 @@ export function buildReportDocument(
       const item = {
         id: ph.id,
         url: ph.url,
-        label: `ملاحظة ${nd.defectNumber} (${ph.code}) — ${formatLocationLabel(nd.floor, nd.room)}`,
+        label: `ملاحظة ${nd.defectNumber} (${ph.code}) — ${nd.locationLabel}`,
         annotations: ph.annotations,
       };
       allReportPhotos.push(item);

@@ -9,6 +9,7 @@ import {
   Cloud,
   CloudOff,
   Columns2,
+  Images,
   ListChecks,
   Moon,
   Pencil,
@@ -66,6 +67,7 @@ import {
 import { saveDefectVoiceNote } from '../../lib/voiceNotes';
 import { ClientProject } from '../../types/mudawwin';
 import { VoiceNotePlayer } from '../VoiceNotePlayer';
+import { OfficePhotosView } from '../office/OfficePhotosView';
 import { FieldVoiceRecorderSheet } from './FieldVoiceRecorderSheet';
 import { FieldCoverageView } from './FieldCoverageView';
 import { CoverageItem, buildCoverage } from '../../lib/coverage';
@@ -390,6 +392,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   // Full coverage mode (الإعدادات ← تخصيص): every item in each space gets a note, a sound photo or «غير موجود»
   const fullCoverage = Boolean(accountCustom.fullCoverage);
   const [coverageOpen, setCoverageOpen] = useState(false);
+  const [photosPageOpen, setPhotosPageOpen] = useState(false);
   const [soundTarget, setSoundTarget] = useState<CoverageItem | null>(null);
   const [leaveWarnOpen, setLeaveWarnOpen] = useState(false);
   const coverage = useMemo(
@@ -1206,6 +1209,15 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
                 <span>{coverageMissing === 0 ? '✓' : `باقي ${coverageMissing}`}</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setPhotosPageOpen(true)}
+              className="min-h-[34px] px-2.5 rounded-xl flex items-center gap-1 text-[11px] font-semibold border bg-[#ECFDF5] dark:bg-[#052E16]/50 border-[#16A34A]/30 text-[#0F5C4D] dark:text-[#34D399]"
+              title="صفحة الصور: اكتب ورتّب الملاحظات"
+            >
+              <Images className="w-4 h-4 shrink-0" />
+              <span>الصور</span>
+            </button>
             <button
               type="button"
               onClick={onOpenSyncTab}
@@ -2033,6 +2045,17 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
           workspaceId={workspace.id}
           reportId={report.id}
           onClose={() => setLightboxState(null)}
+        />
+      )}
+
+      {/* The office photos page, phone size */}
+      {photosPageOpen && (
+        <OfficePhotosView
+          workspace={workspace}
+          report={report}
+          defects={defects}
+          notesLibrary={notesLibrary}
+          onClose={() => setPhotosPageOpen(false)}
         />
       )}
     </div>

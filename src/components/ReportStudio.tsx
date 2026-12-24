@@ -19,6 +19,7 @@ import {
   Eye,
   FolderKanban,
   FolderUp,
+  Images,
   Home,
   Image as ImageIcon,
   Layers,
@@ -118,6 +119,7 @@ import { AiCopyPasteModal, AiFillScope } from './AiCopyPasteModal';
 import { AnnotatedImage } from './AnnotatedImage';
 import { BatchPhotoTaggerModal } from './BatchPhotoTaggerModal';
 import { MergeDefectsModal } from './MergeDefectsModal';
+import { OfficePhotosView } from './office/OfficePhotosView';
 import {
   DesktopLibraryPickerModal,
   DesktopLibrarySelection,
@@ -129,7 +131,7 @@ import { QRCodeBox } from './QRCodeBox';
 import { ReportPdfPreviewModal } from './ReportPdfPreviewModal';
 import { SmartPasteBox } from './SmartPasteBox';
 import { useOnlineStatus } from '../hooks/usePWA';
-import { formatLocationLabel } from '../lib/reportDocumentBuilder';
+import { defectLocationLabel, defectLocations, photoLocation, uniqueLocations } from '../lib/defectLocations';
 
 interface AutoGrowTextareaProps {
   value: string;
@@ -211,6 +213,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   const [smartPasteOpenId, setSmartPasteOpenId] = useState<string | null>(null);
   const [allApprovedNotice, setAllApprovedNotice] = useState(false);
   const [showBatchPhotoTagger, setShowBatchPhotoTagger] = useState(false);
+  const [showPhotosPage, setShowPhotosPage] = useState(false);
 
   // Smooth scroll refs for editor container & individual defect cards
   const mainScrollRef = useRef<HTMLElement | null>(null);
@@ -522,18 +525,6 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   const [bulkAssignValue, setBulkAssignValue] = useState<string>(SECTIONS[0]);
   // «تجاهل» is saved on the report so ignored suggestions don't come back after a reload.
   // The key holds the note ids: a new similar note brings the suggestion back on purpose.
-  const dismissedMergeKeys = useMemo(
-    () => new Set(report.dismissedMergeKeys || []),
-    [report.dismissedMergeKeys]
-  );
-  const mergeSuggestionKey = (groupKey: string, items: DefectItem[]) =>
-    `${groupKey}|${items.map((d) => d.id).sort().join(',')}`;
-  const dismissMergeSuggestion = (key: string) => {
-    const next = Array.from(new Set([...(report.dismissedMergeKeys || []), key])).slice(-200);
-    updateReportFields(workspace.id, report.id, { dismissedMergeKeys: next }).catch(() =>
-      onToast('تعذر حفظ التجاهل')
-    );
-  };
   const [rotatingPhotoKey, setRotatingPhotoKey] = useState<string | null>(null);
   const [movePhotoModal, setMovePhotoModal] = useState<{
     sourceDefect: DefectItem;
@@ -766,7 +757,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
       id: ph.id,
       url: ph.url,
       alt: `${defect.title} — صورة ${idx + 1}`,
-      caption: `${defect.floor} › ${defect.room} · ${defect.title} (${idx === 0 ? 'الصورة الرئيسية' : `صورة ${idx + 1}`})`,
+      caption: `${defectLocationLabel(defect)} · ${defect.title} (${idx === 0 ? 'الصورة الرئيسية' : `صورة ${idx + 1}`})`,
       annotations: idx === 0 ? defect.annotations : undefined,
     }));
     if (defect.afterPhotoUrl || defect.afterPhotoId) {
@@ -774,7 +765,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
         id: defect.afterPhotoId || undefined,
         url: defect.afterPhotoUrl || undefined,
         alt: `${defect.title} — بعد الإصلاح`,
-        caption: `${defect.floor} › ${defect.room} · ${defect.title} (صورة المتابعة بعد الإصلاح)`,
+        caption: `${defectLocationLabel(defect)} · ${defect.title} (صورة المتابعة بعد الإصلاح)`,
       });
     }
     if (items.length === 0) return;
@@ -1263,9 +1254,16 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
       const current = defects.find((d) => d.id === defectId);
       const touchesApprovalExplicitly = 'approved' in patch;
       const shouldAutoUnapprove = Boolean(current?.approved && !touchesApprovalExplicitly);
-      const finalPatch: Partial<DefectItem> = shouldAutoUnapprove
-        ? { ...patch, approved: false, approvedAt: '' }
-        : patch;
+      const finalPatch: Partial<DefectItem> = {
+        ...patch,
+        ...(shouldAutoUnapprove ? { approved: false, approvedAt: '' } : {}),
+      };
+      // Choosing a floor/room by hand replaces the several places of a merged note
+      if (current && ('floor' in patch || 'room' in patch) && (current.locations || []).length > 1) {
+        finalPatch.locations = [];
+        finalPatch.hiddenLocations = [];
+        finalPatch.photos = getDefectPhotos(current).map(({ floor: _f, room: _r, ...p }) => p);
+      }
       await updateDefectItem(workspace.id, report.id, defectId, finalPatch);
       if (shouldAutoUnapprove) {
         onToast('تم إلغاء اعتماد الملاحظة تلقائياً بعد التعديل');
@@ -1274,62 +1272,6 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
       setSavingIndicator('saved');
     }
   };
-
-  // Auto-merge suggestions: same floor + room + component (or same floor + room with similar title words)
-  const autoMergeSuggestions = useMemo(() => {
-    const groups = new Map<string, { key: string; reason: string; items: DefectItem[] }>();
-    const normalizeWords = (text: string) =>
-      new Set(
-        (text || '')
-          .toLowerCase()
-          .replace(/[^\u0600-\u06FFa-z0-9\s]/g, ' ')
-          .split(/\s+/)
-          .filter((w) => w.length >= 2)
-      );
-
-    for (const d of defects) {
-      const comp = (d.component || '').trim();
-      if (!comp) continue;
-      const k = `${d.floor}::${d.room}::${comp}`;
-      const existing = groups.get(k);
-      if (existing) {
-        existing.items.push(d);
-      } else {
-        groups.set(k, {
-          key: k,
-          reason: `${d.floor} › ${d.room} › ${comp}`,
-          items: [d],
-        });
-      }
-    }
-
-    const suggestions: { key: string; reason: string; items: DefectItem[] }[] = [];
-    for (const grp of groups.values()) {
-      if (grp.items.length < 2) continue;
-      // Check similarity of title/description within same floor+room+component
-      const similar: DefectItem[] = [];
-      for (let i = 0; i < grp.items.length; i++) {
-        const wi = normalizeWords(`${grp.items[i].title} ${grp.items[i].description || ''}`);
-        for (let j = i + 1; j < grp.items.length; j++) {
-          const wj = normalizeWords(`${grp.items[j].title} ${grp.items[j].description || ''}`);
-          let overlap = 0;
-          wi.forEach((w) => {
-            if (wj.has(w)) overlap += 1;
-          });
-          const denom = Math.max(1, Math.min(wi.size, wj.size));
-          if (overlap / denom >= 0.45 || grp.items[i].title.trim() === grp.items[j].title.trim()) {
-            if (!similar.some((x) => x.id === grp.items[i].id)) similar.push(grp.items[i]);
-            if (!similar.some((x) => x.id === grp.items[j].id)) similar.push(grp.items[j]);
-          }
-        }
-      }
-      if (similar.length >= 2) {
-        const key = mergeSuggestionKey(grp.key, similar);
-        if (!dismissedMergeKeys.has(key)) suggestions.push({ key, reason: grp.reason, items: similar });
-      }
-    }
-    return suggestions;
-  }, [defects, dismissedMergeKeys]);
 
   const handleBulkApprove = async (approve: boolean) => {
     const ids = Array.from(selectedForAiIds);
@@ -1416,6 +1358,13 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
         const curr = defects.find((d) => d.id === id);
         return updateDefectItem(workspace.id, report.id, id, {
           ...patch,
+          ...(patch.floor && curr && (curr.locations || []).length > 1
+            ? {
+                locations: [],
+                hiddenLocations: [],
+                photos: getDefectPhotos(curr).map(({ floor: _f, room: _r, ...p }) => p),
+              }
+            : {}),
           ...(curr?.approved ? { approved: false, approvedAt: '' } : {}),
         });
       })
@@ -1473,6 +1422,19 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
         photoSyncState: firstPhoto?.syncState || primary.photoSyncState || 'synced',
         ...(primary.approved ? { approved: false, approvedAt: '' } : {}),
       };
+    }
+
+    // One note, every place: the photos remember where each was taken
+    const places = uniqueLocations([
+      { floor: updatePatch.floor || primary.floor, room: updatePatch.room || primary.room },
+      ...itemsToMerge.flatMap(defectLocations),
+    ]);
+    if (places.length > 1) {
+      const origin = new Map(
+        itemsToMerge.flatMap((d) => getDefectPhotos(d).map((p) => [p.id, photoLocation(d, p)] as const))
+      );
+      combinedPhotos = combinedPhotos.map((p) => ({ ...p, ...(origin.get(p.id) || {}) }));
+      updatePatch = { ...updatePatch, photos: combinedPhotos, locations: places, hiddenLocations: [] };
     }
 
     await updateDefectItem(workspace.id, report.id, primary.id, updatePatch);
@@ -1913,6 +1875,14 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowPhotosPage(true)}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#0F5C4D] bg-white text-[#0F5C4D] text-xs font-semibold hover:bg-[#ECFDF5] transition-colors whitespace-nowrap"
+          >
+            <Images className="w-3.5 h-3.5" />
+            <span>صفحة الصور</span>
+          </button>
           {report.creditConsumed && (
             <button
               type="button"
@@ -3363,48 +3333,6 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                 </div>
               )}
 
-              {/* Automatic Merge Suggestions (Same Floor + Room + Component + Similar Text) */}
-              {autoMergeSuggestions.length > 0 && (
-                <div className="bg-[#FFFBEB] border border-[#F59E0B]/40 rounded-2xl p-3.5 space-y-2">
-                  <div className="flex items-center gap-2 text-xs font-bold text-[#B45309]">
-                    <Merge className="w-4 h-4" />
-                    <span>اقتراح دمج تلقائي لملاحظات متشابهة في نفس العنصر ({autoMergeSuggestions.length})</span>
-                  </div>
-                  <div className="space-y-2">
-                    {autoMergeSuggestions.slice(0, 3).map((sug) => (
-                      <div
-                        key={sug.key}
-                        className="bg-white border border-[#F59E0B]/25 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="font-semibold text-[#0F172A] truncate">{sug.reason}</div>
-                          <div className="text-[11px] text-[#64748B] truncate">
-                            {sug.items.length} ملاحظات متشابهة:{' '}
-                            {sug.items.map((x) => `«${x.title || 'بدون عنوان'}»`).join(' + ')}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenMergePreview(sug.items)}
-                            className="px-3 py-1.5 rounded-lg bg-[#0F5C4D] text-white text-[11px] font-semibold hover:bg-[#0B463B]"
-                          >
-                            دمج ({sug.items.length})
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => dismissMergeSuggestion(sug.key)}
-                            className="px-2.5 py-1.5 rounded-lg border border-[#CBD5E1] text-[#64748B] text-[11px] hover:text-[#0F172A]"
-                          >
-                            تجاهل
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
               {/* Vertical Collapsible Defect Cards List */}
               {visibleDefects.length === 0 ? (
                 <div className="bg-white border border-[#E2E8F0] rounded-2xl p-12 text-center">
@@ -3633,9 +3561,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                             </div>
                             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#64748B]">
                               <span className="text-[#334155] font-medium">
-                                {defect.room && defect.room !== defect.floor
-                                  ? `${defect.floor} › ${defect.room}`
-                                  : defect.floor}
+                                {defectLocationLabel(defect)}
                               </span>
                               <span aria-hidden="true">·</span>
                               <span className={`font-semibold ${actMeta.textClass}`}>{actMeta.label}</span>
@@ -4439,7 +4365,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                           {target.title || 'ملاحظة بدون عنوان'}
                         </div>
                         <div className="text-[11px] text-[#64748B] truncate">
-                          {formatLocationLabel(target.floor, target.room)}
+                          {defectLocationLabel(target)}
                           {target.component ? ` · ${target.component}` : ''}
                         </div>
                       </div>
@@ -4610,6 +4536,21 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
           initialRoom={selectedRoom !== 'ALL' ? selectedRoom : undefined}
           onClose={() => setShowBatchPhotoTagger(false)}
           onToast={onToast}
+        />
+      )}
+
+      {/* Big photos split by a thin line per note: write, split, move, merge and approve */}
+      {showPhotosPage && (
+        <OfficePhotosView
+          workspace={workspace}
+          report={report}
+          defects={defects}
+          notesLibrary={notesLibrary}
+          onClose={() => setShowPhotosPage(false)}
+          onOpenPublish={() => {
+            setShowPhotosPage(false);
+            setCenterMode('publish');
+          }}
         />
       )}
     </div>
