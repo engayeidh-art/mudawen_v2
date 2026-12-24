@@ -599,6 +599,19 @@ export function getPickerSpaceGroups(
 }
 
 /** Flat component list for a picker (whole library when showAll). */
+/**
+ * Field pickers: one plain list per section. With the whole library shown, items are NOT split
+ * under space-type headings (that scattered plumbing over several places), just library order.
+ */
+export function getFieldPickerGroups(
+  library: NotesLibraryData,
+  roomSpaceType: SpaceType,
+  showAll: boolean
+): LibrarySpaceGroup[] {
+  if (showAll) return [{ type: roomSpaceType, components: getAllLibraryComponentNames(library) }];
+  return getPickerSpaceGroups(library, roomSpaceType, false);
+}
+
 export function getPickerComponents(
   library: NotesLibraryData,
   roomSpaceType: SpaceType,

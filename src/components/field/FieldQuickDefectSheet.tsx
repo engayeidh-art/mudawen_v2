@@ -16,7 +16,7 @@ import {
   FINDING_TYPES,
   SECTIONS,
   actionTypeToLegacySeverity,
-  getPickerSpaceGroups,
+  getFieldPickerGroups,
   getDefectActionType,
   getDefectFindingType,
   getDefectSection,
@@ -84,7 +84,7 @@ export const FieldQuickDefectSheet: React.FC<FieldQuickDefectSheetProps> = ({
   // Room's SpaceType components — or the whole library grouped by space type
   const showAllSpaces = useShowAllLibrary(report);
   const spaceGroups = useMemo(
-    () => getPickerSpaceGroups(notesLibrary, roomSpaceType, showAllSpaces),
+    () => getFieldPickerGroups(notesLibrary, roomSpaceType, showAllSpaces),
     [notesLibrary, roomSpaceType, showAllSpaces]
   );
   const roomComponents = useMemo(() => spaceGroups.flatMap((g) => g.components), [spaceGroups]);
@@ -562,9 +562,6 @@ export const FieldQuickDefectSheet: React.FC<FieldQuickDefectSheetProps> = ({
               </div>
               {componentChipGroups.map((group) => (
               <div key={group.type} className="mb-1.5">
-              {showAllSpaces && (
-                <div className="text-[11px] font-bold text-[#0F5C4D] dark:text-[#34D399] mb-1">{group.type}</div>
-              )}
               <div className="flex flex-wrap gap-1.5">
                 {group.components.map((comp) => {
                   const active = selectedComponent === comp;

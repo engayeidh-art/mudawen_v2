@@ -19,7 +19,7 @@ import {
   getPickerTab,
   getTabFindings,
   searchLibraryFindings,
-  getPickerSpaceGroups,
+  getFieldPickerGroups,
   normalizeSection,
 } from '../../data/notesLibraryV5';
 import { ReuseNote } from '../../lib/clientProjects';
@@ -94,7 +94,7 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
 
   // Current room's SpaceType components — or the whole library grouped by space type
   const spaceGroups = useMemo(
-    () => getPickerSpaceGroups(notesLibrary, roomSpaceType, showAllSpaces),
+    () => getFieldPickerGroups(notesLibrary, roomSpaceType, showAllSpaces),
     [notesLibrary, roomSpaceType, showAllSpaces]
   );
   const roomComponents = useMemo(() => spaceGroups.flatMap((g) => g.components), [spaceGroups]);
@@ -395,11 +395,6 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
         <div className="space-y-2">
           {componentRowGroups.map((group) => (
           <div key={group.type} className="space-y-2">
-          {showAllSpaces && (
-            <div className="pt-1 text-[11px] font-bold text-[#0F5C4D] dark:text-[#34D399]">
-              {group.type}
-            </div>
-          )}
           {group.rows.map((row, rowIdx) => {
             const activeInThisRow = row.find((c) => c.name === selectedComponent);
             return (
@@ -510,7 +505,7 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
                     {onAddOtherNote && (
                       <div className="pt-1 flex items-center gap-2">
                         <span className="flex-1 text-xs font-semibold text-[#475569] dark:text-[#CBD5E1]">
-                          ملاحظة أخرى
+                          أخرى — {activeInThisRow.name}
                         </span>
                         <button
                           type="button"

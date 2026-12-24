@@ -14,7 +14,7 @@ import {
   SECTION_COLORS,
   SHORT_LABEL_MAX,
   findingLabel,
-  getPickerSpaceGroups,
+  getFieldPickerGroups,
   getTabFindings,
   sectionForTab,
   normalizeSection,
@@ -28,7 +28,7 @@ interface FieldCameraQuickAddOverlayProps {
   floor: string;
   room: string;
   roomSpaceType: SpaceType;
-  /** Show the whole library grouped by space type (projects without rooms / account switch). */
+  /** Show the whole library in one list (projects without rooms / account switch). */
   showAllSpaces?: boolean;
   notesLibrary: NotesLibraryData;
   customPhrasebook: PhrasebookTemplate[];
@@ -119,7 +119,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
 
   // Strict SpaceType components for the active room
   const spaceGroups = useMemo(
-    () => getPickerSpaceGroups(notesLibrary, roomSpaceType, showAllSpaces),
+    () => getFieldPickerGroups(notesLibrary, roomSpaceType, showAllSpaces),
     [notesLibrary, roomSpaceType, showAllSpaces]
   );
   const roomComponents = useMemo(() => spaceGroups.flatMap((g) => g.components), [spaceGroups]);
@@ -482,9 +482,6 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
         <div className="space-y-2">
           {filteredGroups.map((group, groupIdx) => (
             <React.Fragment key={group.type}>
-              {showAllSpaces && (
-                <div className="text-xs font-bold text-[#0F5C4D] dark:text-[#34D399]">{group.type}</div>
-              )}
               <div className="grid grid-cols-3 gap-2">
                 {group.components.map((comp) => {
                   const isSelected = activeComponent === comp;

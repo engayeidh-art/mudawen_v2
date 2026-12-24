@@ -5,7 +5,7 @@ import {
   ACTION_TYPE_META,
   SPACE_TYPES,
   getFindingsForComponent,
-  getPickerSpaceGroups,
+  getFieldPickerGroups,
   normalizeSection,
 } from '../../data/notesLibraryV5';
 
@@ -52,7 +52,7 @@ export const FieldDetailedEntryPanel: React.FC<FieldDetailedEntryPanelProps> = (
   }, []);
 
   const spaceGroups = useMemo(
-    () => getPickerSpaceGroups(notesLibrary, roomSpaceType, showAllSpaces),
+    () => getFieldPickerGroups(notesLibrary, roomSpaceType, showAllSpaces),
     [notesLibrary, roomSpaceType, showAllSpaces]
   );
 
@@ -108,9 +108,6 @@ export const FieldDetailedEntryPanel: React.FC<FieldDetailedEntryPanelProps> = (
       <div className="space-y-2">
         {componentRowGroups.map((group) => (
         <div key={group.type} className="space-y-2">
-        {showAllSpaces && (
-          <div className="pt-1 text-[11px] font-bold text-[#0F5C4D] dark:text-[#34D399]">{group.type}</div>
-        )}
         {group.rows.map((row, rowIdx) => {
           const activeInRow = row.find((c) => c === selectedComponent);
           return (
