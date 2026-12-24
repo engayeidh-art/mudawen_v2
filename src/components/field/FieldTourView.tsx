@@ -431,7 +431,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   };
 
   // «تم رصدها»: notes already in this report · «سابقة»: the linked client project's past notes
-  const recordedNotes = useMemo(() => buildRecordedNotes(defects), [defects]);
+  const recordedNotes = useMemo(() => buildRecordedNotes(defects, notesLibrary), [defects, notesLibrary]);
   const linkedProject = useMemo(
     () => clientProjects.find((p) => p.id === report.clientProjectId) || null,
     [clientProjects, report.clientProjectId]

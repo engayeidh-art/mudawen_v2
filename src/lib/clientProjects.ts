@@ -189,14 +189,21 @@ export async function parseClientProjectExcel(
 
 // ---------- Reusable notes for the field pickers ----------
 
-/** Notes already recorded in this report, most recent first, one per title + component. */
-export function buildRecordedNotes(defects: DefectItem[]): ReuseNote[] {
+/**
+ * The engineer's own notes recorded in this report, most recent first, one per title + component.
+ * Ready library notes are left out: they are just as quick to reach from their section.
+ */
+export function buildRecordedNotes(defects: DefectItem[], library: NotesLibraryData): ReuseNote[] {
+  const ready = new Set(
+    library.components.flatMap((c) => c.findings.map((f) => normalizeArabicSearch(f.title)))
+  );
   const map = new Map<string, ReuseNote>();
   const sorted = [...defects].sort((a, b) => (b.orderIndex || 0) - (a.orderIndex || 0));
   for (const d of sorted) {
     if (!d.title) continue;
     // Temporary titles of free / voice notes say nothing on their own: not worth reusing
     if (/^(ملاحظة|ملاحظة صوتية|أخرى) — /.test(d.title.trim())) continue;
+    if (ready.has(normalizeArabicSearch(d.title))) continue;
     const comp = (d.component || '').trim();
     const key = `rec::${normalizeArabicSearch(d.title)}::${comp}`;
     const hit = map.get(key);
