@@ -15,10 +15,12 @@ import {
   SHORT_LABEL_MAX,
   findingLabel,
   getFieldPickerGroups,
+  getFindingsForComponent,
   getTabFindings,
   sectionForTab,
   normalizeSection,
 } from '../../data/notesLibraryV5';
+import { GuideStep } from '../../lib/fieldGuide';
 import { CapturedFieldPhoto } from './ContinuousCameraView';
 import { ReuseNote } from '../../lib/clientProjects';
 import { FieldReuseNotes, ReuseTab } from './FieldReuseNotes';
@@ -54,6 +56,8 @@ interface FieldCameraQuickAddOverlayProps {
   recordedNotes?: ReuseNote[];
   pastNotes?: ReuseNote[];
   pastLabel?: string;
+  /** Guided walk: only this stop's notes, no sections or items to choose. */
+  guideStep?: GuideStep;
 }
 
 function normalizeArabicText(text: string): string {
@@ -113,6 +117,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
   recordedNotes = [],
   pastNotes = [],
   pastLabel,
+  guideStep,
 }) => {
   const [titleInput, setTitleInput] = useState('');
   const [reuseTab, setReuseTab] = useState<ReuseTab>(null);
@@ -313,10 +318,12 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
       <div className="shrink-0 w-full max-w-lg mx-auto px-4 pt-2.5 pb-1.5 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="text-base font-display font-bold text-[#0F5C4D] dark:text-[#34D399] truncate">
-            {floor === room ? floor : room}
+            {guideStep ? guideStep.label : floor === room ? floor : room}
           </div>
-          {floor !== room && (
-            <div className="text-xs text-[#64748B] dark:text-[#94A3B8] truncate">{floor}</div>
+          {(guideStep || floor !== room) && (
+            <div className="text-xs text-[#64748B] dark:text-[#94A3B8] truncate">
+              {guideStep && floor !== room ? `${room} · ${floor}` : floor}
+            </div>
           )}
         </div>
         <button
@@ -430,7 +437,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
         )}
 
         {/* «تم رصدها» / «سابقة»: one tap records a note already seen, with this photo */}
-        {!showSuggestions && (
+        {!showSuggestions && !guideStep && (
           <FieldReuseNotes
             recorded={recordedNotes}
             past={pastNotes}
@@ -447,7 +454,58 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
           />
         )}
 
-        {!reuseTab && !showSuggestions && (<>
+        {guideStep && !showSuggestions &&
+          guideStep.components.map((comp) => {
+            const items = getFindingsForComponent(notesLibrary, comp).map((finding, idx) => ({ finding, idx }));
+            const wide = (f: LibraryFindingItem) => items.length <= 3 || findingLabel(f).length > SHORT_LABEL_MAX;
+            items.sort((a, b) => Number(wide(a.finding)) - Number(wide(b.finding)) || a.idx - b.idx);
+            return (
+              <div key={comp} className="space-y-2">
+                {guideStep.components.length > 1 && (
+                  <div className="pt-1 text-sm font-bold text-[#475569] dark:text-[#CBD5E1]">{comp}</div>
+                )}
+                <div className="grid grid-cols-2 gap-2">
+                  {items.map(({ finding, idx }) => {
+                    const key = `guide::${comp}::${idx}`;
+                    const isFlashed = flashedKey === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        disabled={saving}
+                        title={finding.title}
+                        onClick={async () => {
+                          if (saving) return;
+                          setFlashedKey(key);
+                          await onSavePreset(comp, finding);
+                        }}
+                        style={
+                          isFlashed || finding.fromProject
+                            ? undefined
+                            : { backgroundColor: SECTION_COLORS[normalizeSection(finding.section)].soft }
+                        }
+                        className={`min-h-[54px] px-3.5 py-2 rounded-xl border text-right text-[15px] font-semibold leading-snug transition-all active:scale-[0.97] flex items-center gap-2 ${
+                          wide(finding) ? 'col-span-2' : ''
+                        } ${
+                          isFlashed
+                            ? 'border-[#16A34A] bg-[#DCFCE7] dark:bg-[#16A34A]/25 text-[#15803D] dark:text-[#4ADE80]'
+                            : finding.fromProject
+                              ? PROJECT_NOTE_CLASS
+                              : 'border-[#E2E8F0] dark:border-[#243240] text-[#0F172A] dark:text-[#F1F5F9]'
+                        }`}
+                      >
+                        {finding.fromProject && <ProjectNoteDot />}
+                        <span className="flex-1">{findingLabel(finding)}</span>
+                        {isFlashed && <Check className="w-5 h-5 shrink-0 stroke-[3]" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+
+        {!reuseTab && !showSuggestions && !guideStep && (<>
         {/* Row 2: 4 Tabs Strip (المعماري / السباكة / الكهرباء / أخرى) */}
         <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#F1F4F6] dark:bg-[#0B1117]">
           {PICKER_TABS.map((sec) => {

@@ -85,6 +85,7 @@ import {
 } from '../../lib/mudawwinService';
 import { bindQueuedPhotoToDefect } from '../../lib/photoVault';
 import { photoLocationLabel } from '../../lib/defectLocations';
+import { GuideProgress, buildGuideSteps, readGuide, writeGuide } from '../../lib/fieldGuide';
 import { AnnotatedImage } from '../AnnotatedImage';
 import { LightboxPhotoItem, PhotoLightboxModal } from '../PhotoLightboxModal';
 import { CapturedFieldPhoto, ContinuousCameraView } from './ContinuousCameraView';
@@ -709,6 +710,36 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       handleSelectFloor(nextFloor.floor);
     }
   };
+
+  // Guided walk (مود التوجيه): item by item inside the room, then the next room
+  const [guideState, setGuideState] = useState<GuideProgress>(() => readGuide(report.id));
+  const updateGuide = (next: GuideProgress) => {
+    setGuideState(next);
+    writeGuide(report.id, next);
+  };
+  const guideSteps = useMemo(
+    () => buildGuideSteps(notesLibrary, activeRoomSpaceType, Boolean(report.noRooms)),
+    [notesLibrary, activeRoomSpaceType, report.noRooms]
+  );
+  const guideDone = Math.min(guideState.done[activeRoomKey] || 0, guideSteps.length);
+  const setGuideDone = (done: number) =>
+    updateGuide({ ...guideState, done: { ...guideState.done, [activeRoomKey]: Math.max(0, done) } });
+  // Free and voice notes taken during a stop are filed under that stop's first item
+  const guideComponent = guideState.on ? guideSteps[guideDone]?.components[0] : undefined;
+  useEffect(() => {
+    if (!guideComponent) return;
+    const section = getFindingsForComponent(notesLibrary, guideComponent)[0]?.section;
+    setCameraQuickSection(getPickerTab(guideComponent, section));
+    setCameraQuickComponent(guideComponent);
+  }, [guideComponent, activeRoomKey, notesLibrary]);
+  const nextRoomLabel = (() => {
+    const rooms = activeFloorObj && !activeFloorObj.isSingleSpace ? activeFloorObj.rooms : [];
+    const next = rooms[rooms.indexOf(activeRoomName) + 1];
+    if (next && rooms.includes(activeRoomName)) return next;
+    const floor = floorRoomTree[floorRoomTree.findIndex((f) => f.floor === selectedFloor) + 1];
+    if (!floor) return null; // last room of the last floor
+    return floor.isSingleSpace || !floor.rooms[0] ? floor.floor : `${floor.floor} · ${floor.rooms[0]}`;
+  })();
 
   // Open camera for a new defect
   const handleOpenQuickCamera = () => {
@@ -2010,6 +2041,16 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
                   recordedNotes,
                   pastNotes,
                   pastLabel,
+                  guide: {
+                    on: guideState.on,
+                    steps: guideSteps,
+                    done: guideDone,
+                    room: activeRoomName,
+                    nextRoom: nextRoomLabel,
+                    onToggle: (on) => updateGuide({ ...guideState, on }),
+                    onStep: setGuideDone,
+                    onNextRoom: handleNextRoom,
+                  },
                 }
               : undefined
           }

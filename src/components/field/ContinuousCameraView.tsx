@@ -13,6 +13,7 @@ import {
   SwitchCamera,
   Trash2,
   X,
+  ListChecks,
 } from 'lucide-react';
 import {
   LibraryFindingItem,
@@ -33,6 +34,7 @@ import {
 } from '../../lib/photoVault';
 import { MAX_DEFECT_PHOTOS } from '../../lib/mudawwinService';
 import { AnnotatedImage } from '../AnnotatedImage';
+import { FieldGuide, FieldGuideBar } from './FieldGuideBar';
 import { FieldCameraQuickAddOverlay } from './FieldCameraQuickAddOverlay';
 import { ReuseNote } from '../../lib/clientProjects';
 
@@ -83,6 +85,8 @@ export interface CameraQuickAddConfig {
   recordedNotes?: ReuseNote[];
   pastNotes?: ReuseNote[];
   pastLabel?: string;
+  /** Guided walk: one item at a time inside the room. */
+  guide?: FieldGuide;
 }
 
 interface ContinuousCameraViewProps {
@@ -1354,7 +1358,24 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
           className="shrink-0 bg-[#090D12] border-t border-white/10 px-5 pt-3 pb-safe-3"
         >
           {/* One tap = done for this discipline: saves the shots and opens that section's items & notes */}
-          {isCameraFirst && quickAdd && (
+          {isCameraFirst && quickAdd?.guide?.on && (
+            <FieldGuideBar
+              guide={quickAdd.guide}
+              pendingShots={photos.length}
+              onPickNote={() => setQuickAddOpen(true)}
+            />
+          )}
+          {isCameraFirst && quickAdd?.guide && !quickAdd.guide.on && (
+            <button
+              type="button"
+              onClick={() => quickAdd.guide!.onToggle(true)}
+              className="w-full max-w-lg mx-auto mb-2.5 min-h-[44px] rounded-2xl border border-[#4ADE80]/50 text-[#4ADE80] text-sm font-bold flex items-center justify-center gap-2"
+            >
+              <ListChecks className="w-4 h-4" />
+              <span>مود التوجيه: عنصر عنصر</span>
+            </button>
+          )}
+          {isCameraFirst && quickAdd && !quickAdd.guide?.on && (
             <div className="max-w-lg mx-auto grid grid-cols-4 gap-2 mb-3">
               {(
                 [
@@ -1411,7 +1432,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
                   className="min-w-[88px] min-h-[48px] px-3.5 rounded-2xl bg-[#0F5C4D] text-white text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition-transform whitespace-nowrap shadow-md"
                 >
                   <Check className="w-4 h-4 shrink-0" />
-                  <span>تم ({photos.length})</span>
+                  <span>{quickAdd?.guide?.on ? 'الملاحظة' : 'تم'} ({photos.length})</span>
                 </button>
               ) : (
                 <div className="min-w-[88px] min-h-[48px]" aria-hidden="true" />
@@ -1588,6 +1609,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
           recordedNotes={quickAdd.recordedNotes}
           pastNotes={quickAdd.pastNotes}
           pastLabel={quickAdd.pastLabel}
+          guideStep={quickAdd.guide?.on ? quickAdd.guide.steps[quickAdd.guide.done] : undefined}
           notesLibrary={quickAdd.notesLibrary}
           customPhrasebook={quickAdd.customPhrasebook}
           photos={photos}
