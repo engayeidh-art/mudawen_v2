@@ -45,6 +45,18 @@ export function defectLocationLabel(d: Placed): string {
   return locationsLabel(defectLocations(d)) || 'غير محدد';
 }
 
+/** Position in the engineer's own order; places he didn't order come after, in their usual order. */
+export function orderRank(order: string[] | undefined, key: string): number {
+  const i = order ? order.indexOf(key) : -1;
+  return i >= 0 ? i : Number.MAX_SAFE_INTEGER;
+}
+
+/** The place of one photo: a merged note's photos each keep the room they were taken in. */
+export function photoLocationLabel(d: Placed, p: DefectPhoto): string {
+  const l = photoLocation(d, p);
+  return formatLocationLabel(l.floor, l.room);
+}
+
 export function photoLocation(d: Placed, p: DefectPhoto): DefectLocation {
   return { floor: p.floor || d.floor || '', room: p.room || p.floor || d.room || '' };
 }

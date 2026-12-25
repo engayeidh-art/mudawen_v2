@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
+import { formatLocationLabel } from '../lib/defectLocations';
 import { ActionType, FollowUpItemStatus } from '../types/mudawwin';
 import { DEFAULT_REPORT_TEXT_DEFAULTS } from '../data/sbcCatalog';
 import {
@@ -353,12 +354,14 @@ const FixedDefectCard: React.FC<{
                     alt={`صورة ${item.mainPhoto.code}`}
                     className="w-full h-full object-contain block"
                   />
-                  <span
-                    dir="ltr"
-                    className="absolute bottom-[6px] left-[6px] px-[6px] py-[2px] rounded-[4px] bg-[#0F172A]/85 text-[#FFFFFF] text-[10px] font-mono font-bold"
-                  >
-                    {item.mainPhoto.code}
-                  </span>
+                  <div className="absolute bottom-0 inset-x-0 px-[7px] py-[4px] bg-[#0F172A]/85 text-[#FFFFFF] flex items-center justify-between gap-[6px]">
+                    <span className="min-w-0 text-[9.5px] font-semibold leading-[1.35]">
+                      {formatLocationLabel(item.mainPhoto.floor, item.mainPhoto.room)}
+                    </span>
+                    <span dir="ltr" className="shrink-0 text-[10px] font-mono font-bold">
+                      {item.mainPhoto.code}
+                    </span>
+                  </div>
                 </div>
               </div>
             )}
@@ -370,10 +373,8 @@ const FixedDefectCard: React.FC<{
               {inlinePhotos.length > 0 && (
                 <div className="flex items-center gap-[10px]">
                   {inlinePhotos.map(({ ph, src }) => (
-                    <div
-                      key={ph.id}
-                      className="relative w-[66px] h-[88px] shrink-0 rounded-[6px] overflow-hidden border border-[#CBD5E1] bg-[#F1F3F5] flex items-center justify-center"
-                    >
+                    <div key={ph.id} className="flex-1 max-w-[25%] min-w-0 flex items-center gap-[7px]">
+                    <div className="relative w-[66px] h-[88px] shrink-0 rounded-[6px] overflow-hidden border border-[#CBD5E1] bg-[#F1F3F5] flex items-center justify-center">
                       <img src={src} alt={`صورة ${ph.code}`} className="w-full h-full object-contain block" />
                       <span
                         dir="ltr"
@@ -381,6 +382,11 @@ const FixedDefectCard: React.FC<{
                       >
                         {ph.code}
                       </span>
+                    </div>
+                    <div className="min-w-0 text-[9.5px] leading-[1.45] text-[#334155]">
+                      <div className="font-bold line-clamp-3">{ph.room || ph.floor}</div>
+                      {ph.room && <div className="text-[#64748B] line-clamp-2">{ph.floor}</div>}
+                    </div>
                     </div>
                   ))}
                 </div>

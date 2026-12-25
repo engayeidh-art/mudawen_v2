@@ -25,6 +25,7 @@ import {
 import { ReuseNote } from '../../lib/clientProjects';
 import { FieldReuseNotes, ReuseTab } from './FieldReuseNotes';
 import { componentIcon } from './componentIcons';
+import { PROJECT_NOTE_CLASS, ProjectNoteDot } from './ProjectNoteDot';
 
 export interface QuickPanelReuseProps {
   recorded: ReuseNote[];
@@ -233,7 +234,7 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
                 >
                   <div className="min-w-0">
                     <div className="text-xs font-semibold text-[#0F172A] dark:text-[#F1F5F9] leading-snug">
-                      {hit.finding.title}
+                      {hit.finding.fromProject && <ProjectNoteDot />} {hit.finding.title}
                     </div>
                     <div className="text-[10px] mt-0.5 text-[#64748B] dark:text-[#94A3B8]">
                       <span className="font-bold" style={{ color: color.hex }}>
@@ -482,11 +483,14 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
                             } ${
                               isJustSaved
                                 ? 'border-[#16A34A] bg-[#DCFCE7] dark:bg-[#16A34A]/25'
+                                : finding.fromProject
+                                ? PROJECT_NOTE_CLASS
                                 : 'border-[#E2E8F0] dark:border-[#243240] bg-white dark:bg-[#131C24]'
                             }`}
                           >
-                            <span className="text-sm font-semibold text-[#0F172A] dark:text-[#F1F5F9] leading-snug">
-                              {findingLabel(finding)}
+                            <span className="text-sm font-semibold text-[#0F172A] dark:text-[#F1F5F9] leading-snug flex items-center gap-2">
+                              {finding.fromProject && <ProjectNoteDot />}
+                              <span>{findingLabel(finding)}</span>
                             </span>
                             {isJustSaved ? (
                               <Check

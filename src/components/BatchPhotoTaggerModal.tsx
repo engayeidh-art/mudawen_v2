@@ -274,6 +274,8 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
       report.customRooms,
       report.hiddenFloors,
       report.hiddenRooms,
+      report.floorOrder,
+      report.roomOrder,
       report.inspectedCleanRooms,
       defects,
     ]

@@ -1582,6 +1582,8 @@ async function handleReportIssue(body, authInfo, env) {
     inspectedCleanRooms: Array.isArray(pubInput.inspectedCleanRooms)
       ? pubInput.inspectedCleanRooms
       : report.inspectedCleanRooms || [],
+    floorOrder: Array.isArray(pubInput.floorOrder) ? pubInput.floorOrder : report.floorOrder || [],
+    roomOrder: Array.isArray(pubInput.roomOrder) ? pubInput.roomOrder : report.roomOrder || [],
     summaryNote: pubInput.summaryNote ?? report.summaryNote ?? '',
     reportTextDefaults: pubInput.reportTextDefaults ?? report.reportTextDefaults,
     followUpVisits: Array.isArray(pubInput.followUpVisits) ? pubInput.followUpVisits : report.followUpVisits || [],

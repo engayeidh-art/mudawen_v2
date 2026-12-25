@@ -50,6 +50,8 @@ export interface LibraryFindingItem {
   description: string;
   recommendation: string;
   reference?: string;
+  /** Comes from the linked client project's file, not from the built-in library (never stored). */
+  fromProject?: boolean;
 }
 
 export interface LibraryComponentEntry {
@@ -246,6 +248,8 @@ export interface InspectionReport {
   customRooms?: string[]; // Stored as "floor::room"
   hiddenFloors?: string[]; // Default floors explicitly removed by engineer (when empty)
   hiddenRooms?: string[]; // Default rooms explicitly removed by engineer ("floor::room", when empty)
+  floorOrder?: string[]; // Engineer's own order of floors (field «ترتيب»); the report follows it
+  roomOrder?: string[]; // Engineer's own order of rooms, stored as "floor::room"
   roomSpaceTypes?: Record<string, SpaceType>; // Stored as "floor::room" -> SpaceType
   inspectedCleanRooms?: string[]; // Stored as "floor::room" for rooms inspected with no defects
   summaryNote?: string;
@@ -364,6 +368,8 @@ export interface PublicReport {
   followUpDate?: string;
   groupingMode?: GroupingMode;
   inspectedCleanRooms?: string[];
+  floorOrder?: string[];
+  roomOrder?: string[];
   summaryNote?: string;
   revisionNumber: number;
   firstIssuedAt?: string;

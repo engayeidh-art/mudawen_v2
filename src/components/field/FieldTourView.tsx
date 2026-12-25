@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, db, onSnapshot, orderBy, query } from '../../lib/db';
 import {
   ArrowRight,
+  ArrowUpDown,
   Camera,
   Check,
   CheckCircle2,
@@ -60,8 +61,8 @@ import { useAccountCustomization, useShowAllLibrary } from '../../lib/customizat
 import { auth } from '../../lib/firebase';
 import {
   ReuseNote,
-  buildPastNotes,
   buildRecordedNotes,
+  mergeProjectNotes,
   subscribeClientProjects,
 } from '../../lib/clientProjects';
 import { saveDefectVoiceNote } from '../../lib/voiceNotes';
@@ -83,11 +84,13 @@ import {
   updateReportFields,
 } from '../../lib/mudawwinService';
 import { bindQueuedPhotoToDefect } from '../../lib/photoVault';
+import { photoLocationLabel } from '../../lib/defectLocations';
 import { AnnotatedImage } from '../AnnotatedImage';
 import { LightboxPhotoItem, PhotoLightboxModal } from '../PhotoLightboxModal';
 import { CapturedFieldPhoto, ContinuousCameraView } from './ContinuousCameraView';
 import { FieldDetailedEntryPanel } from './FieldDetailedEntryPanel';
 import { FieldQuickDefectSheet } from './FieldQuickDefectSheet';
+import { FieldPlacesOrderSheet } from './FieldPlacesOrderSheet';
 import { FieldQuickEntryPanel } from './FieldQuickEntryPanel';
 
 interface FieldTourViewProps {
@@ -116,6 +119,17 @@ function normalizeArabicKey(text: string): string {
     .trim();
 }
 
+/** The last place worked in, per report on this phone: leaving and coming back opens it again. */
+const lastPlaceKey = (reportId: string) => `mudawwin_last_place_${reportId}`;
+function readLastPlace(reportId: string): { floor: string; room: string } | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(lastPlaceKey(reportId)) || 'null');
+    return v && typeof v.floor === 'string' && typeof v.room === 'string' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 interface QuickSavedUndoState {
   defectId: string;
   title: string;
@@ -132,7 +146,7 @@ interface QuickSavedUndoState {
 export const FieldTourView: React.FC<FieldTourViewProps> = ({
   workspace,
   report,
-  notesLibrary,
+  notesLibrary: baseLibrary,
   customPhrasebook,
   shutterSoundEnabled,
   isOnline,
@@ -145,6 +159,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   onToast,
 }) => {
   const [defects, setDefects] = useState<DefectItem[]>([]);
+  const [defectsLoaded, setDefectsLoaded] = useState(false);
   const [defectsHasPendingWrites, setDefectsHasPendingWrites] = useState(false);
 
   // Initial floor & room immediately active (no blocking rooms list screen)
@@ -153,13 +168,16 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     [report.propertyType]
   );
 
+  const [lastPlace] = useState(() => readLastPlace(report.id));
   const [selectedFloor, setSelectedFloor] = useState<string>(() => {
+    if (lastPlace) return lastPlace.floor;
     if (isApartmentPropertyType(report.propertyType)) return 'الشقة';
     const ground = initialDefaults.find((f) => f.floor === 'الدور الأرضي');
     return ground ? ground.floor : initialDefaults[0]?.floor || 'الدور الأرضي';
   });
 
   const [selectedRoom, setSelectedRoom] = useState<string>(() => {
+    if (lastPlace) return lastPlace.room;
     const startFloor = isApartmentPropertyType(report.propertyType)
       ? initialDefaults[0]
       : initialDefaults.find((f) => f.floor === 'الدور الأرضي') || initialDefaults[0];
@@ -235,6 +253,16 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     return subscribeClientProjects(uid, setClientProjects);
   }, []);
 
+  const linkedProject = useMemo(
+    () => clientProjects.find((p) => p.id === report.clientProjectId) || null,
+    [clientProjects, report.clientProjectId]
+  );
+  // The linked project's notes show among the library's own, under the same items
+  const { library: notesLibrary, rest: pastNotes } = useMemo(
+    () => mergeProjectNotes(baseLibrary, linkedProject),
+    [baseLibrary, linkedProject]
+  );
+
   // Lightbox state
   const [lightboxState, setLightboxState] = useState<{
     photos: LightboxPhotoItem[];
@@ -263,7 +291,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       id: ph.id,
       url: ph.url,
       alt: `${defect.title} — صورة ${idx + 1}`,
-      caption: `${defect.floor} · ${defect.room} — ${defect.title} (${idx + 1})`,
+      caption: `${photoLocationLabel(defect, ph)} — ${defect.title} (${idx + 1})`,
       annotations: idx === 0 ? defect.annotations : undefined,
     }));
     if (isRevisit && (defect.afterPhotoUrl || defect.afterPhotoId)) {
@@ -286,6 +314,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       q,
       { includeMetadataChanges: true },
       (snap) => {
+        setDefectsLoaded(true);
         setDefects(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<DefectItem, 'id'>) })));
         setDefectsHasPendingWrites(
           snap.metadata.hasPendingWrites || snap.docs.some((d) => d.metadata.hasPendingWrites)
@@ -337,6 +366,8 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       report.customRooms,
       report.hiddenFloors,
       report.hiddenRooms,
+      report.floorOrder,
+      report.roomOrder,
       report.inspectedCleanRooms,
       defects,
     ]
@@ -345,6 +376,8 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   // Keep selectedFloor & selectedRoom valid whenever floorRoomTree changes
   useEffect(() => {
     if (floorRoomTree.length === 0) return;
+    // A restored place may exist only through its notes, so wait for them before judging it
+    if (lastPlace && !defectsLoaded) return;
     const matchFloor = floorRoomTree.find((g) => g.floor === selectedFloor);
     if (!matchFloor) {
       const preferred =
@@ -363,7 +396,23 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       setSelectedRoom(matchFloor.rooms[0] || matchFloor.floor);
       setSelectedComponent(null);
     }
-  }, [floorRoomTree, selectedFloor, selectedRoom]);
+  }, [floorRoomTree, selectedFloor, selectedRoom, lastPlace, defectsLoaded]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(lastPlaceKey(report.id), JSON.stringify({ floor: selectedFloor, room: selectedRoom }));
+    } catch {
+      // storage full or blocked: the tour just opens on the first room next time
+    }
+  }, [report.id, selectedFloor, selectedRoom]);
+
+  const [orderOpen, setOrderOpen] = useState(false);
+  const handleSaveOrder = (floorOrder: string[], roomOrder: string[]) => {
+    setOrderOpen(false);
+    updateReportFields(workspace.id, report.id, { floorOrder, roomOrder })
+      .then(() => onToast('تم حفظ الترتيب'))
+      .catch(() => onToast('تعذر حفظ الترتيب'));
+  };
 
   const activeFloorObj = useMemo(
     () => floorRoomTree.find((g) => g.floor === selectedFloor) || floorRoomTree[0],
@@ -433,13 +482,8 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     onBack();
   };
 
-  // «تم رصدها»: notes already in this report · «سابقة»: the linked client project's past notes
+  // «تم رصدها»: notes already in this report · «سابقة»: project notes with no matching item
   const recordedNotes = useMemo(() => buildRecordedNotes(defects, notesLibrary), [defects, notesLibrary]);
-  const linkedProject = useMemo(
-    () => clientProjects.find((p) => p.id === report.clientProjectId) || null,
-    [clientProjects, report.clientProjectId]
-  );
-  const pastNotes = useMemo(() => buildPastNotes(linkedProject), [linkedProject]);
   const pastLabel = linkedProject?.name || report.clientProjectName || undefined;
   const handleLinkProject = (projectId: string) => {
     const p = clientProjects.find((x) => x.id === projectId);
@@ -1319,6 +1363,14 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
               <Plus className="w-3.5 h-3.5" />
               <span>دور</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setOrderOpen(true)}
+              className="min-h-[36px] px-2.5 rounded-xl border border-[#CBD5E1] dark:border-[#334155] text-[#475569] dark:text-[#CBD5E1] text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1"
+            >
+              <ArrowUpDown className="w-3.5 h-3.5" />
+              <span>ترتيب</span>
+            </button>
           </div>
         </div>
 
@@ -1451,6 +1503,15 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
           </form>
         )}
       </header>
+
+      {orderOpen && (
+        <FieldPlacesOrderSheet
+          tree={floorRoomTree}
+          currentFloor={selectedFloor}
+          onSave={handleSaveOrder}
+          onClose={() => setOrderOpen(false)}
+        />
+      )}
 
       {/* Main Mobile Workspace — Opens Directly on Quick Entry */}
       <main className="flex-1 w-full max-w-3xl mx-auto px-3.5 pt-3.5 pb-28 space-y-3.5">

@@ -1,6 +1,7 @@
 import {
   ActionType,
   DefectItem,
+  DefectPhoto,
   FindingType,
   FollowUpDefectRecord,
   FollowUpItemStatus,
@@ -21,7 +22,7 @@ import {
   getDefectSection,
 } from '../data/notesLibraryV5';
 import { getDefectPhotos, groupCleanRoomsByFloor } from './mudawwinService';
-import { defectLocationLabel, formatLocationLabel } from './defectLocations';
+import { defectLocationLabel, formatLocationLabel, orderRank, photoLocation } from './defectLocations';
 import { resolvePhotoDisplayUrl } from './photoVault';
 
 export interface NormalizedReportMeta {
@@ -39,6 +40,8 @@ export interface NormalizedReportMeta {
   followUpDate?: string;
   groupingMode: GroupingMode;
   inspectedCleanRooms: string[];
+  floorOrder?: string[];
+  roomOrder?: string[];
   summaryNote: string;
   verifyCode: string;
   revisionNumber: number;
@@ -58,6 +61,8 @@ export interface NumberedPhoto {
   code: string; // e.g. "2.1", "2.5"
   annotations?: PhotoAnnotation[];
   isAfterPhoto?: boolean;
+  floor: string; // where this photo was taken (a merged note has several places)
+  room: string; // '' when the floor is one space
 }
 
 export interface NumberedDefect {
@@ -158,6 +163,8 @@ export function normalizeInspectionReportMeta(
     followUpDate: report.followUpDate,
     groupingMode: report.groupingMode || 'room',
     inspectedCleanRooms: report.inspectedCleanRooms || [],
+    floorOrder: report.floorOrder,
+    roomOrder: report.roomOrder,
     summaryNote: report.summaryNote || '',
     verifyCode: report.verifyCode || '',
     revisionNumber: report.revisionNumber || 1,
@@ -187,6 +194,8 @@ export function normalizePublicReportMeta(report: PublicReport): NormalizedRepor
     followUpDate: report.followUpDate,
     groupingMode: report.groupingMode || 'room',
     inspectedCleanRooms: report.inspectedCleanRooms || [],
+    floorOrder: report.floorOrder,
+    roomOrder: report.roomOrder,
     summaryNote: report.summaryNote || '',
     verifyCode: report.verifyCode,
     revisionNumber: report.revisionNumber || 1,
@@ -200,6 +209,11 @@ export function normalizePublicReportMeta(report: PublicReport): NormalizedRepor
   };
 }
 
+function photoPlace(d: DefectItem, p?: DefectPhoto): { floor: string; room: string } {
+  const { floor, room } = p ? photoLocation(d, p) : { floor: d.floor || '', room: d.room || '' };
+  return { floor, room: room === floor || room === 'غير محدد' ? '' : room };
+}
+
 function collectDefectAllPhotos(d: DefectItem, defectNumber: number): NumberedPhoto[] {
   const base = getDefectPhotos(d);
   const out: NumberedPhoto[] = base.map((p, idx) => ({
@@ -208,6 +222,7 @@ function collectDefectAllPhotos(d: DefectItem, defectNumber: number): NumberedPh
     photoIndex: idx + 1,
     code: `${defectNumber}.${idx + 1}`,
     annotations: idx === 0 && d.annotations && d.annotations.length > 0 ? d.annotations : undefined,
+    ...photoPlace(d, p),
   }));
 
   if (d.afterPhotoUrl || d.afterPhotoId) {
@@ -221,6 +236,7 @@ function collectDefectAllPhotos(d: DefectItem, defectNumber: number): NumberedPh
         photoIndex: nextIdx,
         code: `${defectNumber}.${nextIdx}`,
         isAfterPhoto: true,
+        ...photoPlace(d),
       });
     }
   }
@@ -256,6 +272,18 @@ export function buildReportDocument(
   followUpVisit?: FollowUpVisit
 ): BuiltReportDocument {
   const groupingMode = groupingOverride || meta.groupingMode || 'room';
+  // The engineer's own order of places (field «ترتيب») comes first, then the usual order
+  const comparePlaces = (a: { floor: string; room: string }, b: { floor: string; room: string }): number => {
+    const byFloor =
+      orderRank(meta.floorOrder, a.floor) - orderRank(meta.floorOrder, b.floor) ||
+      floorRank(a.floor) - floorRank(b.floor) ||
+      (a.floor !== b.floor ? a.floor.localeCompare(b.floor, 'ar') : 0);
+    if (byFloor) return byFloor;
+    return (
+      orderRank(meta.roomOrder, `${a.floor}::${a.room}`) - orderRank(meta.roomOrder, `${b.floor}::${b.room}`) ||
+      (a.room !== b.room ? a.room.localeCompare(b.room, 'ar') : 0)
+    );
+  };
   const cleanRoomGroups = groupCleanRoomsByFloor(meta.inspectedCleanRooms);
   const orderedDefects: { defect: DefectItem; groupKey: string; groupLabel: string }[] = [];
 
@@ -264,14 +292,9 @@ export function buildReportDocument(
     const roomOrderKeys: string[] = [];
     const byRoom = new Map<string, DefectItem[]>();
 
-    const sortedDefects = [...defects].sort((a, b) => {
-      const fa = floorRank(a.floor);
-      const fb = floorRank(b.floor);
-      if (fa !== fb) return fa - fb;
-      if (a.floor !== b.floor) return a.floor.localeCompare(b.floor, 'ar');
-      if (a.room !== b.room) return a.room.localeCompare(b.room, 'ar');
-      return (a.orderIndex ?? 0) - (b.orderIndex ?? 0);
-    });
+    const sortedDefects = [...defects].sort(
+      (a, b) => comparePlaces(a, b) || (a.orderIndex ?? 0) - (b.orderIndex ?? 0)
+    );
 
     for (const d of sortedDefects) {
       const key = `${d.floor}::${d.room}`;
@@ -299,9 +322,10 @@ export function buildReportDocument(
       const list = defects
         .filter((d) => getDefectSection(d) === sec)
         .sort((a, b) => {
-          const fa = floorRank(a.floor);
-          const fb = floorRank(b.floor);
-          if (fa !== fb) return fa - fb;
+          const byFloor =
+            orderRank(meta.floorOrder, a.floor) - orderRank(meta.floorOrder, b.floor) ||
+            floorRank(a.floor) - floorRank(b.floor);
+          if (byFloor) return byFloor;
           return (a.orderIndex ?? 0) - (b.orderIndex ?? 0);
         });
       for (const d of list) {
@@ -343,6 +367,7 @@ export function buildReportDocument(
           photoIndex: 0,
           code: `${defectNumber}.بعد`,
           isAfterPhoto: true,
+          ...photoPlace(d),
         };
       }
     }
@@ -393,13 +418,7 @@ export function buildReportDocument(
       }
     }
 
-    combinedEntries.sort((a, b) => {
-      const fa = floorRank(a.floor);
-      const fb = floorRank(b.floor);
-      if (fa !== fb) return fa - fb;
-      if (a.floor !== b.floor) return a.floor.localeCompare(b.floor, 'ar');
-      return a.room.localeCompare(b.room, 'ar');
-    });
+    combinedEntries.sort(comparePlaces);
 
     for (const item of combinedEntries) {
       const list = numberedDefects.filter((nd) => nd.groupKey === item.key);
@@ -471,7 +490,7 @@ export function buildReportDocument(
       appendixItems.push({
         defectNumber: nd.defectNumber,
         defectTitle: nd.defect.title,
-        locationLabel: nd.locationLabel,
+        locationLabel: formatLocationLabel(ph.floor, ph.room) || nd.locationLabel,
         actionType: nd.actionType,
         photo: ph,
       });
@@ -487,7 +506,7 @@ export function buildReportDocument(
       const item = {
         id: ph.id,
         url: ph.url,
-        label: `ملاحظة ${nd.defectNumber} (${ph.code}) — ${nd.locationLabel}`,
+        label: `ملاحظة ${nd.defectNumber} (${ph.code}) — ${formatLocationLabel(ph.floor, ph.room) || nd.locationLabel}`,
         annotations: ph.annotations,
       };
       allReportPhotos.push(item);

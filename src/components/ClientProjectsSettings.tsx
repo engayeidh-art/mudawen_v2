@@ -17,7 +17,7 @@ interface ClientProjectsSettingsProps {
 
 /**
  * «مشاريع العملاء» inside الإعدادات ← تخصيص: a project name + an Excel of notes seen in its
- * earlier reports. While recording a report linked to the project, those notes show under «سابقة».
+ * earlier reports. While recording a report linked to the project, those notes show among the ready ones.
  */
 export const ClientProjectsSettings: React.FC<ClientProjectsSettingsProps> = ({
   uid,
@@ -92,7 +92,7 @@ export const ClientProjectsSettings: React.FC<ClientProjectsSettingsProps> = ({
           <div className="text-sm font-semibold text-[#0F172A]">مشاريع العملاء</div>
           <div className="text-xs text-[#64748B] mt-0.5 leading-relaxed">
             أضف المشروع (مثل مجتمع سكني) وارفع Excel فيه الملاحظات اللي شفتها في تقاريره السابقة. لما تربط
-            التقرير بالمشروع تطلع لك هذي الملاحظات تحت «سابقة» وتسجّلها بضغطة. يقبل ملف «تقرير_الملاحظات.xlsx»
+            التقرير بالمشروع تطلع لك هذي الملاحظات في الميدان مع ملاحظات البرنامج وعليها نقطة وردية. المكرر من ملاحظات البرنامج ما يطلع مرتين. يقبل ملف «تقرير_الملاحظات.xlsx»
             من التطبيق أو أي ملف فيه عمود «العنوان» أو «الملاحظة».
           </div>
         </div>

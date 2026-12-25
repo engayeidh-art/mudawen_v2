@@ -10,6 +10,7 @@ import {
   SectionName,
   SpaceType,
 } from '../types/mudawwin';
+import { orderRank } from '../lib/defectLocations';
 
 export const SPACE_TYPES: SpaceType[] = [
   'الموقع العام',
@@ -336,6 +337,8 @@ export function buildFloorRoomTree(
     hiddenFloors?: string[];
     hiddenRooms?: string[];
     inspectedCleanRooms?: string[];
+    floorOrder?: string[];
+    roomOrder?: string[];
   },
   defects: Pick<DefectItem, 'floor' | 'room'>[]
 ): FloorRoomGroup[] {
@@ -407,8 +410,13 @@ export function buildFloorRoomTree(
     }
   }
 
-  return Array.from(map.entries()).map(([floor, roomsSet]) => {
-    const rooms = Array.from(roomsSet);
+  const floors = Array.from(map.entries()).sort(
+    ([a], [b]) => orderRank(report.floorOrder, a) - orderRank(report.floorOrder, b)
+  );
+  return floors.map(([floor, roomsSet]) => {
+    const rooms = Array.from(roomsSet).sort(
+      (a, b) => orderRank(report.roomOrder, `${floor}::${a}`) - orderRank(report.roomOrder, `${floor}::${b}`)
+    );
     const singleSpace =
       (noRooms || isSingleSpaceFloor(floor)) &&
       (rooms.length === 0 || (rooms.length === 1 && rooms[0] === floor));
@@ -610,6 +618,21 @@ export function getFieldPickerGroups(
 ): LibrarySpaceGroup[] {
   if (showAll) return [{ type: roomSpaceType, components: getAllLibraryComponentNames(library) }];
   return getPickerSpaceGroups(library, roomSpaceType, false);
+}
+
+/** Only the items that have ready notes in this section; structural notes use the finishing items. */
+export function componentsForSection(
+  library: NotesLibraryData,
+  components: string[],
+  section: SectionName
+): string[] {
+  const wanted = section === 'إنشاء' ? 'تشطيبات' : section;
+  return components.filter((c) =>
+    getFindingsForComponent(library, c).some((f) => {
+      const s = normalizeSection(f.section);
+      return (s === 'إنشاء' ? 'تشطيبات' : s) === wanted;
+    })
+  );
 }
 
 export function getPickerComponents(

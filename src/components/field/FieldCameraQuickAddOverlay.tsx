@@ -23,6 +23,7 @@ import { CapturedFieldPhoto } from './ContinuousCameraView';
 import { ReuseNote } from '../../lib/clientProjects';
 import { FieldReuseNotes, ReuseTab } from './FieldReuseNotes';
 import { componentIcon } from './componentIcons';
+import { PROJECT_NOTE_CLASS, ProjectNoteDot } from './ProjectNoteDot';
 
 interface FieldCameraQuickAddOverlayProps {
   floor: string;
@@ -544,16 +545,21 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
                   disabled={saving}
                   title={finding.title}
                   onClick={() => handleTapPreset(finding, idx)}
-                  style={isFlashed ? undefined : { backgroundColor: sectionColor.soft }}
+                  style={isFlashed || finding.fromProject ? undefined : { backgroundColor: sectionColor.soft }}
                   className={`min-h-[50px] px-3.5 py-2 rounded-xl border text-right text-[15px] font-semibold leading-snug transition-all active:scale-[0.97] flex items-center justify-between gap-1.5 ${
                     wide ? 'col-span-2' : ''
                   } ${
                     isFlashed
                       ? 'border-[#16A34A] bg-[#DCFCE7] dark:bg-[#16A34A]/25 text-[#15803D] dark:text-[#4ADE80]'
+                      : finding.fromProject
+                      ? PROJECT_NOTE_CLASS
                       : 'border-[#E2E8F0] dark:border-[#243240] text-[#0F172A] dark:text-[#F1F5F9]'
                   }`}
                 >
-                  <span>{findingLabel(finding)}</span>
+                  <span className="flex items-center gap-2">
+                    {finding.fromProject && <ProjectNoteDot />}
+                    <span>{findingLabel(finding)}</span>
+                  </span>
                   {isFlashed && <Check className="w-5 h-5 shrink-0 stroke-[3]" />}
                 </button>
               );

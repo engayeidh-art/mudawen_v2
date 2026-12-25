@@ -915,6 +915,8 @@ export async function issueOrReissueReport(params: {
     followUpDate: report.followUpDate || '',
     groupingMode: report.groupingMode || 'room',
     inspectedCleanRooms: report.inspectedCleanRooms || [],
+    floorOrder: report.floorOrder || [],
+    roomOrder: report.roomOrder || [],
     summaryNote: report.summaryNote || '',
     reportTextDefaults: report.reportTextDefaults,
     followUpVisits: report.followUpVisits || [],

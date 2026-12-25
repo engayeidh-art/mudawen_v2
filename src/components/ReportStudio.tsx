@@ -131,7 +131,7 @@ import { QRCodeBox } from './QRCodeBox';
 import { ReportPdfPreviewModal } from './ReportPdfPreviewModal';
 import { SmartPasteBox } from './SmartPasteBox';
 import { useOnlineStatus } from '../hooks/usePWA';
-import { defectLocationLabel, defectLocations, photoLocation, uniqueLocations } from '../lib/defectLocations';
+import { defectLocationLabel, defectLocations, photoLocation, photoLocationLabel, uniqueLocations } from '../lib/defectLocations';
 
 interface AutoGrowTextareaProps {
   value: string;
@@ -665,6 +665,8 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
       report.customRooms,
       report.hiddenFloors,
       report.hiddenRooms,
+      report.floorOrder,
+      report.roomOrder,
       report.inspectedCleanRooms,
       defects,
     ]
@@ -757,7 +759,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
       id: ph.id,
       url: ph.url,
       alt: `${defect.title} — صورة ${idx + 1}`,
-      caption: `${defectLocationLabel(defect)} · ${defect.title} (${idx === 0 ? 'الصورة الرئيسية' : `صورة ${idx + 1}`})`,
+      caption: `${photoLocationLabel(defect, ph)} · ${defect.title} (${idx === 0 ? 'الصورة الرئيسية' : `صورة ${idx + 1}`})`,
       annotations: idx === 0 ? defect.annotations : undefined,
     }));
     if (defect.afterPhotoUrl || defect.afterPhotoId) {

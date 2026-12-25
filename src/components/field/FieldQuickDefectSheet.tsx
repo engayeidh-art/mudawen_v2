@@ -15,8 +15,10 @@ import {
   ACTION_TYPE_META,
   FINDING_TYPES,
   SECTIONS,
+  componentsForSection,
   actionTypeToLegacySeverity,
   getFieldPickerGroups,
+  getFindingsForComponent,
   getDefectActionType,
   getDefectFindingType,
   getDefectSection,
@@ -280,13 +282,29 @@ export const FieldQuickDefectSheet: React.FC<FieldQuickDefectSheetProps> = ({
   };
 
   // Show current room's SpaceType components as chips (+ preserve custom component if editing one)
+  // — only the items of the chosen section
   const componentChipGroups = useMemo(() => {
-    if (selectedComponent && !roomComponents.includes(selectedComponent) && spaceGroups.length > 0) {
-      const [first, ...rest] = spaceGroups;
+    const groups = spaceGroups.map((g) => ({
+      ...g,
+      components: componentsForSection(notesLibrary, g.components, section),
+    }));
+    if (selectedComponent && groups.length > 0 && !groups.some((g) => g.components.includes(selectedComponent))) {
+      const [first, ...rest] = groups;
       return [{ ...first, components: [selectedComponent, ...first.components] }, ...rest];
     }
-    return spaceGroups;
-  }, [spaceGroups, roomComponents, selectedComponent]);
+    return groups;
+  }, [spaceGroups, notesLibrary, section, selectedComponent]);
+
+  const handleSelectSection = (next: SectionName) => {
+    setSection(next);
+    // A library item of another section no longer fits; an item the library doesn't know is kept
+    if (
+      getFindingsForComponent(notesLibrary, selectedComponent).length > 0 &&
+      componentsForSection(notesLibrary, [selectedComponent], next).length === 0
+    ) {
+      setSelectedComponent('');
+    }
+  };
 
   return (
     <div
@@ -480,7 +498,7 @@ export const FieldQuickDefectSheet: React.FC<FieldQuickDefectSheetProps> = ({
                   <button
                     key={s}
                     type="button"
-                    onClick={() => setSection(s)}
+                    onClick={() => handleSelectSection(s)}
                     className={`min-h-[40px] rounded-lg text-xs font-semibold transition-colors ${
                       section === s
                         ? 'bg-[#0F5C4D] text-white shadow-xs'

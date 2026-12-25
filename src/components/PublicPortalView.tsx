@@ -26,7 +26,7 @@ import {
   getDefectPhotos,
   groupCleanRoomsByFloor,
 } from '../lib/mudawwinService';
-import { defectLocationLabel } from '../lib/defectLocations';
+import { defectLocationLabel, photoLocationLabel } from '../lib/defectLocations';
 import { normalizePublicReportMeta } from '../lib/reportDocumentBuilder';
 import { AnnotatedImage } from './AnnotatedImage';
 import { LightboxPhotoItem, PhotoLightboxModal } from './PhotoLightboxModal';
@@ -69,7 +69,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
       id: ph.id,
       url: ph.url,
       alt: `${d.title} — صورة ${idx + 1}`,
-      caption: `${defectLocationLabel(d)} · ${d.title} (${idx === 0 ? 'الصورة الرئيسية' : `صورة ${idx + 1}`})`,
+      caption: `${photoLocationLabel(d, ph)} · ${d.title} (${idx === 0 ? 'الصورة الرئيسية' : `صورة ${idx + 1}`})`,
       annotations: idx === 0 ? d.annotations : undefined,
     }));
     if (d.afterPhotoUrl || d.afterPhotoId) {

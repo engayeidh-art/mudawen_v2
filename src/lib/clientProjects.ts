@@ -230,6 +230,40 @@ export function buildRecordedNotes(defects: DefectItem[], library: NotesLibraryD
   return Array.from(map.values());
 }
 
+/**
+ * The library as the field engineer sees it while a client project is linked: the project's notes
+ * sit under their own item among the ready notes, marked `fromProject`. A note whose title is already
+ * in the library is left out. `rest` are notes whose item the library doesn't have («سابقة»).
+ */
+export function mergeProjectNotes(
+  library: NotesLibraryData,
+  project: ClientProject | null | undefined
+): { library: NotesLibraryData; rest: ReuseNote[] } {
+  const past = buildPastNotes(project);
+  if (past.length === 0) return { library, rest: [] };
+  const seen = new Set(library.components.flatMap((c) => c.findings.map((f) => normalizeArabicSearch(f.title))));
+  const known = new Map(library.components.map((c) => [normalizeArabicSearch(c.component), c.component]));
+  const added = new Map<string, LibraryFindingItem[]>();
+  const rest: ReuseNote[] = [];
+  for (const note of past) {
+    const title = normalizeArabicSearch(note.finding.title);
+    if (seen.has(title)) continue;
+    seen.add(title);
+    const component = known.get(normalizeArabicSearch(note.component));
+    if (!component) rest.push(note);
+    else added.set(component, [...(added.get(component) || []), { ...note.finding, fromProject: true }]);
+  }
+  return {
+    library: {
+      ...library,
+      components: library.components.map((c) =>
+        added.has(c.component) ? { ...c, findings: [...c.findings, ...added.get(c.component)!] } : c
+      ),
+    },
+    rest,
+  };
+}
+
 /** A client project's past notes in the same shape. */
 export function buildPastNotes(project: ClientProject | null | undefined): ReuseNote[] {
   if (!project) return [];
