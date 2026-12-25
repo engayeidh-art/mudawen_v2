@@ -303,6 +303,8 @@ export interface PhotoTrashEntry {
   photos: DefectPhoto[];
   whole: boolean;
   at: string;
+  markupOf?: string; // the photo the note's markup was drawn on
+  mergedInto?: string; // the note was merged after the deletion: its photos go back there
 }
 
 export interface DefectItem {

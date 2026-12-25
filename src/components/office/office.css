@@ -322,3 +322,65 @@
 .office .l .t.tx{border-bottom:0}
 .office .me>div{overflow:hidden}.office .me h1,.office .me small{overflow:hidden;text-overflow:ellipsis}
 @media(max-width:720px){.office header>*{flex:none}.office header .me{flex:1 1 0}}
+
+/* Photo tile: the picture opens, the circle selects */
+.office .st .ph{cursor:zoom-in}
+.office .ck{position:absolute;top:4px;inset-inline-start:4px;width:42px;height:42px;display:grid;place-items:center;cursor:pointer;z-index:1}
+.office .ck::before{content:"";grid-area:1/1;width:26px;height:26px;border-radius:50%;border:2px solid #fff;background:#0b111759;box-shadow:0 0 0 1px #0f172a40;transition:background .12s}
+.office .ck .i{grid-area:1/1;width:16px;height:16px;color:#fff;stroke-width:3.5;opacity:0;z-index:1}
+.office .ck:hover::before{background:#2563ebb3}
+.office .ph.on .ck::before{background:var(--b)}
+.office .ph.on .ck .i{opacity:1}
+.office .ph.on::after{content:none}
+.office .sl .ph{cursor:pointer}
+/* Folded note: its line only */
+.office .n.z{padding-bottom:6px;contain-intrinsic-size:auto 52px}
+.office .l .fo{gap:5px;padding:2px 9px;color:var(--mu);background:none;border-color:transparent;font-variant-numeric:tabular-nums}
+.office .l .fo:hover{background:color-mix(in srgb,var(--c) 14%,transparent)}
+.office .l .fo .i:last-child{transition:transform .15s;transform:rotate(180deg)}
+.office .z .l .fo .i:last-child{transform:none}
+.office .l .ok{display:inline-flex;align-items:center;gap:5px;font-size:14px;font-weight:600;color:var(--mu);white-space:nowrap}
+.office .l .ok .i{width:16px;height:16px;color:#16a34a}
+/* Opened photo */
+.office .im{padding:0;display:flex;flex-direction:column;overflow:hidden}
+.office .zs{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none;cursor:zoom-in}
+.office .zs.zoomed{cursor:grab}
+.office .zs.zoomed:active{cursor:grabbing}
+.office .zi{position:absolute;inset:0;will-change:transform}
+.office .zi>img{width:100%;height:100%;object-fit:contain;display:block;pointer-events:none;user-select:none;-webkit-user-drag:none}
+.office .zi .no{position:absolute;inset:0;transform:none;background:none;border:0;color:#94a3b8;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+.office .im .q{top:16px;inset-inline-start:16px;width:44px;height:44px}
+.office .im>span{top:20px;pointer-events:none;white-space:nowrap}
+.office .ia{display:flex;gap:8px;justify-content:center;padding:10px 12px 14px;flex:none}
+.office .ia button{position:static;width:auto;height:auto;min-height:44px;padding:6px 16px;background:#1e293b;border-color:#334155;color:#fff}
+.office .ia button:hover{background:#334155}
+.office .ia .go{background:var(--g);border-color:var(--g)}
+.office .ia .d{color:#fca5a5}
+.office .ia button:disabled{opacity:.4;cursor:default}
+.office .ia .i{width:18px;height:18px}
+.office .wp label{display:grid;gap:5px;font-weight:600;font-size:14px}
+.office .wp .sg button{flex:1}
+.office .wp .pf{display:grid;gap:8px}
+.office .wp .pf button:not(.go){min-height:40px;font-size:14px;color:var(--mu)}
+.office button.on1{width:100%;text-align:start;justify-content:flex-start}
+.office .on1 small{color:var(--mu);font-weight:500;white-space:nowrap}
+.office .hd{display:none}
+.office .cp{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:6px;font-weight:600;cursor:pointer}
+.office .pl .nw{justify-content:center;min-height:48px;color:var(--gt);border-color:var(--gt)!important}
+.office .o-pk h2{margin-bottom:11px}
+@media(max-width:720px){
+.office .im{flex:0 0 42dvh;padding:0;transition:flex-basis .18s}
+.office .up .im{flex-basis:17dvh}
+.office .up .ia,.office .up .im .p,.office .up .im .x{display:none}
+.office .im .p,.office .im .x{top:calc(50% - 50px)}
+.office .im .q{top:max(8px,env(safe-area-inset-top));inset-inline-start:8px}
+.office .im>span{top:max(12px,env(safe-area-inset-top))}
+.office .ia{gap:6px;padding:6px 8px 9px}
+.office .ia button{flex:1;padding:4px 2px;font-size:13px;gap:5px;white-space:nowrap}
+.office .ia .i{width:16px;height:16px}
+.office .hd{display:grid;place-items:center;width:100%;min-height:26px;padding:0;border:0;background:none;touch-action:none;flex:none}
+.office .hd i{width:44px;height:5px;border-radius:9px;background:var(--l2)}
+.office .wp .pb{padding-top:4px}
+.office .l .ok{font-size:0;gap:0}
+.office .z .g{display:none}
+}

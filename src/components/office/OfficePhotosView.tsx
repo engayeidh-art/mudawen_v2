@@ -14,7 +14,6 @@ import {
   FolderInput,
   Images,
   Layers,
-  Maximize2,
   Merge,
   PencilLine,
   Plus,
@@ -57,13 +56,14 @@ import {
   MergeFinal,
   OfficeState,
   PhotoKey,
+  TRASH,
   aiFormatText,
   applyAiReply,
   applyFinding,
   applyPlacement,
   applyTitle,
-  blankNote,
   diffStates,
+  isTrashKey,
   isUnwritten,
   mergeNotes,
   noteComponent,
@@ -72,10 +72,13 @@ import {
   photoKey,
   removeNotes,
   removePhotos,
+  restoreKeys,
   restoreTrash,
+  sendFromTrash,
   sendPhotos,
   sortNotes,
   splitKey,
+  trashHome,
   undoState,
 } from '../../lib/officeNotes';
 import {
@@ -95,6 +98,7 @@ import {
 import { componentIcon } from '../field/componentIcons';
 import { VoiceNotePlayer } from '../VoiceNotePlayer';
 import { OfficeImage, knownRatio, releaseOfficePhotos } from './OfficePhoto';
+import { OfficeZoom } from './OfficeZoom';
 import './office.css';
 
 interface OfficePhotosViewProps {
@@ -115,16 +119,18 @@ interface Filters {
   comp: string;
   floor: string;
 }
-interface Writing {
-  noteId: string;
+/** The opened photo, with its note beside it. */
+interface Viewing {
+  noteId: string; // starts with TRASH for a deleted photo
   photoId: string;
-  set: string[]; // photos of the note it was opened on: the strip stays while notes split off
-  one: boolean; // the text is for this photo only
+  one: boolean; // choosing a note for this photo only
   hi: number;
   tab: PickerTab;
   comp: string;
   picked: boolean;
-  fresh?: string; // new note not written yet: closing puts its photos back
+  write: boolean; // going through the unwritten notes
+  fresh?: number; // history step that made this new note: leaving it empty takes that step back
+  back?: { noteId: string; photoId: string }; // where to return after this note
 }
 interface MergeDraft extends MergeFinal {
   ids: string[];
@@ -212,10 +218,9 @@ const StreamPhoto = React.memo<PhotoProps>(({ photo, noteId, num, size, on, shar
     >
       <OfficeImage photo={photo} workspaceId={workspaceId} reportId={reportId} onRatio={setRatio} />
       {shared && <i>{shared}</i>}
-      <button type="button" data-open={key}>
-        <Maximize2 className="i" aria-hidden="true" />
-        كبّر واكتب
-      </button>
+      <span className="ck" data-sel={key} title="تحديد">
+        <Check className="i" aria-hidden="true" />
+      </span>
     </div>
   );
 });
@@ -227,6 +232,7 @@ interface RowProps {
   note: DefectItem;
   num: number;
   size: number;
+  folded: boolean;
   active: boolean;
   checked: boolean;
   selected: string; // selected photo ids of this note, joined
@@ -237,14 +243,14 @@ interface RowProps {
 }
 
 const NoteRow = React.memo<RowProps>(
-  ({ note, num, size, active, checked, selected, shared, touch, editing, onEdit }) => {
+  ({ note, num, size, folded, active, checked, selected, shared, touch, editing, onEdit }) => {
     const tab = noteTab(note);
     const temp = isUnwritten(note);
     const sel = new Set(selected.split('\n'));
     const badge = shared ? (JSON.parse(shared) as Record<string, string>) : {};
     return (
       <section
-        className={`n ${TAB_CLASS[tab]}${note.approved ? ' k1' : ''}${size ? '' : ' z'}${active ? ' a' : ''}`}
+        className={`n ${TAB_CLASS[tab]}${note.approved ? ' k1' : ''}${folded ? ' z' : ''}${active ? ' a' : ''}`}
         data-n={note.id}
       >
         <div className="l" data-line={note.id}>
@@ -280,40 +286,42 @@ const NoteRow = React.memo<RowProps>(
             </span>
           )}
           <small>{defectLocationLabel(note)}</small>
-          {temp ? (
-            <button type="button" className="da" data-write={note.id}>
-              <PencilLine className="i" aria-hidden="true" />
-              اكتبها
-            </button>
-          ) : (
-            <button type="button" className={note.approved ? 'ok' : ''} data-approve={note.id}>
-              {note.approved ? (
-                <>
-                  <Check className="i" aria-hidden="true" />
-                  معتمدة
-                </>
-              ) : (
-                'اعتماد'
-              )}
-            </button>
+          {note.approved && (
+            <span className="ok">
+              <Check className="i" aria-hidden="true" />
+              معتمدة
+            </span>
           )}
+          <button
+            type="button"
+            className="fo"
+            data-fold={note.id}
+            aria-expanded={!folded}
+            aria-label={`${folded ? 'فتح' : 'طي'} الملاحظة ${num}، ${nPhotos(getDefectPhotos(note).length)}`}
+          >
+            <Images className="i" aria-hidden="true" />
+            {getDefectPhotos(note).length}
+            <ChevronDown className="i" aria-hidden="true" />
+          </button>
         </div>
-        <div className="g">
-          {getDefectPhotos(note).map((p) => (
-            <StreamPhoto
-              key={p.id || p.url}
-              photo={p}
-              noteId={note.id}
-              num={num}
-              size={size}
-              on={sel.has(p.id)}
-              shared={badge[p.id] || ''}
-              touch={touch}
-              workspaceId={note.workspaceId}
-              reportId={note.reportId}
-            />
-          ))}
-        </div>
+        {!folded && (
+          <div className="g">
+            {getDefectPhotos(note).map((p) => (
+              <StreamPhoto
+                key={p.id || p.url}
+                photo={p}
+                noteId={note.id}
+                num={num}
+                size={size}
+                on={sel.has(p.id)}
+                shared={badge[p.id] || ''}
+                touch={touch}
+                workspaceId={note.workspaceId}
+                reportId={note.reportId}
+              />
+            ))}
+          </div>
+        )}
       </section>
     );
   }
@@ -342,7 +350,8 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     live.current = s;
     setStateRaw(s);
   };
-  const history = useRef<{ before: OfficeState; after: OfficeState }[]>([]);
+  const history = useRef<{ before: OfficeState; after: OfficeState; seq: number }[]>([]);
+  const seq = useRef(0);
   const lastWrite = useRef(0);
 
   const [view, setView] = useState<'photos' | 'report'>('photos');
@@ -351,16 +360,21 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     const v = Number(localStorage.getItem('mudawen.office.size') ?? 270);
     return SIZES.some(([s]) => s === v) ? v : 270;
   });
+  const lastSize = useRef(size || 270);
+  if (size) lastSize.current = size;
+  const px = lastSize.current;
+  const [folds, setFolds] = useState<Map<string, boolean>>(new Map()); // folded or opened by hand
   const [act, setAct] = useState<string | null>(null);
   const [notesSel, setNotesSel] = useState<Set<string>>(new Set());
   const [photosSel, setPhotosSel] = useState<Set<PhotoKey>>(new Set());
-  const [w, setW] = useState<Writing | null>(null);
+  const [w, setW] = useState<Viewing | null>(null);
   const [wText, setWText] = useState('');
+  const [up, setUp] = useState(false); // phone: the panel is pulled over the photo
   const [placing, setPlacing] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [ai, setAi] = useState('');
   const [lit, setLit] = useState(false);
-  const [pick, setPick] = useState<{ copy: boolean; q: string } | null>(null);
+  const [pick, setPick] = useState<{ keys: PhotoKey[]; copy: boolean; q: string } | null>(null);
   const [mg, setMg] = useState<MergeDraft | null>(null);
   const [drag, setDrag] = useState<PhotoKey[] | null>(null);
   const [drop, setDrop] = useState('');
@@ -429,7 +443,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     const from = live.current;
     const d = diffStates(from, to);
     if (!d.set.length && !d.update.length && !d.remove.length && !d.trashChanged) return false;
-    history.current = [...history.current, { before: from, after: to }].slice(-60);
+    history.current = [...history.current, { before: from, after: to, seq: (seq.current += 1) }].slice(-60);
     setHistorySize(history.current.length);
     setState(to);
     save(from, to);
@@ -499,12 +513,17 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   const inTrash = f.status === 'trash' && trash.length > 0;
   const approvedCount = notes.filter((n) => n.approved).length;
   const active = notes.find((n) => n.id === act) || null;
+  // An approved note folds by itself, except in the list of approved ones
+  const isFolded = (n: DefectItem) =>
+    folds.get(n.id) ?? (size === 0 || (Boolean(n.approved) && f.status !== 'approved'));
 
   const setSize = (s: number) => {
     setSizeRaw(s);
+    setFolds(new Map());
     localStorage.setItem('mudawen.office.size', String(s));
   };
   const filter = (patch: Partial<Filters>) => {
+    if ((patch.status ?? '') !== f.status && (patch.status === 'trash' || f.status === 'trash')) setPhotosSel(new Set());
     setF((x) => {
       const n = { ...x, ...patch };
       if (x.status === 'trash' && patch.status === undefined) n.status = '';
@@ -528,6 +547,9 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
       30
     );
   useEffect(() => {
+    if (f.status === 'trash' && !trash.length) setF((x) => ({ ...x, status: '' }));
+  }, [f.status, trash.length]);
+  useEffect(() => {
     if (act && !notes.some((n) => n.id === act)) {
       setAct(null);
       setSheet((s) => (s === 'note' ? '' : s));
@@ -549,8 +571,17 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     const on = !n.approved;
     const list = visible.filter((x) => !x.approved && x.id !== id);
     editNote(id, (x) => ({ ...x, approved: on, approvedAt: on ? new Date().toISOString() : '' }));
+    setFolds((m) => {
+      const x = new Map(m);
+      x.delete(id);
+      return x;
+    });
     if (!on) return;
     say(`اعتمدت ملاحظة ${numOf(id)}`, true);
+    if (w) {
+      advance();
+      return;
+    }
     const at = numOf(id);
     const nextNote = list.find((x) => numOf(x.id) > at);
     if (nextNote) {
@@ -558,10 +589,16 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
       scrollToNote(nextNote.id);
     }
   };
+  /** Sends photos to a note or a new one; from «المحذوفة» too. */
   const send = (target: string | 'new', keys: PhotoKey[], copy: boolean) => {
-    const r = sendPhotos(live.current, keys, target, copy);
+    const r = keys.some(isTrashKey)
+      ? sendFromTrash(live.current, keys, target)
+      : sendPhotos(live.current, keys, target, copy);
     setPhotosSel(new Set());
-    if (!r) return null;
+    if (!r) {
+      say(copy ? 'الصورة موجودة في هذي الملاحظة' : 'الصورة في نفس الملاحظة');
+      return null;
+    }
     if (r.full) {
       say('الملاحظة وصلت 100 صورة، ما تاخذ زيادة');
       return null;
@@ -573,10 +610,23 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     return r.targetId;
   };
   const deletePhotos = () => {
-    const keys = [...photosSel];
+    const keys = [...photosSel].filter((k) => !isTrashKey(k));
+    if (!keys.length) return;
     commit(removePhotos(live.current, keys));
     setPhotosSel(new Set());
     say(`انحذف: ${nPhotos(keys.length)}`, true);
+  };
+  const restore = (keys: PhotoKey[]) => {
+    const homes = new Set(
+      keys.map((k) => {
+        const id = splitKey(k)[0].slice(TRASH.length);
+        return trashHome(live.current, id)?.id || id;
+      })
+    );
+    commit(restoreKeys(live.current, keys));
+    setPhotosSel(new Set());
+    const n = homes.size === 1 ? byId([...homes][0]) : undefined;
+    say(n ? `رجعت إلى ${numOf(n.id)}. ${noteTitle(n)}` : `رجعت ${nPhotos(keys.length)}، كل وحدة لملاحظتها`, true);
   };
   const openMerge = (main?: string) => {
     const ids = mg?.ids || live.current.notes.filter((n) => notesSel.has(n.id)).map((n) => n.id);
@@ -615,6 +665,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     if (!next) return;
     editNote(active.id, () => next);
     setAi('');
+    setWText('');
     setPlacing(false);
     setLit(true);
     window.setTimeout(() => setLit(false), 1500);
@@ -637,158 +688,229 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     say(ok ? 'انتسخت الصيغة، الصقها في الذكاء مرة وحدة' : 'المتصفح منع النسخ');
   };
 
-  // ---------- Writing on the photo ----------
-  const writeOn = (id: string, photoId?: string, fresh = false) => {
-    const n = byId(id);
+  // ---------- The opened photo ----------
+  const photosOf = (noteId: string): DefectPhoto[] => {
+    if (isTrashKey(noteId)) return live.current.trash.find((t) => TRASH + t.note.id === noteId)?.photos || [];
+    const n = byId(noteId);
+    return n ? getDefectPhotos(n) : [];
+  };
+  const look = (noteId: string, photoId?: string, extra: Partial<Viewing> = {}) => {
+    const dead = isTrashKey(noteId) ? live.current.trash.find((t) => TRASH + t.note.id === noteId)?.note : undefined;
+    const n = dead || byId(noteId);
     if (!n) return;
-    const ids = getDefectPhotos(n).map((p) => p.id);
+    const ids = photosOf(noteId).map((p) => p.id);
     if (!ids.length) {
-      activate(id);
+      activate(noteId);
       return;
     }
-    setToast(null);
+    if (!w) setUp(false);
+    setPhotosSel(new Set());
     setWText('');
     setW({
-      noteId: id,
+      noteId,
       photoId: photoId && ids.includes(photoId) ? photoId : ids[0],
-      set: ids,
-      one: false,
       hi: -1,
       tab: noteTab(n),
       comp: noteComponent(n),
       picked: false,
-      ...(fresh ? { fresh: id } : {}),
+      write: w?.write || false,
+      ...extra,
+      one: Boolean(dead) || (Boolean(extra.one) && ids.length > 1),
     });
+    if (!dead) activate(noteId, false);
   };
-  const newFromSelection = () => {
-    const id = send('new', [...photosSel], false);
-    if (id) writeOn(id, undefined, true);
+  /** Saves what is being typed. True when an untouched new note was taken back. */
+  const leave = (): boolean => {
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    const n = w && byId(w.noteId);
+    if (!w || !n || !isUnwritten(n)) return false;
+    if (wText.trim() && !w.one) {
+      editNote(n.id, (x) => applyTitle(x, wText, lib));
+      const t = byId(n.id);
+      if (t) say(`${numOf(t.id)}. ${noteTitle(t)}`, true);
+      return false;
+    }
+    if (w.fresh === undefined || n.description || n.recommendation) return false;
+    while (history.current.length && history.current[history.current.length - 1].seq >= w.fresh) undoLast(true);
+    say('ما كتبت شي، الصور بقت مكانها');
+    return true;
   };
-  const closeWriting = () => {
+  const goBack = (): boolean => {
+    if (!w?.back || !photosOf(w.back.noteId).length) return false;
+    look(w.back.noteId, w.back.photoId);
+    return true;
+  };
+  const closeView = () => {
     if (!w) return;
-    const fresh = byId(w.fresh);
-    const id = w.noteId;
+    const dropped = leave();
+    const id = dropped ? w.back?.noteId : w.noteId;
     setW(null);
     setWText('');
-    if (fresh && isUnwritten(fresh)) {
-      undoLast(true);
-      say('ما كتبت شي، الصور بقت مكانها');
-      return;
+    if (id && byId(id)) {
+      activate(id, false);
+      scrollToNote(id);
     }
-    if (byId(id)) activate(id, false);
   };
-  const nextUnwritten = () => {
+  /** The next note that still needs the engineer. */
+  const advance = () => {
     if (!w) return;
-    const fresh = byId(w.fresh);
-    if (fresh && isUnwritten(fresh)) {
-      closeWriting();
+    const dropped = leave();
+    if (goBack()) return;
+    if (dropped) {
+      setW(null);
       return;
     }
     const at = numOf(w.noteId);
+    const writing = w.write || f.status === 'write';
     const list = live.current.notes.filter(
-      (n) => isUnwritten(n) && getDefectPhotos(n).length > 0 && passes(n, { ...f, status: '' })
+      (n) =>
+        n.id !== w.noteId &&
+        !n.approved &&
+        getDefectPhotos(n).length > 0 &&
+        passes(n, { ...f, status: '' }) &&
+        (writing ? isUnwritten(n) : f.status !== 'pending' || !isUnwritten(n))
     );
-    const n = list.find((x) => numOf(x.id) > at) || list.find((x) => x.id !== w.noteId) || list[0];
-    if (!n || (n.id === w.noteId && list.length === 1 && isUnwritten(n) && !w.set.length)) {
-      closeWriting();
+    const n = list.find((x) => numOf(x.id) > at) || list[0];
+    if (n) {
+      look(n.id);
       return;
     }
-    const ids = getDefectPhotos(n).map((p) => p.id);
-    const sameSet = ids.every((p) => w.set.includes(p));
-    setWText('');
-    setW({
-      noteId: n.id,
-      photoId: ids[0],
-      set: sameSet ? w.set : ids,
-      one: sameSet && w.one,
-      hi: -1,
-      tab: noteTab(n),
-      comp: noteComponent(n),
-      picked: false,
-    });
+    setW(null);
+    scrollToNote(w.noteId);
+    say(writing ? 'ما بقى شي يحتاج كتابة' : 'خلصت، ما بقى شي ينتظرك هنا');
   };
-  const showPhoto = (photoId: string, x: Writing) => {
-    const list = live.current.notes;
-    const cur = byId(x.noteId);
-    const has = (n: DefectItem) => getDefectPhotos(n).some((p) => p.id === photoId);
-    const n =
-      cur && has(cur) && isUnwritten(cur) ? cur : list.find((y) => isUnwritten(y) && has(y)) || list.find(has) || cur;
-    if (!n) return;
-    setWText('');
-    setW({ ...x, photoId, noteId: n.id, hi: -1, picked: false, tab: noteTab(n), comp: noteComponent(n) });
-  };
+  const trashKeys = () => live.current.trash.flatMap((t) => t.photos.map((p) => photoKey(TRASH + t.note.id, p.id)));
   const step = (d: 1 | -1) => {
     if (!w) return;
-    const alive = w.set.filter((id) => live.current.notes.some((n) => getDefectPhotos(n).some((p) => p.id === id)));
-    const z = alive[alive.indexOf(w.photoId) + d];
-    if (z) {
-      showPhoto(z, w);
+    if (leave()) {
+      if (!goBack()) setW(null);
       return;
     }
+    if (isTrashKey(w.noteId)) {
+      const all = trashKeys();
+      const k = all[all.indexOf(photoKey(w.noteId, w.photoId)) + d];
+      if (k) look(...splitKey(k));
+      return;
+    }
+    const ids = photosOf(w.noteId).map((p) => p.id);
+    const z = ids[ids.indexOf(w.photoId) + d];
+    if (z) {
+      look(w.noteId, z, { fresh: w.fresh, back: w.back });
+      return;
+    }
+    if (goBack()) return;
     const at = numOf(w.noteId);
-    const others = live.current.notes.filter((n) => {
-      const ids = getDefectPhotos(n).map((p) => p.id);
-      return ids.length > 0 && passes(n, f) && !ids.every((p) => w.set.includes(p));
-    });
+    const others = live.current.notes.filter(
+      (n) => getDefectPhotos(n).length > 0 && passes(n, f) && (d < 0 || !w.write || isUnwritten(n))
+    );
     const n = d > 0 ? others.find((x) => numOf(x.id) > at) : [...others].reverse().find((x) => numOf(x.id) < at);
     if (!n) return;
-    const ids = getDefectPhotos(n).map((p) => p.id);
-    setWText('');
-    setW({
-      noteId: n.id,
-      photoId: d > 0 ? ids[0] : ids[ids.length - 1],
-      set: ids,
-      one: false,
-      hi: -1,
-      tab: noteTab(n),
-      comp: noteComponent(n),
-      picked: false,
+    const next = getDefectPhotos(n);
+    look(n.id, next[d > 0 ? 0 : next.length - 1].id);
+  };
+  /** The photo left its note: opens the one after it. */
+  const openAfter = (was: { noteId: string; photoId: string; ids: string[]; num: number }, one: boolean) => {
+    const left = photosOf(was.noteId).map((p) => p.id);
+    if (left.length) {
+      const i = was.ids.indexOf(was.photoId);
+      const z = was.ids.slice(i + 1).find((x) => left.includes(x)) || left[0];
+      look(was.noteId, z, was.noteId === w?.noteId ? { one, fresh: w.fresh, back: w.back } : { one });
+      return;
+    }
+    if (goBack()) return;
+    if (isTrashKey(was.noteId)) {
+      const k = trashKeys()[0];
+      if (k) look(...splitKey(k));
+      else setW(null);
+      return;
+    }
+    const list = live.current.notes.filter((n) => getDefectPhotos(n).length > 0 && passes(n, f));
+    const n = list.find((x) => numOf(x.id) >= was.num) || list[list.length - 1];
+    if (n) look(n.id);
+    else setW(null);
+  };
+  const here = () => ({
+    noteId: w!.noteId,
+    photoId: w!.photoId,
+    ids: photosOf(w!.noteId).map((p) => p.id),
+    num: numOf(w!.noteId),
+  });
+  const newNote = (keys: PhotoKey[], copy: boolean) => {
+    const was = w ? here() : null;
+    const id = send('new', keys, copy);
+    if (!id) return;
+    const left = was ? was.ids.filter((x) => photosOf(was.noteId).some((p) => p.id === x)) : [];
+    const after = was && (copy ? was.photoId : was.ids.slice(was.ids.indexOf(was.photoId) + 1).find((x) => left.includes(x)) || left[0]);
+    look(id, undefined, {
+      fresh: seq.current,
+      back: was && after ? { noteId: was.noteId, photoId: after } : undefined,
     });
   };
-  /** Writes one line on the photo: an existing note, a ready library note, or free text. */
+  /** «نقل» in the bar and on the opened photo end here. */
+  const moveTo = (target: string | 'new', keys: PhotoKey[], copy: boolean) => {
+    setPick(null);
+    if (target === 'new') {
+      newNote(keys, copy);
+      return;
+    }
+    const was = w ? here() : null;
+    if (send(target, keys, copy) && was && !copy) openAfter(was, false);
+  };
+  const deleteOpen = () => {
+    if (!w || isTrashKey(w.noteId)) return;
+    const was = here();
+    const k = photoKey(w.noteId, w.photoId);
+    const elsewhere = live.current.notes.some((x) => x.id !== w.noteId && getDefectPhotos(x).some((p) => p.id === w.photoId));
+    const next = removePhotos(live.current, [k]);
+    // Still in another note: nothing was lost, so nothing goes to «المحذوفة»
+    commit(elsewhere ? { ...next, trash: live.current.trash } : next);
+    say(elsewhere ? 'انشالت من هذي الملاحظة، وباقية في الثانية' : 'انحذفت الصورة', true);
+    openAfter(was, false);
+  };
+  const restoreOpen = () => {
+    if (!w) return;
+    const was = here();
+    restore([photoKey(w.noteId, w.photoId)]);
+    openAfter(was, false);
+  };
+  /** A line chosen or typed for the opened photo: an existing note, a ready library note, or free text. */
   const put = (o: { existing?: string; finding?: LibraryFindingItem; component?: string; text?: string }) => {
     if (!w) return;
-    const cur = live.current;
-    const n = byId(w.noteId);
-    if (!n) return;
-    const temp = isUnwritten(n);
-    const ids = getDefectPhotos(n).map((p) => p.id);
-    let target = '';
-    if (o.existing) {
-      const keys = (temp ? (w.one ? [w.photoId] : ids) : [w.photoId]).map((p) => photoKey(n.id, p));
-      const r = sendPhotos(cur, keys, o.existing, !temp);
-      if (!r || r.full) {
-        say(r?.full ? 'الملاحظة وصلت 100 صورة، ما تاخذ زيادة' : 'الصورة موجودة في هذي الملاحظة');
+    const write = (x: DefectItem) => {
+      if (o.finding) return applyFinding(x, o.component || '', o.finding);
+      const at = w.one && w.picked && w.comp ? { tab: w.tab, component: w.comp } : null;
+      if (!w.one || at) return applyTitle(x, o.text || '', lib, at);
+      // On its own the photo may be about another item: go by the words first
+      const guess = applyTitle({ ...x, component: '' }, o.text || '', lib);
+      return noteComponent(guess) ? guess : applyTitle(x, o.text || '', lib);
+    };
+    if (!w.one) {
+      if (o.existing) {
+        const keys = photosOf(w.noteId).map((p) => photoKey(w.noteId, p.id));
+        if (send(o.existing, keys, false)) look(o.existing, w.photoId, { back: w.back });
         return;
       }
-      commit(r.state);
-      target = o.existing;
-    } else {
-      const write = (x: DefectItem) =>
-        o.finding
-          ? applyFinding(x, o.component || '', o.finding)
-          : applyTitle(x, o.text || '', lib, w.picked && w.comp ? { tab: w.tab, component: w.comp } : null);
-      if (temp && (!w.one || ids.length < 2)) {
-        target = n.id;
-        commit({ ...cur, notes: cur.notes.map((x) => (x.id === n.id ? write(x) : x)) });
-      } else {
-        // A second note on the same photo, or this photo on its own
-        const photo = getDefectPhotos(n).find((p) => p.id === w.photoId)!;
-        const lastWith = [...cur.notes].reverse().find((x) => getDefectPhotos(x).some((p) => p.id === w.photoId)) || n;
-        const blank = blankNote(cur.notes, n, [photo], temp ? n : lastWith);
-        const next = write(temp ? blank : { ...blank, component: '' });
-        const split = temp ? sendAway(cur, n.id, w.photoId) : cur;
-        commit({ ...split, notes: sortNotes([...split.notes, next]) });
-        target = next.id;
-      }
+      editNote(w.noteId, write);
+      const t = byId(w.noteId);
+      if (t) say(`${numOf(t.id)}. ${noteTitle(t)}`, true);
+      setWText('');
+      setW({ ...w, hi: -1 });
+      return;
     }
-    const t = byId(target);
-    if (!t) return;
-    say(`${o.existing ? 'انضافت إلى ' : ''}${numOf(t.id)}. ${noteTitle(t)}`, true);
-    setWText('');
-    setW({ ...w, noteId: t.id, hi: -1, picked: false });
-    if (!touch || document.activeElement === writeInput.current)
-      window.setTimeout(() => writeInput.current?.focus(), 0);
+    const was = here();
+    const keys = [photoKey(w.noteId, w.photoId)];
+    if (o.existing) {
+      if (send(o.existing, keys, false)) openAfter(was, true);
+      return;
+    }
+    const r = isTrashKey(w.noteId)
+      ? sendFromTrash(live.current, keys, 'new')
+      : sendPhotos(live.current, keys, 'new', false);
+    if (!r) return;
+    commit({ ...r.state, notes: r.state.notes.map((x) => (x.id === r.targetId ? write(x) : x)) });
+    const t = byId(r.targetId);
+    if (t) say(`الصورة صارت ${numOf(t.id)}. ${noteTitle(t)}`, true);
+    openAfter(was, true);
   };
   const suggestions = useMemo(() => {
     const q = normalizeArabicSearch(wText);
@@ -826,10 +948,10 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
       return;
     }
     if (el.closest('.vo')) return;
-    const open = get('open');
-    if (open) {
-      const [n, p] = splitKey(open);
-      writeOn(n, p);
+    const fold = get('fold');
+    if (fold) {
+      const n = byId(fold);
+      if (n) setFolds((m) => new Map(m).set(fold, !isFolded(n)));
       return;
     }
     const check = get('check');
@@ -842,33 +964,26 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
       lastNote.current = check;
       return;
     }
-    const wr = get('write');
-    if (wr) {
-      writeOn(wr);
-      return;
-    }
-    const ap = get('approve');
-    if (ap) {
-      approve(ap);
-      return;
-    }
     const re = get('restore');
     if (re) {
-      const [n, p] = splitKey(re);
-      commit(restoreTrash(live.current, n, p || undefined));
-      const note = byId(n);
-      if (note) say(`رجعت إلى ${numOf(n)}. ${noteTitle(note)}`, true);
+      const [n] = splitKey(re);
+      const t = live.current.trash.find((x) => x.note.id === n);
+      if (t?.photos.length) restore(t.photos.map((p) => photoKey(TRASH + n, p.id)));
+      else {
+        commit(restoreTrash(live.current, n));
+        const note = byId(n);
+        if (note) say(`رجعت إلى ${numOf(n)}. ${noteTitle(note)}`, true);
+      }
       return;
     }
     const ph = get('p');
     if (ph) {
-      if (touch && !photosSel.size) {
-        const [n, p] = splitKey(ph);
-        writeOn(n, p);
+      if (!get('sel') && !photosSel.size && !e.shiftKey) {
+        look(...splitKey(ph), { write: false });
         return;
       }
       if (e.shiftKey && lastPhoto.current) {
-        const all = visible.flatMap((n) => getDefectPhotos(n).map((p) => photoKey(n.id, p.id)));
+        const all = inTrash ? trashKeys() : visible.flatMap((n) => getDefectPhotos(n).map((p) => photoKey(n.id, p.id)));
         const [a, b] = [all.indexOf(lastPhoto.current), all.indexOf(ph)].sort((x, y) => x - y);
         setPhotosSel((s) => new Set([...s, ...all.slice(Math.max(0, a), b + 1)]));
       } else setPhotosSel((s) => toggleSet(s, ph));
@@ -880,13 +995,6 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   };
   const onStreamDouble = (e: React.MouseEvent) => {
     const el = e.target as HTMLElement;
-    const ph = (el.closest('[data-p]') as HTMLElement | null)?.dataset.p;
-    if (ph && !touch) {
-      setPhotosSel(new Set());
-      const [n, p] = splitKey(ph);
-      writeOn(n, p);
-      return;
-    }
     const line = (el.closest('[data-line]') as HTMLElement | null)?.dataset.line;
     if (line && !el.closest('button,input')) setEditing(line);
   };
@@ -951,8 +1059,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     endDrag();
     if (!t) return;
     e.preventDefault();
-    const id = send(t, keys, e.ctrlKey || e.altKey);
-    if (t === 'new' && id) say(`ملاحظة جديدة برقم ${numOf(id)}`, true);
+    moveTo(t, keys, e.ctrlKey || e.altKey);
   };
   useEffect(() => {
     // The dragged photo leaves the page when it moves, so its own dragend never comes
@@ -980,7 +1087,13 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     }
     if (w) {
       if (e.key === 'Escape') {
-        closeWriting();
+        closeView();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !isTrashKey(w.noteId)) {
+        e.preventDefault();
+        t.blur();
+        window.setTimeout(() => approve(w.noteId), 30);
         return;
       }
       if (t === writeInput.current) {
@@ -989,17 +1102,18 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
           const s = suggestions[w.hi];
           if (s) put(s);
           else if (wText.trim()) put({ text: wText });
-          else nextUnwritten();
+          else if (!w.one) advance();
         } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           e.preventDefault();
           const hi = Math.max(-1, Math.min(suggestions.length - 1, w.hi + (e.key === 'ArrowDown' ? 1 : -1)));
           setW({ ...w, hi });
         }
       }
-      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !text) {
+      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && (!typing || (t === writeInput.current && !text))) {
         e.preventDefault();
         step(e.key === 'ArrowLeft' ? 1 : -1);
       }
+      if (e.key === 'Delete' && !typing) deleteOpen();
       return;
     }
     if (view === 'report') return;
@@ -1022,7 +1136,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
       if (e.key === ' ') setPhotosSel((s) => toggleSet(s, t.dataset.p!));
       else {
         const [n, p] = splitKey(t.dataset.p);
-        writeOn(n, p);
+        look(n, p, { write: false });
       }
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       const i = visible.findIndex((n) => n.id === act);
@@ -1040,37 +1154,26 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     return () => document.removeEventListener('keydown', h);
   }, []);
 
-  const wOpen = Boolean(w);
+  const wNote = w ? notes.find((n) => n.id === w.noteId) : undefined;
+  const wTrash = w && isTrashKey(w.noteId) ? trash.find((t) => TRASH + t.note.id === w.noteId) : undefined;
+  const wPhotos = wTrash ? wTrash.photos : wNote ? getDefectPhotos(wNote) : [];
+  const wPhoto = w ? wPhotos.find((p) => p.id === w.photoId) : undefined;
+  const wBlank = Boolean(w && (w.one || (wNote && isUnwritten(wNote))));
+  const focusKey = w && wBlank ? `${w.noteId}|${w.one}` : '';
   useEffect(() => {
-    if (wOpen && !touch) writeInput.current?.focus();
-  }, [wOpen, touch]);
-
-  // Swipe between photos on the phone. preventDefault keeps the browser from eating the next tap.
-  const stage = useRef<HTMLDivElement | null>(null);
-  const stepRef = useRef(step);
-  stepRef.current = step;
+    if (focusKey && !touch) writeInput.current?.focus({ preventScroll: true });
+  }, [focusKey, touch]);
   useEffect(() => {
-    const el = stage.current;
-    if (!wOpen || !el) return;
-    let x: number | null = null;
-    const start = (e: TouchEvent) => {
-      if ((e.target as HTMLElement).closest('button')) return;
-      if (e.cancelable) e.preventDefault();
-      x = e.touches[0].clientX;
-    };
-    const end = (e: TouchEvent) => {
-      if (x === null) return;
-      const d = e.changedTouches[0].clientX - x;
-      x = null;
-      if (Math.abs(d) > 45) window.setTimeout(() => stepRef.current(d > 0 ? 1 : -1), 30);
-    };
-    el.addEventListener('touchstart', start, { passive: false });
-    el.addEventListener('touchend', end);
-    return () => {
-      el.removeEventListener('touchstart', start);
-      el.removeEventListener('touchend', end);
-    };
-  }, [wOpen]);
+    if (!w || wPhoto) return;
+    // The photo went away (undo, or another device): follow it, else stay in the note, else close
+    const n = notes.find((x) => getDefectPhotos(x).some((p) => p.id === w.photoId));
+    if (n) look(n.id, w.photoId);
+    else if (wPhotos.length) look(w.noteId);
+    else setW(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [w, wPhoto]);
+  // Phone: pull the panel up over the photo, or back down
+  const pull = useRef<number | null>(null);
 
   // ---------- Shared pieces ----------
   const tabsRow = (cur: PickerTab | '', onPick: (t: PickerTab) => void) => (
@@ -1143,9 +1246,6 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     const rank = (c: string) => (order.indexOf(c) < 0 ? 999 : order.indexOf(c));
     return [...m.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
   }, [notes, lib]);
-  const tempHere = f.tab
-    ? notes.filter((n) => isUnwritten(n) && (f.comp ? noteComponent(n) === f.comp : noteTab(n) === f.tab)).length
-    : 0;
   const filterCount = [f.status, f.tab, f.floor, f.q].filter(Boolean).length;
 
   const sidebar = (
@@ -1195,17 +1295,6 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
             </button>
           ))}
       </div>
-      {f.tab && tempHere > 0 && (
-        <button
-          type="button"
-          className={`da ${TAB_CLASS[f.tab]}`}
-          style={{ width: '100%', marginTop: 8, minHeight: 48 }}
-          aria-pressed={f.status === 'write'}
-          onClick={() => filter({ status: f.status === 'write' ? '' : 'write' })}
-        >
-          أخرى — {f.comp || PICKER_TAB_META[f.tab].label} ({tempHere})
-        </button>
-      )}
       <h2>الدور</h2>
       {floors.map((fl) => (
         <button
@@ -1265,22 +1354,30 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
         <small>{t.whole ? 'الملاحظة كاملة' : 'صور منها'}</small>
         <button type="button" data-restore={photoKey(t.note.id, '')}>
           <Undo2 className="i" aria-hidden="true" />
-          استرجاع الكل
+          {t.photos.length > 1 ? 'استرجاع الكل' : 'استرجاع'}
         </button>
       </div>
       <div className="g">
-        {t.photos.map((p) => (
-          <div
-            key={p.id}
-            className="ph dl"
-            style={{ '--h': `${size || 150}px`, '--r': knownRatio(p) } as React.CSSProperties}
-          >
-            <OfficeImage photo={p} workspaceId={workspace.id} reportId={report.id} />
-            <button type="button" data-restore={photoKey(t.note.id, p.id)}>
-              استرجاع
-            </button>
-          </div>
-        ))}
+        {t.photos.map((p) => {
+          const key = photoKey(TRASH + t.note.id, p.id);
+          return (
+            <div
+              key={p.id}
+              className={`ph${photosSel.has(key) ? ' on' : ''}`}
+              style={{ '--h': `${px}px`, '--r': knownRatio(p) } as React.CSSProperties}
+              data-p={key}
+              tabIndex={0}
+              role="button"
+              aria-pressed={photosSel.has(key)}
+              aria-label="صورة محذوفة"
+            >
+              <OfficeImage photo={p} workspaceId={workspace.id} reportId={report.id} />
+              <span className="ck" data-sel={key} title="تحديد">
+                <Check className="i" aria-hidden="true" />
+              </span>
+            </div>
+          );
+        })}
       </div>
     </section>
   );
@@ -1288,7 +1385,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   const main = (
     <main
       ref={stream}
-      className={`st s${size}`}
+      className={`st s${px}${photosSel.size ? ' sl' : ''}`}
       onClick={onStreamClick}
       onDoubleClick={onStreamDouble}
       onPointerDown={onStreamDown}
@@ -1339,7 +1436,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
               </button>
             ))}
             {firstTemp && (
-              <button type="button" className="go" onClick={() => writeOn(firstTemp.id)}>
+              <button type="button" className="go" onClick={() => look(firstTemp.id, undefined, { write: true })}>
                 <PencilLine className="i" aria-hidden="true" />
                 ابدأ الكتابة
               </button>
@@ -1360,7 +1457,8 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
                 key={n.id}
                 note={n}
                 num={nums.get(n.id) || 0}
-                size={size}
+                size={px}
+                folded={isFolded(n)}
                 active={act === n.id || drop === n.id}
                 checked={notesSel.has(n.id)}
                 selected={(selByNote.get(n.id) || []).join('\n')}
@@ -1388,8 +1486,174 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     </main>
   );
 
+  // ---------- The note's fields, beside the photos and beside the opened photo ----------
+  /** One line that searches the notes and the library, or takes free text. */
+  const chooser = (label: string) => (
+    <input
+      ref={writeInput}
+      className="o-wi"
+      value={wText}
+      autoComplete="off"
+      enterKeyHint="done"
+      placeholder={label}
+      aria-label={label}
+      onChange={(e) => {
+        setWText(e.target.value);
+        if (w && w.hi !== -1) setW({ ...w, hi: -1 });
+      }}
+    />
+  );
+  const matches = w && wText.trim() && (
+    <div className="su">
+      {suggestions.map((s, i) => (
+        <button key={`${s.label}${s.hint}`} type="button" aria-selected={i === w.hi} onClick={() => put(s)}>
+          <span>{s.label}</span>
+          <small>{s.hint}</small>
+        </button>
+      ))}
+      <button type="button" className="da" style={{ justifyContent: 'center' }} onClick={() => put({ text: wText })}>
+        حفظ «{wText.trim()}»
+      </button>
+    </div>
+  );
+  const noteForm = (n: DefectItem) => {
+    const open = Boolean(w) && isUnwritten(n); // choosing the title is the job here: nothing folded
+    return (
+      <>
+        {open ? (
+          chooser('ابحث أو اكتب العنوان')
+        ) : (
+          <NoteField
+            id={n.id}
+            className="o-pf"
+            rows={1}
+            label="العنوان"
+            placeholder={noteTitle(n)}
+            value={isUnwritten(n) ? '' : n.title}
+            onSave={(v) => v && editNote(n.id, (x) => applyTitle(x, v, lib))}
+          />
+        )}
+        {open && matches}
+        <div>
+          <div className="la">
+            <Sparkles className="i" aria-hidden="true" />
+            <span>الذكاء</span>
+            <button type="button" title="صيغة ثابتة تعطيها الذكاء مرة وحدة" onClick={copyFormat}>
+              <Copy className="i" aria-hidden="true" />
+              نسخ الصيغة
+            </button>
+          </div>
+          <textarea
+            className="o-px"
+            rows={2}
+            value={ai}
+            aria-label="رد الذكاء"
+            placeholder="الصق الرد هنا"
+            onChange={(e) => pasteAi(e.target.value)}
+            onPaste={(e) => {
+              const text = e.clipboardData.getData('text');
+              if (text && !applyAiReply(n, text, lib)) say('ما لقيت الوصف أو التوصية في الرد');
+            }}
+          />
+        </div>
+        <div className={TAB_CLASS[noteTab(n)]}>
+          {!open && (
+            <button type="button" className="ca" aria-expanded={placing} onClick={() => setPlacing((v) => !v)}>
+              <CompIcon name={noteComponent(n)} />
+              {PICKER_TAB_META[noteTab(n)].label} · {noteComponent(n) || 'بدون بند'}
+              <ChevronDown className="i" aria-hidden="true" />
+            </button>
+          )}
+          {(placing || open) && (
+            <div style={{ marginTop: open ? 0 : 10 }}>
+              {picker(
+                noteTab(n),
+                noteComponent(n),
+                (t, c) => {
+                  if (t !== 'أخرى' || c) editNote(n.id, (x) => applyPlacement(x, t, c, lib));
+                  else {
+                    // «أخرى» is only a picker tab: open its first item, a note always keeps a real section
+                    const first = getAllLibraryComponentNames(lib).find((x) => getTabFindings(lib, x, t).length > 0);
+                    if (first) editNote(n.id, (x) => applyPlacement(x, t, first, lib));
+                  }
+                },
+                (c, x) => {
+                  setWText('');
+                  editNote(n.id, (d) => applyFinding(d, c, x));
+                  if (open) panel.current?.scrollTo({ top: 0 });
+                  setPlacing(false);
+                }
+              )}
+            </div>
+          )}
+        </div>
+        <div className="sv" role="group" aria-label="نوع الملاحظة">
+          {FINDING_TYPES.map((v: FindingType) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={getDefectFindingType(n) === v}
+              style={{ '--q': 'var(--g)' } as React.CSSProperties}
+              onClick={() => editNote(n.id, (x) => ({ ...x, findingType: v }))}
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+        <div className="sv" role="group" aria-label="نوع الإجراء">
+          {ACTION_TYPES.map((v: ActionType) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={getDefectActionType(n) === v}
+              style={{ '--q': ACTION_COLOR[v] } as React.CSSProperties}
+              onClick={() =>
+                editNote(n.id, (x) => ({ ...x, actionType: v, severity: actionTypeToLegacySeverity(v) }))
+              }
+            >
+              {v}
+            </button>
+          ))}
+        </div>
+        <label>
+          الوصف
+          <NoteField
+            id={n.id}
+            className="o-pd"
+            rows={3}
+            label="الوصف"
+            value={n.description || ''}
+            onSave={(v) => editNote(n.id, (x) => ({ ...x, description: v.slice(0, 2000) }))}
+          />
+        </label>
+        <label>
+          التوصية
+          <NoteField
+            id={n.id}
+            className="o-pr2"
+            rows={3}
+            label="التوصية"
+            value={n.recommendation || ''}
+            onSave={(v) => editNote(n.id, (x) => ({ ...x, recommendation: v.slice(0, 1500) }))}
+          />
+        </label>
+        <details key={n.id} open={Boolean(n.sbcCode)}>
+          <summary>المرجع من كود البناء</summary>
+          <NoteField
+            id={n.id}
+            className="o-pc"
+            rows={1}
+            label="المرجع"
+            value={n.sbcCode || ''}
+            onSave={(v) => editNote(n.id, (x) => ({ ...x, sbcCode: v.slice(0, 60) }))}
+          />
+        </details>
+      </>
+    );
+  };
+
   // ---------- Note details ----------
-  const details = drag ? (
+  const details = w ? null : drag ? (
     <div className="pb">
       <h2>{nPhotos(new Set(drag.map((k) => splitKey(k)[1])).size)}، أفلتها على ملاحظة</h2>
       <div className="dl2">
@@ -1430,144 +1694,19 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
             <X className="i" aria-hidden="true" />
           </button>
         </div>
-        <NoteField
-          id={active.id}
-          className="o-pf"
-          rows={1}
-          label="العنوان"
-          placeholder={noteTitle(active)}
-          value={isUnwritten(active) ? '' : active.title}
-          onSave={(v) => v && editNote(active.id, (n) => applyTitle(n, v, lib))}
-        />
-        <div>
-          <div className="la">
-            <Sparkles className="i" aria-hidden="true" />
-            <span>الذكاء</span>
-            <button type="button" title="صيغة ثابتة تعطيها الذكاء مرة وحدة" onClick={copyFormat}>
-              <Copy className="i" aria-hidden="true" />
-              نسخ الصيغة
-            </button>
-          </div>
-          <textarea
-            className="o-px"
-            rows={2}
-            value={ai}
-            aria-label="رد الذكاء"
-            placeholder="الصق الرد هنا"
-            onChange={(e) => pasteAi(e.target.value)}
-            onPaste={(e) => {
-              const text = e.clipboardData.getData('text');
-              if (text && !applyAiReply(active, text, lib)) say('ما لقيت الوصف أو التوصية في الرد');
-            }}
-          />
-        </div>
-        <div className={TAB_CLASS[noteTab(active)]}>
-          <button type="button" className="ca" aria-expanded={placing} onClick={() => setPlacing((v) => !v)}>
-            <CompIcon name={noteComponent(active)} />
-            {PICKER_TAB_META[noteTab(active)].label} · {noteComponent(active) || 'بدون بند'}
-            <ChevronDown className="i" aria-hidden="true" />
-          </button>
-          {placing && (
-            <div style={{ marginTop: 10 }}>
-              {picker(
-                noteTab(active),
-                noteComponent(active),
-                (t, c) => {
-                  if (t !== 'أخرى' || c) editNote(active.id, (n) => applyPlacement(n, t, c, lib));
-                  else {
-                    // «أخرى» is only a picker tab: open its first item, a note always keeps a real section
-                    const first = getAllLibraryComponentNames(lib).find((x) => getTabFindings(lib, x, t).length > 0);
-                    if (first) editNote(active.id, (n) => applyPlacement(n, t, first, lib));
-                  }
-                },
-                (c, x) => {
-                  editNote(active.id, (n) => applyFinding(n, c, x));
-                  setPlacing(false);
-                }
-              )}
-            </div>
-          )}
-        </div>
-        <div className="sv" role="group" aria-label="نوع الملاحظة">
-          {FINDING_TYPES.map((v: FindingType) => (
-            <button
-              key={v}
-              type="button"
-              aria-pressed={getDefectFindingType(active) === v}
-              style={{ '--q': 'var(--g)' } as React.CSSProperties}
-              onClick={() => editNote(active.id, (n) => ({ ...n, findingType: v }))}
-            >
-              {v}
-            </button>
-          ))}
-        </div>
-        <div className="sv" role="group" aria-label="نوع الإجراء">
-          {ACTION_TYPES.map((v: ActionType) => (
-            <button
-              key={v}
-              type="button"
-              aria-pressed={getDefectActionType(active) === v}
-              style={{ '--q': ACTION_COLOR[v] } as React.CSSProperties}
-              onClick={() =>
-                editNote(active.id, (n) => ({ ...n, actionType: v, severity: actionTypeToLegacySeverity(v) }))
-              }
-            >
-              {v}
-            </button>
-          ))}
-        </div>
-        <label>
-          الوصف
-          <NoteField
-            id={active.id}
-            className="o-pd"
-            rows={3}
-            label="الوصف"
-            value={active.description || ''}
-            onSave={(v) => editNote(active.id, (n) => ({ ...n, description: v.slice(0, 2000) }))}
-          />
-        </label>
-        <label>
-          التوصية
-          <NoteField
-            id={active.id}
-            className="o-pr2"
-            rows={3}
-            label="التوصية"
-            value={active.recommendation || ''}
-            onSave={(v) => editNote(active.id, (n) => ({ ...n, recommendation: v.slice(0, 1500) }))}
-          />
-        </label>
-        <details key={active.id} open={Boolean(active.sbcCode)}>
-          <summary>المرجع من كود البناء</summary>
-          <NoteField
-            id={active.id}
-            className="o-pc"
-            rows={1}
-            label="المرجع"
-            value={active.sbcCode || ''}
-            onSave={(v) => editNote(active.id, (n) => ({ ...n, sbcCode: v.slice(0, 60) }))}
-          />
-        </details>
+        {noteForm(active)}
       </div>
       <div className="pf">
-        {isUnwritten(active) && getDefectPhotos(active).length > 0 ? (
-          <button type="button" className={`da ${TAB_CLASS[noteTab(active)]}`} onClick={() => writeOn(active.id)}>
-            <PencilLine className="i" aria-hidden="true" />
-            اكتبها على الصورة
-          </button>
-        ) : (
-          <button type="button" className={active.approved ? '' : 'go'} onClick={() => approve(active.id)}>
-            {active.approved ? (
-              'إلغاء الاعتماد'
-            ) : (
-              <>
-                <Check className="i" aria-hidden="true" />
-                اعتماد والتالي
-              </>
-            )}
-          </button>
-        )}
+        <button type="button" className={active.approved ? '' : 'go'} onClick={() => approve(active.id)}>
+          {active.approved ? (
+            'إلغاء الاعتماد'
+          ) : (
+            <>
+              <Check className="i" aria-hidden="true" />
+              اعتماد والتالي
+            </>
+          )}
+        </button>
       </div>
     </>
   );
@@ -1578,22 +1717,26 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
       {photosSel.size > 0 ? (
         <>
           <b>{nPhotos(photosSel.size)}</b>
-          <button type="button" className="go" onClick={newFromSelection}>
-            <Plus className="i" aria-hidden="true" />
-            ملاحظة جديدة
-          </button>
-          <button type="button" onClick={() => setPick({ copy: false, q: '' })}>
+          {inTrash && (
+            <button type="button" className="go" onClick={() => restore([...photosSel])}>
+              <Undo2 className="i" aria-hidden="true" />
+              استرجاع
+            </button>
+          )}
+          <button
+            type="button"
+            className={inTrash ? '' : 'go'}
+            onClick={() => setPick({ keys: [...photosSel], copy: false, q: '' })}
+          >
             <FolderInput className="i" aria-hidden="true" />
-            نقل لملاحظة
+            نقل
           </button>
-          <button type="button" onClick={() => setPick({ copy: true, q: '' })}>
-            <Copy className="i" aria-hidden="true" />
-            نسخ لملاحظة
-          </button>
-          <button type="button" className="d" onClick={deletePhotos}>
-            <Trash2 className="i" aria-hidden="true" />
-            حذف
-          </button>
+          {!inTrash && (
+            <button type="button" className="d" onClick={deletePhotos}>
+              <Trash2 className="i" aria-hidden="true" />
+              حذف
+            </button>
+          )}
         </>
       ) : (
         <>
@@ -1650,155 +1793,186 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     </div>
   );
 
-  // ---------- Writing sheet ----------
-  const wNote = w ? notes.find((n) => n.id === w.noteId) : undefined;
-  const findPhoto = (id: string) => {
-    for (const n of notes) {
-      const p = getDefectPhotos(n).find((x) => x.id === id);
-      if (p) return { photo: p, note: n };
-    }
-    return null;
-  };
-  const wPhoto = w ? findPhoto(w.photoId) : null;
-  useEffect(() => {
-    if (!w || (wNote && wPhoto)) return;
-    // The note or photo went away (undo, or another device): stay on what is left, else close
-    const id = [w.photoId, ...w.set].find((p) => findPhoto(p));
-    if (id) showPhoto(id, w);
-    else setW(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [w, wNote, wPhoto]);
-  let writing: React.ReactNode = null;
-  if (w && wNote && wPhoto) {
-    const temp = isUnwritten(wNote);
-    const own = getDefectPhotos(wNote);
-    const here = notes.filter((n) => !isUnwritten(n) && getDefectPhotos(n).some((p) => p.id === w.photoId));
-    const left = notes.filter(isUnwritten).length;
-    const place = photoLocation(wPhoto.note, wPhoto.photo);
-    writing = (
-      <div className="o-wr">
-        <div className="im" ref={stage}>
-          <OfficeImage key={w.photoId} photo={wPhoto.photo} workspaceId={workspace.id} reportId={report.id} eager />
+  // ---------- The opened photo, with its note beside it ----------
+  let viewer: React.ReactNode = null;
+  if (w && wPhoto && (wNote || wTrash)) {
+    const src = wNote || wTrash!.note;
+    const place = photoLocation(src, wPhoto);
+    const also = notes.filter((n) => n.id !== w.noteId && getDefectPhotos(n).some((p) => p.id === w.photoId));
+    const left = w.write ? notes.filter(isUnwritten).length : 0;
+    const home = wTrash ? trashHome(state, wTrash.note.id) : undefined;
+    viewer = (
+      <div className={`o-wr${up ? ' up' : ''}`}>
+        <div className="im">
+          <OfficeZoom id={w.photoId} onClose={closeView} onStep={step}>
+            <OfficeImage key={w.photoId} photo={wPhoto} workspaceId={workspace.id} reportId={report.id} eager />
+          </OfficeZoom>
           <span>{formatLocationLabel(place.floor, place.room)}</span>
+          <button type="button" className="q" aria-label="إغلاق" onClick={closeView}>
+            <X className="i" aria-hidden="true" />
+          </button>
           <button type="button" className="p" aria-label="الصورة السابقة" onClick={() => step(-1)}>
             <ChevronRight className="i" aria-hidden="true" />
           </button>
           <button type="button" className="x" aria-label="الصورة التالية" onClick={() => step(1)}>
             <ChevronLeft className="i" aria-hidden="true" />
           </button>
+          <div className="ia">
+            <button
+              type="button"
+              onClick={() => setPick({ keys: [photoKey(w.noteId, w.photoId)], copy: false, q: '' })}
+            >
+              <FolderInput className="i" aria-hidden="true" />
+              نقل
+            </button>
+            {!wTrash && (
+              <>
+                {wNote && !isUnwritten(wNote) && (
+                  <button type="button" onClick={() => newNote([photoKey(w.noteId, w.photoId)], true)}>
+                    <Plus className="i" aria-hidden="true" />
+                    ملاحظة ثانية
+                  </button>
+                )}
+                <button type="button" className="d" onClick={deleteOpen}>
+                  <Trash2 className="i" aria-hidden="true" />
+                  حذف
+                </button>
+              </>
+            )}
+            <button type="button" disabled={!historySize} onClick={() => undoLast()}>
+              <Undo2 className="i" aria-hidden="true" />
+              تراجع
+            </button>
+          </div>
         </div>
-        <div className="wp">
-          <div className="pb">
+        <div
+          className={`wp${lit ? ' lit' : ''}`}
+          onFocusCapture={(e) => isPhone() && /INPUT|TEXTAREA/.test((e.target as HTMLElement).tagName) && setUp(true)}
+        >
+          <button
+            type="button"
+            className="hd"
+            aria-label={up ? 'كبّر الصورة' : 'ارفع الملاحظة'}
+            onPointerDown={(e) => {
+              pull.current = e.clientY;
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
+            onPointerUp={(e) => {
+              const d = e.clientY - (pull.current ?? e.clientY);
+              pull.current = null;
+              setUp(Math.abs(d) < 12 ? !up : d < 0);
+            }}
+          >
+            <i />
+          </button>
+          <div className="pb" ref={panel}>
             <div className="ph1">
               <div>
-                <h2>{temp ? noteTitle(wNote) : 'ملاحظة ثانية على الصورة؟'}</h2>
+                <h2>{wTrash ? 'صورة محذوفة' : `ملاحظة ${nums.get(w.noteId)}`}</h2>
                 <span className="mu">
-                  صورة {w.set.indexOf(w.photoId) + 1} من {w.set.length} · باقي {left} تحتاج كتابة
+                  {wTrash
+                    ? `كانت في ${wTrash.num}. ${noteTitle(wTrash.note)}`
+                    : `${wPhotos.length > 1 ? `صورة ${wPhotos.indexOf(wPhoto) + 1} من ${wPhotos.length}` : 'صورة وحدة'}${
+                        left ? ` · باقي ${left} تحتاج كتابة` : wNote?.approved ? ' · معتمدة' : ''
+                      }`}
                 </span>
               </div>
-              {wNote.voiceNote && (
+              {src.voiceNote && (
                 <span className="vo">
-                  <VoiceNotePlayer workspaceId={workspace.id} reportId={report.id} voiceNote={wNote.voiceNote} />
+                  <VoiceNotePlayer workspaceId={workspace.id} reportId={report.id} voiceNote={src.voiceNote} />
                 </span>
               )}
-              <button type="button" className="ib" aria-label="إغلاق" onClick={closeWriting}>
-                <X className="i" aria-hidden="true" />
-              </button>
             </div>
-            {w.set.length > 1 && (
+            {wPhotos.length > 1 && (
               <div className="fl">
-                {w.set.map((id) => {
-                  const x = findPhoto(id);
-                  if (!x) return null;
-                  const k = notes.filter((n) => !isUnwritten(n) && getDefectPhotos(n).some((p) => p.id === id)).length;
-                  return (
-                    <div
-                      key={id}
-                      className={`ph${id === w.photoId ? ' cur' : ''}`}
-                      style={{ '--r': 0.75 } as React.CSSProperties}
-                      role="button"
-                      tabIndex={-1}
-                      aria-label="عرض الصورة"
-                      onClick={() => showPhoto(id, w)}
-                    >
-                      <OfficeImage photo={x.photo} workspaceId={workspace.id} reportId={report.id} eager />
-                      {k > 0 && <i>{k}</i>}
-                    </div>
-                  );
-                })}
+                {wPhotos.map((p) => (
+                  <div
+                    key={p.id}
+                    className={`ph${p.id === w.photoId ? ' cur' : ''}`}
+                    style={{ '--r': 0.75 } as React.CSSProperties}
+                    role="button"
+                    tabIndex={-1}
+                    aria-label="عرض الصورة"
+                    onClick={() => look(w.noteId, p.id, { one: w.one, fresh: w.fresh, back: w.back })}
+                  >
+                    <OfficeImage photo={p} workspaceId={workspace.id} reportId={report.id} eager />
+                  </div>
+                ))}
               </div>
             )}
-            {here.map((n) => (
-              <div key={n.id} className={`on1 ${TAB_CLASS[noteTab(n)]}`}>
+            {also.map((n) => (
+              <button
+                key={n.id}
+                type="button"
+                className={`on1 ${TAB_CLASS[noteTab(n)]}`}
+                onClick={() => {
+                  leave();
+                  if (byId(n.id)) look(n.id, w.photoId);
+                }}
+              >
+                <small>وهي كذلك في</small>
                 <b>{nums.get(n.id)}</b>
-                <span>{n.title}</span>
+                <span>{noteTitle(n)}</span>
+              </button>
+            ))}
+            {!wTrash && wPhotos.length > 1 && (
+              <div className="sg" role="group" aria-label="التعديل على">
+                <button type="button" aria-pressed={!w.one} onClick={() => setW({ ...w, one: false })}>
+                  كل الصور ({wPhotos.length})
+                </button>
                 <button
                   type="button"
-                  aria-label="شيل الصورة من هذي الملاحظة"
+                  aria-pressed={w.one}
                   onClick={() => {
-                    const others = live.current.notes.some(
-                      (x) => x.id !== n.id && getDefectPhotos(x).some((p) => p.id === w.photoId)
-                    );
-                    const next = removePhotos(live.current, [photoKey(n.id, w.photoId)]);
-                    // Still in another note: nothing was lost, so nothing goes to «المحذوفة»
-                    commit(others ? { ...next, trash: live.current.trash } : next);
-                    say('انشالت الصورة من الملاحظة', true);
+                    (document.activeElement as HTMLElement | null)?.blur?.();
+                    setW({ ...w, one: true });
                   }}
                 >
-                  <X className="i" aria-hidden="true" />
-                </button>
-              </div>
-            ))}
-            {temp && own.length > 1 && (
-              <div className="sg">
-                <button type="button" style={{ flex: 1 }} aria-pressed={!w.one} onClick={() => setW({ ...w, one: false })}>
-                  كل الصور ({own.length})
-                </button>
-                <button type="button" style={{ flex: 1 }} aria-pressed={w.one} onClick={() => setW({ ...w, one: true })}>
                   هذي الصورة بس
                 </button>
               </div>
             )}
-            <input
-              ref={writeInput}
-              className="o-wi"
-              value={wText}
-              autoComplete="off"
-              enterKeyHint="done"
-              placeholder="ابحث أو اكتب الملاحظة"
-              aria-label="نص الملاحظة"
-              onChange={(e) => {
-                setWText(e.target.value);
-                if (w.hi !== -1) setW({ ...w, hi: -1 });
-              }}
-            />
-            {wText.trim() ? (
-              <div className="su">
-                {suggestions.map((s, i) => (
-                  <button key={`${s.label}${s.hint}`} type="button" aria-selected={i === w.hi} onClick={() => put(s)}>
-                    <span>{s.label}</span>
-                    <small>{s.hint}</small>
-                  </button>
-                ))}
-                <button type="button" className="da" style={{ justifyContent: 'center' }} onClick={() => put({ text: wText })}>
-                  حفظ «{wText.trim()}»
-                </button>
-              </div>
-            ) : (
-              <div>
-                {picker(
-                  w.tab,
-                  w.comp,
-                  (t, c) => setW({ ...w, tab: t, comp: c, picked: true }),
-                  (c, x) => put({ finding: x, component: c })
+            {w.one ? (
+              <>
+                {chooser('ابحث أو اكتب ملاحظة هذي الصورة')}
+                {matches || (
+                  <div>
+                    {picker(
+                      w.tab,
+                      w.comp,
+                      (t, c) => setW({ ...w, tab: t, comp: c, picked: true }),
+                      (c, x) => put({ finding: x, component: c })
+                    )}
+                  </div>
                 )}
-              </div>
+              </>
+            ) : (
+              wNote && noteForm(wNote)
             )}
           </div>
           <div className="pf">
-            <button type="button" className="go" onClick={left > 0 ? nextUnwritten : closeWriting}>
-              {left > 0 ? 'التالية' : 'خلصت، ارجع للصور'}
-            </button>
+            {wTrash ? (
+              <button type="button" className="go" onClick={restoreOpen}>
+                <Undo2 className="i" aria-hidden="true" />
+                {home ? `استرجاع إلى ${numOf(home.id)}` : 'استرجاع لملاحظتها'}
+              </button>
+            ) : wNote && !w.one && !isUnwritten(wNote) && !wNote.approved ? (
+              <button type="button" className="go" onClick={() => approve(w.noteId)}>
+                <Check className="i" aria-hidden="true" />
+                اعتماد والتالي
+              </button>
+            ) : (
+              <>
+                <button type="button" className="go" onClick={advance}>
+                  التالية
+                </button>
+                {wNote?.approved && (
+                  <button type="button" onClick={() => approve(w.noteId)}>
+                    إلغاء الاعتماد
+                  </button>
+                )}
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -1809,10 +1983,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   const pickDialog = pick && (
     <div className="back" onClick={(e) => e.target === e.currentTarget && setPick(null)}>
       <div className="dlg o-pk" role="dialog" aria-modal="true">
-        <h2>{pick.copy ? 'نسخ الصور إلى' : 'نقل الصور إلى'}</h2>
-        <p className="mu" style={{ margin: '0 0 11px' }}>
-          {pick.copy ? 'تبقى في ملاحظتها الحالية، وتظهر في الثانية بعد.' : 'تطلع من ملاحظتها الحالية وتروح للثانية.'}
-        </p>
+        <h2>نقل {nPhotos(new Set(pick.keys.map((k) => splitKey(k)[1])).size)} إلى</h2>
         <input
           type="search"
           autoFocus={!touch}
@@ -1821,10 +1992,21 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
           aria-label="بحث"
           onChange={(e) => setPick({ ...pick, q: e.target.value })}
         />
+        {!pick.keys.some(isTrashKey) && (
+          <label className="cp">
+            <input type="checkbox" checked={pick.copy} onChange={(e) => setPick({ ...pick, copy: e.target.checked })} />
+            خلّ نسخة في ملاحظتها الحالية
+          </label>
+        )}
         <div className="pl">
+          <button type="button" className="da nw" onClick={() => moveTo('new', pick.keys, pick.copy)}>
+            <Plus className="i" aria-hidden="true" />
+            ملاحظة جديدة
+          </button>
           {notes
             .filter((n) => {
               const q = normalizeArabicSearch(pick.q);
+              if (pick.keys.every((k) => splitKey(k)[0] === n.id)) return false; // already there
               return !q || String(nums.get(n.id)) === q || normalizeArabicSearch(`${noteTitle(n)} ${noteComponent(n)}`).includes(q);
             })
             .map((n) => (
@@ -1832,10 +2014,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
                 key={n.id}
                 type="button"
                 className={TAB_CLASS[noteTab(n)]}
-                onClick={() => {
-                  setPick(null);
-                  send(n.id, [...photosSel], pick.copy);
-                }}
+                onClick={() => moveTo(n.id, pick.keys, pick.copy)}
               >
                 <b>{nums.get(n.id)}</b>
                 <span>{noteTitle(n)}</span>
@@ -2099,7 +2278,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
         preview
       )}
       {bar}
-      {writing}
+      {viewer}
       {pickDialog}
       {mergeDialog}
       {toast && (
@@ -2116,8 +2295,3 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     document.body
   );
 };
-
-/** Leaves one photo out of a note without counting it as deleted (it is getting its own note). */
-function sendAway(s: OfficeState, noteId: string, photoId: string): OfficeState {
-  return { ...removePhotos(s, [photoKey(noteId, photoId)]), trash: s.trash };
-}

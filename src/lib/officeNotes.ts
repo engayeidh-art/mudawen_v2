@@ -46,6 +46,10 @@ export const splitKey = (k: PhotoKey): [string, string] => {
   return [k.slice(0, i), k.slice(i + 1)];
 };
 
+/** A key whose note id starts with this points at a deleted photo. */
+export const TRASH = 'trash:';
+export const isTrashKey = (k: PhotoKey) => k.startsWith(TRASH);
+
 const TEMP_TITLE = /^(ملاحظة|ملاحظة صوتية|أخرى) — /;
 const MAX_TRASH = 150;
 
@@ -157,19 +161,32 @@ function trashed(trash: PhotoTrashEntry[], notes: DefectItem[], d: DefectItem, p
   if (!photos.length && !whole) return trash;
   const kept = photos.map((p) => placed(d, p));
   const hit = trash.find((t) => t.note.id === d.id);
+  const main = getDefectPhotos(d)[0]?.id;
+  const markup = main && d.annotations?.length && kept.some((p) => p.id === main) ? main : '';
+  const { createdAt: _c, updatedAt: _u, ...rest } = d;
+  const bare = { ...rest, photos: [], photoId: '', photoUrl: '', photoStoragePath: '' };
   if (hit) {
     const have = new Set(hit.photos.map((p) => p.id));
     return trash.map((t) =>
-      t === hit ? { ...t, whole: t.whole || whole, photos: [...t.photos, ...kept.filter((p) => !have.has(p.id))] } : t
+      t === hit
+        ? {
+            ...t,
+            // The latest text of the note, with the markup of the photo that is in here
+            note: { ...bare, annotations: markup ? d.annotations : t.note.annotations },
+            ...(markup ? { markupOf: markup } : {}),
+            whole: t.whole || whole,
+            photos: [...t.photos, ...kept.filter((p) => !have.has(p.id))],
+          }
+        : t
     );
   }
-  const { createdAt: _c, updatedAt: _u, ...rest } = d;
   const entry: PhotoTrashEntry = {
-    note: { ...rest, photos: [], photoId: '', photoUrl: '', photoStoragePath: '' },
+    note: bare,
     num: notes.indexOf(d) + 1,
     photos: kept,
     whole,
     at: new Date().toISOString(),
+    markupOf: markup,
   };
   return [entry, ...trash].slice(0, MAX_TRASH);
 }
@@ -258,22 +275,82 @@ export function sendPhotos(
   return { state: copy ? base : takeOut(base, from, false), targetId: target, count: photos.length };
 }
 
+/** Markup goes back only with the photo it was drawn on, and that photo comes first. */
+function trashNote(t: PhotoTrashEntry, photos: DefectPhoto[]): DefectItem {
+  const main = t.markupOf ? photos.find((p) => p.id === t.markupOf) : undefined;
+  const keep = t.markupOf === undefined ? t.whole : Boolean(main);
+  return {
+    ...t.note,
+    photos: main ? [main, ...photos.filter((p) => p !== main)] : photos,
+    annotations: keep ? t.note.annotations || [] : [],
+  };
+}
+
+function leaveTrash(trash: PhotoTrashEntry[], noteId: string, ids: string[]): PhotoTrashEntry[] {
+  return trash.flatMap((t) => {
+    if (t.note.id !== noteId) return [t];
+    const left = t.photos.filter((p) => !ids.includes(p.id));
+    return left.length ? [{ ...t, photos: left, whole: false }] : [];
+  });
+}
+
+/** Moves deleted photos to any note, or to a new one, as if they were still in their old note. */
+export function sendFromTrash(
+  s: OfficeState,
+  keys: PhotoKey[],
+  target: string | 'new'
+): ReturnType<typeof sendPhotos> {
+  const by = groupKeys(keys.filter(isTrashKey).map((k) => k.slice(TRASH.length)));
+  const ghosts = s.trash
+    .filter((t) => by.has(t.note.id))
+    .map((t) => ({ ...trashNote(t, t.photos.filter((p) => by.get(t.note.id)!.includes(p.id))), id: TRASH + t.note.id }));
+  const r = sendPhotos({ notes: [...s.notes, ...ghosts], trash: s.trash }, keys, target, false);
+  if (!r) return null;
+  if (r.full) return { ...r, state: s };
+  let { trash } = s;
+  by.forEach((ids, id) => {
+    trash = leaveTrash(trash, id, ids);
+  });
+  return { ...r, state: { notes: r.state.notes.filter((n) => !n.id.startsWith(TRASH)), trash } };
+}
+
+/** The live note a deleted photo goes back to: its own, or the one its note was merged into. */
+export function trashHome(s: OfficeState, noteId: string): DefectItem | undefined {
+  const into = s.trash.find((t) => t.note.id === noteId)?.mergedInto;
+  return s.notes.find((n) => n.id === noteId) || (into ? s.notes.find((n) => n.id === into) : undefined);
+}
+
 export function restoreTrash(s: OfficeState, noteId: string, photoId?: string): OfficeState {
   const entry = s.trash.find((t) => t.note.id === noteId);
   if (!entry) return s;
-  const back = photoId ? entry.photos.filter((p) => p.id === photoId) : entry.photos;
-  const left = entry.photos.filter((p) => !back.includes(p));
-  const live = s.notes.find((n) => n.id === noteId);
-  const have = live ? getDefectPhotos(live) : [];
-  const photos = [...have, ...back.filter((p) => !have.some((h) => h.id === p.id))].slice(0, MAX_DEFECT_PHOTOS);
+  const home = trashHome(s, noteId);
+  const want = photoId ? entry.photos.filter((p) => p.id === photoId) : entry.photos;
+  if (photoId && !want.length) return s;
+  if (home) {
+    const have = new Set(getDefectPhotos(home).map((p) => p.id));
+    let room = MAX_DEFECT_PHOTOS - have.size;
+    // What does not fit stays in «المحذوفة»
+    const back = want.filter((p) => have.has(p.id) || room-- > 0);
+    const r = sendFromTrash(s, back.map((p) => photoKey(TRASH + noteId, p.id)), home.id);
+    if (r) return r.state;
+    return want.length ? s : { ...s, trash: s.trash.filter((t) => t !== entry) };
+  }
   // Back exactly as it was: same id and order, markup kept when its main photo returns with it
-  const next = photos.length
-    ? withPhotos(live || entry.note, photos, live ? live.annotations : entry.note.annotations)
+  const old = trashNote(entry, want);
+  const next = want.length
+    ? withPhotos(old, getDefectPhotos(old), old.annotations)
     : { ...entry.note, approved: false, approvedAt: '' };
   return {
-    notes: live ? replace(s.notes, [next]) : sortNotes([...s.notes, next]),
-    trash: left.length ? s.trash.map((t) => (t === entry ? { ...t, photos: left, whole: false } : t)) : s.trash.filter((t) => t !== entry),
+    notes: sortNotes([...s.notes, next]),
+    trash: want.length ? leaveTrash(s.trash, noteId, want.map((p) => p.id)) : s.trash.filter((t) => t !== entry),
   };
+}
+
+export function restoreKeys(s: OfficeState, keys: PhotoKey[]): OfficeState {
+  return keys.filter(isTrashKey).reduce((x, k) => {
+    const [n, p] = splitKey(k.slice(TRASH.length));
+    return restoreTrash(x, n, p);
+  }, s);
 }
 
 export interface MergeFinal {
@@ -316,7 +393,9 @@ export function mergeNotes(s: OfficeState, ids: string[], mainId: string, f: Mer
   const voice = main.voiceNote || rest.map((n) => n.voiceNote).find(Boolean);
   if (voice) merged.voiceNote = voice;
   const drop = new Set(rest.map((n) => n.id));
-  return { ...s, notes: replace(s.notes, [merged]).filter((n) => !drop.has(n.id)) };
+  const moved = (t: PhotoTrashEntry) => drop.has(t.note.id) || Boolean(t.mergedInto && drop.has(t.mergedInto));
+  const trash = s.trash.some(moved) ? s.trash.map((t) => (moved(t) ? { ...t, mergedInto: mainId } : t)) : s.trash;
+  return { trash, notes: replace(s.notes, [merged]).filter((n) => !drop.has(n.id)) };
 }
 
 /** Real section of a component: its library notes decide, else what the note already had. */
