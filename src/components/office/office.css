@@ -384,3 +384,5 @@
 .office .l .ok{font-size:0;gap:0}
 .office .z .g{display:none}
 }
+/* With a mouse, right click reaches the picture so the browser's own «copy image» shows */
+@media(hover:hover) and (pointer:fine){.office .ph>img,.office .zi>img{pointer-events:auto}}

@@ -97,7 +97,7 @@ import {
 } from '../../lib/mudawwinService';
 import { componentIcon } from '../field/componentIcons';
 import { VoiceNotePlayer } from '../VoiceNotePlayer';
-import { OfficeImage, knownRatio, releaseOfficePhotos } from './OfficePhoto';
+import { OfficeImage, copyOfficePhoto, knownRatio, releaseOfficePhotos } from './OfficePhoto';
 import { OfficeZoom } from './OfficeZoom';
 import './office.css';
 
@@ -1067,6 +1067,19 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     return () => document.removeEventListener('dragend', endDrag);
   }, []);
 
+  const copyPhoto = async (p?: DefectPhoto) => {
+    if (!p) return;
+    const ok = await copyOfficePhoto(p, workspace.id, report.id);
+    say(ok ? 'انتسخت الصورة، الصقها وين ما تبي' : 'ما انتسخت الصورة، جرّب مرة ثانية');
+  };
+  /** The opened photo, or the only selected one. */
+  const photoToCopy = (): DefectPhoto | undefined => {
+    if (w) return wPhoto;
+    if (photosSel.size !== 1) return undefined;
+    const [n, p] = splitKey([...photosSel][0]);
+    return photosOf(n).find((x) => x.id === p);
+  };
+
   // ---------- Keyboard ----------
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   keyRef.current = (e) => {
@@ -1077,6 +1090,14 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
       e.preventDefault();
       undoLast();
       return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyC' && !text && !mg && !pick && !String(window.getSelection() || '')) {
+      const p = photoToCopy();
+      if (p) {
+        e.preventDefault();
+        copyPhoto(p);
+        return;
+      }
     }
     if (mg || pick) {
       if (e.key === 'Escape') {
@@ -1731,6 +1752,12 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
             <FolderInput className="i" aria-hidden="true" />
             نقل
           </button>
+          {photosSel.size === 1 && (
+            <button type="button" onClick={() => copyPhoto(photoToCopy())}>
+              <Copy className="i" aria-hidden="true" />
+              نسخ
+            </button>
+          )}
           {!inTrash && (
             <button type="button" className="d" onClick={deletePhotos}>
               <Trash2 className="i" aria-hidden="true" />
@@ -1818,6 +1845,10 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
             <ChevronLeft className="i" aria-hidden="true" />
           </button>
           <div className="ia">
+            <button type="button" onClick={() => copyPhoto(wPhoto)}>
+              <Copy className="i" aria-hidden="true" />
+              نسخ
+            </button>
             <button
               type="button"
               onClick={() => setPick({ keys: [photoKey(w.noteId, w.photoId)], copy: false, q: '' })}
