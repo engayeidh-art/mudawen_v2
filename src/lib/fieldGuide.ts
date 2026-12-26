@@ -722,12 +722,12 @@ const words = (title: string) =>
       .filter((w) => w.length > 2 && !SMALL.has(w))
   );
 /** Two titles for the same thing, worded differently. */
-export function sameMeaning(a: string, b: string, share = 0.75): boolean {
+export function sameMeaning(a: string, b: string): boolean {
   const x = words(a);
   const y = words(b);
   if (!x.size || !y.size) return false;
   const both = [...x].filter((w) => y.has(w)).length;
-  return both >= 2 && both / Math.min(x.size, y.size) >= share;
+  return both >= 2 && both / Math.min(x.size, y.size) >= 0.5;
 }
 
 /** Stops for one room, or for a floor inspected as one space. */
@@ -757,10 +757,8 @@ export function buildGuideSteps(
     for (const n of all) {
       if (!components.includes(n.component) || placed.has(n.finding.title)) continue;
       if (!onThisFixture(label, n.finding) || (kind && !fits(n.component, n.finding, kind))) continue;
-      if (n.finding.fromProject) {
-        // A project's file often words a usual note its own way
-        if (all.some((x) => !x.finding.fromProject && sameMeaning(x.finding.title, n.finding.title, 0.5))) continue;
-      } else if ([...notes, ...more].some((x) => sameMeaning(x.finding.title, n.finding.title))) continue;
+      // A project's file often words a usual note its own way: the library's wording is enough
+      if (n.finding.fromProject && all.some((x) => !x.finding.fromProject && sameMeaning(x.finding.title, n.finding.title))) continue;
       // The client project's own notes are the reason for this visit: in sight, after the usual ones
       (n.finding.fromProject ? notes : more).push(n);
     }
