@@ -389,6 +389,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   const [folds, setFolds] = useState<Map<string, boolean>>(new Map()); // folded or opened by hand
   const [act, setAct] = useState<string | null>(null);
   const [notesSel, setNotesSel] = useState<Set<string>>(new Set());
+  const [cross, setCross] = useState<{ id: string; at: number } | null>(null); // moved to another note
   const [photosSel, setPhotosSel] = useState<Set<PhotoKey>>(new Set());
   const [w, setW] = useState<Viewing | null>(null);
   const [wText, setWText] = useState('');
@@ -636,9 +637,11 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   const deletePhotos = (list: PhotoKey[] = [...photosSel]) => {
     const keys = list.filter((k) => !isTrashKey(k));
     if (!keys.length) return;
+    const was = w ? here() : null;
     commit(removePhotos(live.current, keys));
     setPhotosSel(new Set());
     say(`انحذف: ${nPhotos(keys.length)}`, true);
+    if (was) openAfter(was, false);
   };
   const restore = (keys: PhotoKey[]) => {
     const homes = new Set(
@@ -728,7 +731,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
       return;
     }
     if (!w) setUp(false);
-    setPhotosSel(new Set());
+    setCross(w && w.noteId !== noteId ? { id: noteId, at: Date.now() } : w ? cross : null);
     setWText('');
     setW({
       noteId,
@@ -804,6 +807,18 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     say(writing ? 'ما بقى شي يحتاج كتابة' : 'خلصت، ما بقى شي ينتظرك هنا');
   };
   const trashKeys = () => live.current.trash.flatMap((t) => t.photos.map((p) => photoKey(TRASH + t.note.id, p.id)));
+  /** The note an arrow would leave to; undefined while the next photo is still in this one. */
+  const noteAcross = (d: 1 | -1): DefectItem | undefined => {
+    if (!w || isTrashKey(w.noteId)) return undefined;
+    const ids = photosOf(w.noteId).map((p) => p.id);
+    if (ids[ids.indexOf(w.photoId) + d]) return undefined;
+    if (w.back && photosOf(w.back.noteId).length) return byId(w.back.noteId);
+    const at = numOf(w.noteId);
+    const others = live.current.notes.filter(
+      (n) => getDefectPhotos(n).length > 0 && passes(n, f) && (d < 0 || !w.write || isUnwritten(n))
+    );
+    return d > 0 ? others.find((x) => numOf(x.id) > at) : [...others].reverse().find((x) => numOf(x.id) < at);
+  };
   const step = (d: 1 | -1) => {
     if (!w) return;
     if (leave()) {
@@ -823,11 +838,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
       return;
     }
     if (goBack()) return;
-    const at = numOf(w.noteId);
-    const others = live.current.notes.filter(
-      (n) => getDefectPhotos(n).length > 0 && passes(n, f) && (d < 0 || !w.write || isUnwritten(n))
-    );
-    const n = d > 0 ? others.find((x) => numOf(x.id) > at) : [...others].reverse().find((x) => numOf(x.id) < at);
+    const n = noteAcross(d);
     if (!n) return;
     const next = getDefectPhotos(n);
     look(n.id, next[d > 0 ? 0 : next.length - 1].id);
@@ -835,6 +846,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   /** The photo left its note: opens the one after it. */
   const openAfter = (was: { noteId: string; photoId: string; ids: string[]; num: number }, one: boolean) => {
     const left = photosOf(was.noteId).map((p) => p.id);
+    if (left.includes(was.photoId)) return; // others went, this one is still open
     if (left.length) {
       const i = was.ids.indexOf(was.photoId);
       const z = was.ids.slice(i + 1).find((x) => left.includes(x)) || left[0];
@@ -1163,7 +1175,10 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
         e.preventDefault();
         step(e.key === 'ArrowLeft' ? 1 : -1);
       }
-      if (e.key === 'Delete' && !typing) deleteOpen();
+      if (e.key === 'Delete' && !typing) {
+        if (photosSel.size) deletePhotos();
+        else deleteOpen();
+      }
       return;
     }
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && act) {
@@ -1240,12 +1255,12 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   useEffect(() => onSelectPhotos?.(photosSel), [photosSel, onSelectPhotos]);
   useEffect(() => {
     // Photos that left their note, from here or from the cards, are no longer selected
-    if (solo) setPhotosSel((x) => {
+    setPhotosSel((x) => {
       const left = [...x].filter((k) => photosOf(splitKey(k)[0]).some((p) => p.id === splitKey(k)[1]));
       return left.length === x.size ? x : new Set(left);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [solo, notes]);
+  }, [notes, trash]);
 
   // ---------- Shared pieces ----------
   const tabsRow = (cur: PickerTab | '', onPick: (t: PickerTab) => void) => (
@@ -1994,6 +2009,10 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   if (w && wPhoto && (wNote || wTrash)) {
     const src = wNote || wTrash!.note;
     const place = photoLocation(src, wPhoto);
+    const toPrev = noteAcross(-1);
+    const toNext = noteAcross(1);
+    const wKey = photoKey(w.noteId, w.photoId);
+    const wOn = photosSel.has(wKey);
     const also = notes.filter((n) => n.id !== w.noteId && getDefectPhotos(n).some((p) => p.id === w.photoId));
     const left = w.write ? notes.filter(isUnwritten).length : 0;
     const home = wTrash ? trashHome(state, wTrash.note.id) : undefined;
@@ -2004,45 +2023,110 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
             <OfficeImage key={w.photoId} photo={wPhoto} workspaceId={workspace.id} reportId={report.id} eager />
           </OfficeZoom>
           <span>{formatLocationLabel(place.floor, place.room)}</span>
+          {cross?.id === w.noteId && wNote && (
+            <div key={cross.at} className={`cr ${TAB_CLASS[noteTab(wNote)]}`} role="status">
+              <small>انتقلت إلى ملاحظة ثانية</small>
+              <b>
+                {nums.get(w.noteId)}. {noteTitle(wNote)}
+              </b>
+            </div>
+          )}
           <button type="button" className="q" aria-label="إغلاق" onClick={closeView}>
             <X className="i" aria-hidden="true" />
           </button>
-          <button type="button" className="p" aria-label="الصورة السابقة" onClick={() => step(-1)}>
+          <button
+            type="button"
+            className={`p${toPrev ? ` to ${TAB_CLASS[noteTab(toPrev)]}` : ''}`}
+            aria-label={toPrev ? `إلى ملاحظة ${nums.get(toPrev.id)}` : 'الصورة السابقة'}
+            onClick={() => step(-1)}
+          >
             <ChevronRight className="i" aria-hidden="true" />
+            {toPrev && <small>ملاحظة {nums.get(toPrev.id)}</small>}
           </button>
-          <button type="button" className="x" aria-label="الصورة التالية" onClick={() => step(1)}>
+          <button
+            type="button"
+            className={`x${toNext ? ` to ${TAB_CLASS[noteTab(toNext)]}` : ''}`}
+            aria-label={toNext ? `إلى ملاحظة ${nums.get(toNext.id)}` : 'الصورة التالية'}
+            onClick={() => step(1)}
+          >
             <ChevronLeft className="i" aria-hidden="true" />
+            {toNext && <small>ملاحظة {nums.get(toNext.id)}</small>}
+          </button>
+          <button
+            type="button"
+            className={`se${wOn ? ' on' : ''}`}
+            aria-pressed={wOn}
+            onClick={() => setPhotosSel((x) => toggleSet(x, wKey))}
+          >
+            <Check className="i" aria-hidden="true" />
+            {wOn ? 'محددة' : 'تحديد'}
           </button>
           <div className="ia">
-            <button type="button" onClick={() => copyPhoto(wPhoto)}>
-              <Copy className="i" aria-hidden="true" />
-              نسخ
-            </button>
-            <button
-              type="button"
-              onClick={() => setPick({ keys: [photoKey(w.noteId, w.photoId)], copy: false, q: '' })}
-            >
-              <FolderInput className="i" aria-hidden="true" />
-              نقل
-            </button>
-            {!wTrash && (
+            {photosSel.size > 0 ? (
               <>
-                {wNote && !isUnwritten(wNote) && (
-                  <button type="button" onClick={() => newNote([photoKey(w.noteId, w.photoId)], true)}>
-                    <Plus className="i" aria-hidden="true" />
-                    ملاحظة ثانية
+                <b>{nPhotos(photosSel.size)}</b>
+                {wTrash ? (
+                  <button
+                    type="button"
+                    className="go"
+                    onClick={() => {
+                      const was = here();
+                      restore([...photosSel]);
+                      openAfter(was, false);
+                    }}
+                  >
+                    <Undo2 className="i" aria-hidden="true" />
+                    استرجاع
+                  </button>
+                ) : null}
+                <button type="button" className={wTrash ? '' : 'go'} onClick={() => setPick({ keys: [...photosSel], copy: false, q: '' })}>
+                  <FolderInput className="i" aria-hidden="true" />
+                  نقل
+                </button>
+                {!wTrash && (
+                  <button type="button" className="d" onClick={() => deletePhotos()}>
+                    <Trash2 className="i" aria-hidden="true" />
+                    حذف
                   </button>
                 )}
-                <button type="button" className="d" onClick={deleteOpen}>
-                  <Trash2 className="i" aria-hidden="true" />
-                  حذف
+                <button type="button" onClick={() => setPhotosSel(new Set())}>
+                  <X className="i" aria-hidden="true" />
+                  إلغاء التحديد
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" onClick={() => copyPhoto(wPhoto)}>
+                  <Copy className="i" aria-hidden="true" />
+                  نسخ
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPick({ keys: [photoKey(w.noteId, w.photoId)], copy: false, q: '' })}
+                >
+                  <FolderInput className="i" aria-hidden="true" />
+                  نقل
+                </button>
+                {!wTrash && (
+                  <>
+                    {wNote && !isUnwritten(wNote) && (
+                      <button type="button" onClick={() => newNote([photoKey(w.noteId, w.photoId)], true)}>
+                        <Plus className="i" aria-hidden="true" />
+                        ملاحظة ثانية
+                      </button>
+                    )}
+                    <button type="button" className="d" onClick={deleteOpen}>
+                      <Trash2 className="i" aria-hidden="true" />
+                      حذف
+                    </button>
+                  </>
+                )}
+                <button type="button" disabled={!historySize} onClick={() => undoLast()}>
+                  <Undo2 className="i" aria-hidden="true" />
+                  تراجع
                 </button>
               </>
             )}
-            <button type="button" disabled={!historySize} onClick={() => undoLast()}>
-              <Undo2 className="i" aria-hidden="true" />
-              تراجع
-            </button>
           </div>
         </div>
         <div
@@ -2088,7 +2172,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
                 {wPhotos.map((p) => (
                   <div
                     key={p.id}
-                    className={`ph${p.id === w.photoId ? ' cur' : ''}`}
+                    className={`ph${p.id === w.photoId ? ' cur' : ''}${photosSel.has(photoKey(w.noteId, p.id)) ? ' on' : ''}`}
                     style={{ '--r': 0.75 } as React.CSSProperties}
                     role="button"
                     tabIndex={-1}

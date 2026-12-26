@@ -132,6 +132,7 @@ import { PhotoMarkupModal } from './PhotoMarkupModal';
 import { QRCodeBox } from './QRCodeBox';
 import { ReportPdfPreviewModal } from './ReportPdfPreviewModal';
 import { CardAiBox } from './office/CardAiBox';
+import { CARD_PHOTO_SIZES, CardPhotoPager, CardPhotoSizePicker, readCardPhotoSize } from './office/CardPhotoPager';
 import { applyAiReply, isUnwritten, noteComponent, noteTitle, photoKey, PhotoKey } from '../lib/officeNotes';
 import { useOnlineStatus } from '../hooks/usePWA';
 import { defectLocationLabel, defectLocations, photoLocation, photoLocationLabel, uniqueLocations } from '../lib/defectLocations';
@@ -513,6 +514,10 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   const [mergePreviewItems, setMergePreviewItems] = useState<DefectItem[] | null>(null);
   // The photos page's own tools, working over the cards: open, select, move, copy, delete and undo
   const photoTools = useRef<OfficeTools | null>(null);
+  // The photo on show in the open card, and how big the cards' photos are
+  const [cardPhoto, setCardPhoto] = useState<{ id: string; at: number }>({ id: '', at: 0 });
+  const [cardPhotoSize, setCardPhotoSize] = useState(readCardPhotoSize);
+  const photoSize = CARD_PHOTO_SIZES[cardPhotoSize];
   const [selectedPhotos, setSelectedPhotos] = useState<Set<PhotoKey>>(new Set());
   // Drag a photo onto another note card to move it there
   const [dragPhoto, setDragPhoto] = useState<{ sourceId: string; photoId: string } | null>(null);
@@ -520,8 +525,6 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   const [showBulkAssign, setShowBulkAssign] = useState(false);
   const [bulkAssignField, setBulkAssignField] = useState<'section' | 'actionType' | 'findingType' | 'room'>('section');
   const [bulkAssignValue, setBulkAssignValue] = useState<string>(SECTIONS[0]);
-  // «تجاهل» is saved on the report so ignored suggestions don't come back after a reload.
-  // The key holds the note ids: a new similar note brings the suggestion back on purpose.
   const [rotatingPhotoKey, setRotatingPhotoKey] = useState<string | null>(null);
   // Full-screen photo lightbox state
   const [lightboxState, setLightboxState] = useState<{
@@ -2610,6 +2613,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <CardPhotoSizePicker value={cardPhotoSize} onChange={setCardPhotoSize} />
                   <button
                     type="button"
                     disabled={defects.length === 0}
@@ -3277,6 +3281,8 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                     const sec = getDefectSection(defect);
                     const defectPhotos = getDefectPhotos(defect);
                     const primaryPhoto = defectPhotos[0];
+                    const shownAt = cardPhoto.id === defect.id ? Math.min(cardPhoto.at, defectPhotos.length - 1) : 0;
+                    const shownPhoto = defectPhotos[shownAt] || primaryPhoto;
                     const defectRoomSpace = getRoomSpaceType(defect.floor, defect.room);
                     const roomComps = getComponentsForSpaceType(notesLibrary, defectRoomSpace);
                     const otherComps = allLibraryComponents.filter((c) => !roomComps.includes(c));
@@ -3393,7 +3399,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                 }
                               }}
                               title={defectPhotos.length > 0 ? 'اضغط لتكبير الصورة' : undefined}
-                              className={`relative w-14 h-11 rounded-xl overflow-hidden border border-[#E2E8F0] bg-[#F1F4F6] shrink-0 ${
+                              className={`relative ${photoSize.folded} rounded-xl overflow-hidden border border-[#E2E8F0] bg-[#F1F4F6] shrink-0 ${
                                 defectPhotos.length > 0 ? 'cursor-zoom-in hover:opacity-90' : ''
                               }`}
                             >
@@ -3530,37 +3536,43 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                             {/* Two-Column Layout on >=1280px (RTL: First Child = Right 40%, Second Child = Left 60%) */}
                             <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
                               {/* RIGHT COLUMN (40%): Fixed 220px Main Photo + Thumbnails Row + Single-Row Action Buttons */}
-                              <div className="xl:col-span-5 space-y-2">
+                              <div className={`${photoSize.col} space-y-2`}>
                                 {primaryPhoto ? (
                                   <>
                                     <div
                                       draggable={defects.length > 1}
                                       onDragStart={(e) => {
                                         e.dataTransfer.effectAllowed = 'copyMove';
-                                        e.dataTransfer.setData('text/plain', primaryPhoto.id);
-                                        setDragPhoto({ sourceId: defect.id, photoId: primaryPhoto.id });
+                                        e.dataTransfer.setData('text/plain', shownPhoto.id);
+                                        setDragPhoto({ sourceId: defect.id, photoId: shownPhoto.id });
                                       }}
                                       onDragEnd={() => {
                                         setDragPhoto(null);
                                         setPhotoDropTargetId(null);
                                       }}
-                                      className="relative group h-[220px] w-full rounded-xl overflow-hidden border border-[#E2E8F0] bg-[#F1F3F5] flex items-center justify-center"
+                                      className={`relative group ${photoSize.photo} w-full rounded-xl overflow-hidden border border-[#E2E8F0] bg-[#F1F3F5] flex items-center justify-center`}
                                     >
-                                      <AnnotatedImage
-                                        photoUrl={primaryPhoto.url}
-                                        photoId={primaryPhoto.id}
-                                        annotations={defect.annotations}
-                                        alt={defect.title}
-                                        fit="contain"
-                                        workspaceId={workspace.id}
-                                        reportId={report.id}
-                                        onClick={() => openDefectPhoto(defect, 0)}
-                                        className="w-full h-full [&_img]:max-h-full [&_img]:w-full [&_img]:h-full cursor-zoom-in"
-                                      />
+                                      <CardPhotoPager
+                                        count={defectPhotos.length}
+                                        index={shownAt}
+                                        onIndex={(at) => setCardPhoto({ id: defect.id, at })}
+                                      >
+                                        <AnnotatedImage
+                                          photoUrl={shownPhoto.url}
+                                          photoId={shownPhoto.id}
+                                          annotations={shownAt === 0 ? defect.annotations : undefined}
+                                          alt={defect.title}
+                                          fit="contain"
+                                          workspaceId={workspace.id}
+                                          reportId={report.id}
+                                          onClick={() => openDefectPhoto(defect, shownAt)}
+                                          className="w-full h-full [&_img]:max-h-full [&_img]:w-full [&_img]:h-full cursor-zoom-in"
+                                        />
+                                      </CardPhotoPager>
                                       <span className="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/65 text-white text-[10px] font-mono">
-                                        {defectPhotos.length} صورة
+                                        {defectPhotos.length > 1 ? `${shownAt + 1} من ${defectPhotos.length}` : 'صورة وحدة'}
                                       </span>
-                                      {photoCheck(defect, primaryPhoto, 'w-7 h-7 m-1')}
+                                      {photoCheck(defect, shownPhoto, 'w-7 h-7 m-1')}
                                     </div>
 
                                     {defectPhotos.length > 1 && (
@@ -3578,8 +3590,8 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                               setDragPhoto(null);
                                               setPhotoDropTargetId(null);
                                             }}
-                                            className={`relative w-14 h-12 rounded-lg overflow-hidden border shrink-0 group ${
-                                              pIdx === 0
+                                            className={`relative ${photoSize.thumb} rounded-lg overflow-hidden border shrink-0 group ${
+                                              pIdx === shownAt
                                                 ? 'border-[#0F5C4D] ring-1 ring-[#0F5C4D]'
                                                 : 'border-[#E2E8F0]'
                                             }`}
@@ -3591,8 +3603,12 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                               alt={`صورة ${pIdx + 1}`}
                                               workspaceId={workspace.id}
                                               reportId={report.id}
-                                              onClick={() => openDefectPhoto(defect, pIdx)}
-                                              className="w-full h-full cursor-zoom-in"
+                                              onClick={() => 
+                                                selectedPhotos.size
+                                                  ? photoTools.current?.toggle(photoKey(defect.id, ph.id))
+                                                  : setCardPhoto({ id: defect.id, at: pIdx })
+                                              }
+                                              className="w-full h-full cursor-pointer"
                                             />
                                             {photoCheck(defect, ph, 'w-5 h-5')}
                                             {pIdx > 0 && (
@@ -3633,11 +3649,11 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                       <button
                                         type="button"
                                         disabled={rotatingPhotoKey !== null}
-                                        onClick={() => handleRotateDefectPhoto(defect, primaryPhoto)}
+                                        onClick={() => handleRotateDefectPhoto(defect, shownPhoto)}
                                         className="flex items-center gap-1 px-2 py-1 rounded-lg border border-[#CBD5E1] bg-white hover:border-[#0F5C4D] text-[#334155] text-[11px] font-medium disabled:opacity-50"
                                         title="تدوير الصورة 90 درجة"
                                       >
-                                        {rotatingPhotoKey === `${defect.id}:${primaryPhoto.id}` ? (
+                                        {rotatingPhotoKey === `${defect.id}:${shownPhoto.id}` ? (
                                           <Loader2 className="w-3 h-3 animate-spin" />
                                         ) : (
                                           <RotateCw className="w-3 h-3" />
@@ -3647,7 +3663,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                       {defects.length > 1 && (
                                         <button
                                           type="button"
-                                          onClick={() => photoTools.current?.pick([photoKey(defect.id, primaryPhoto.id)])}
+                                          onClick={() => photoTools.current?.pick([photoKey(defect.id, shownPhoto.id)])}
                                           className="flex items-center gap-1 px-2 py-1 rounded-lg border border-[#CBD5E1] bg-white hover:border-[#0F5C4D] text-[#334155] text-[11px] font-medium"
                                           title="نقل الصورة إلى ملاحظة أخرى"
                                         >
@@ -3657,21 +3673,36 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                       )}
                                       <button
                                         type="button"
-                                        onClick={() => photoTools.current?.copy(primaryPhoto)}
+                                        onClick={() => photoTools.current?.copy(shownPhoto)}
                                         className="flex items-center gap-1 px-2 py-1 rounded-lg border border-[#CBD5E1] bg-white hover:border-[#0F5C4D] text-[#334155] text-[11px] font-medium"
                                         title="نسخ الصورة للصقها في الذكاء أو غيره"
                                       >
                                         <Copy className="w-3 h-3" />
                                         <span>نسخ</span>
                                       </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setMarkupDefectId(defect.id)}
-                                        className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#0F172A] text-white text-[11px] font-medium hover:bg-[#1E293B]"
-                                      >
-                                        <PenTool className="w-3 h-3" />
-                                        <span>تأشير ({defect.annotations?.length || 0})</span>
-                                      </button>
+                                      {shownAt === 0 ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => setMarkupDefectId(defect.id)}
+                                          className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#0F172A] text-white text-[11px] font-medium hover:bg-[#1E293B]"
+                                        >
+                                          <PenTool className="w-3 h-3" />
+                                          <span>تأشير ({defect.annotations?.length || 0})</span>
+                                        </button>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            void handleSetPrimaryDefectPhoto(defect, shownPhoto.id);
+                                            setCardPhoto({ id: defect.id, at: 0 });
+                                          }}
+                                          className="flex items-center gap-1 px-2 py-1 rounded-lg border border-[#CBD5E1] bg-white hover:border-[#0F5C4D] text-[#334155] text-[11px] font-medium"
+                                          title="التأشير يكون على الصورة الرئيسية"
+                                        >
+                                          <Star className="w-3 h-3" />
+                                          <span>خلها الرئيسية</span>
+                                        </button>
+                                      )}
                                       <button
                                         type="button"
                                         onClick={() => defectPhotoInputRef.current?.click()}
@@ -3680,6 +3711,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                         <Plus className="w-3 h-3" />
                                         <span>إضافة صور</span>
                                       </button>
+                                      <CardPhotoSizePicker value={cardPhotoSize} onChange={setCardPhotoSize} />
                                     </div>
                                   </>
                                 ) : (
@@ -3763,7 +3795,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                               </div>
 
                               {/* LEFT COLUMN (60%): 4 Compact Rows */}
-                              <div className="xl:col-span-7 space-y-2.5">
+                              <div className={`${photoSize.form} space-y-2.5`}>
                                 {/* Row 1: Floor, Room, Component, Section */}
                                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                                   <div>
