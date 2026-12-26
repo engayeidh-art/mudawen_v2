@@ -36,93 +36,95 @@ function roomKind(room: string, spaceType: SpaceType): RoomKind {
   return 'living';
 }
 
-type Plan = [label: string, components: string[]][];
+/** An item, or part of one: only the notes with one of the `only` words, or without the `not` words. */
+type Pick = string | { c: string; part?: string; only?: string[]; not?: string[] };
+type Plan = [label: string, picks: Pick[]][];
+const itemOf = (p: Pick) => (typeof p === 'string' ? p : p.c);
 
 const POWER = ['المفاتيح والأفياش', 'الإنارة', 'الأسلاك والتمديدات', 'التأريض والحماية'];
+const WALLS: Plan[number] = ['الجدران', ['الجدران']];
+const WINDOWS: Plan[number] = ['النوافذ', ['النوافذ']];
+const DOORS: Plan[number] = ['الأبواب', ['الأبواب']];
 const CEILING_AC: Plan[number] = ['السقف والتكييف', ['الأسقف', 'التكييف']];
+const FLOOR: Plan[number] = ['الأرضيات', ['الأرضيات']];
+const FLOOR_DRAIN: Plan[number] = ['الأرضيات والصفايات', ['الأرضيات', 'الصفايات']];
+const PAVING = ['الإنترلوك'];
 
 /**
  * The walk follows the eye: around the room at eye level (walls, windows, doors, cupboards, sockets),
- * then up, then down to the floor on the way out.
+ * then up, then down to the floor on the way out. Outdoors it follows the feet: from the street in,
+ * and on the roof along the parapet and then across the floor.
  */
 const PLANS: Record<RoomKind, Plan> = {
-  living: [
-    ['الجدران', ['الجدران']],
-    ['النوافذ', ['النوافذ']],
-    ['الأبواب', ['الأبواب']],
-    ['الكهرباء', [...POWER, 'التيار الخفيف']],
-    CEILING_AC,
-    ['الأرضيات', ['الأرضيات']],
-  ],
-  hall: [
-    ['الجدران', ['الجدران']],
-    ['النوافذ', ['النوافذ']],
-    ['الأبواب', ['الأبواب']],
-    ['الكهرباء', [...POWER, 'لوحات التوزيع', 'التيار الخفيف']],
-    CEILING_AC,
-    ['الأرضيات', ['الأرضيات']],
-  ],
+  living: [WALLS, WINDOWS, DOORS, ['الكهرباء', [...POWER, 'التيار الخفيف']], CEILING_AC, FLOOR],
+  hall: [WALLS, WINDOWS, DOORS, ['الكهرباء', [...POWER, 'لوحات التوزيع', 'التيار الخفيف']], CEILING_AC, FLOOR],
   bedroom: [
-    ['الجدران', ['الجدران']],
-    ['النوافذ', ['النوافذ']],
-    ['الأبواب', ['الأبواب']],
+    WALLS,
+    WINDOWS,
+    DOORS,
     ['الدواليب', ['الدواليب']],
     ['الكهرباء', [...POWER, 'التيار الخفيف']],
     CEILING_AC,
-    ['الأرضيات', ['الأرضيات']],
+    FLOOR,
   ],
-  stairs: [
-    ['الجدران', ['الجدران']],
-    ['النوافذ', ['النوافذ']],
-    ['الكهرباء', [...POWER, 'لوحات التوزيع']],
-    ['السقف', ['الأسقف']],
-    ['الدرج', ['الدرج']],
-  ],
+  stairs: [WALLS, WINDOWS, ['الكهرباء', [...POWER, 'لوحات التوزيع']], ['السقف', ['الأسقف']], ['الدرج', ['الدرج']]],
   bath: [
-    ['الجدران', ['الجدران']],
-    ['النوافذ', ['النوافذ']],
-    ['الأبواب', ['الأبواب']],
-    ['الأدوات الصحية', ['الأدوات الصحية']],
+    WALLS,
+    WINDOWS,
+    DOORS,
+    ['المغسلة', [{ c: 'الأدوات الصحية', part: 'المغسلة' }]],
+    ['المرحاض والشطاف', [{ c: 'الأدوات الصحية', part: 'المرحاض' }]],
+    ['الدش', [{ c: 'الأدوات الصحية', part: 'الدش' }]],
     ['المياه والسخان', ['شبكة المياه والتغذية', 'السخانات']],
     ['الكهرباء', POWER],
     ['السقف والشفاط', ['الأسقف', 'الشفاط']],
-    ['الأرضيات والصفايات', ['الأرضيات', 'الصفايات']],
+    FLOOR_DRAIN,
   ],
   kitchen: [
-    ['الجدران', ['الجدران']],
-    ['النوافذ', ['النوافذ']],
-    ['الأبواب', ['الأبواب']],
-    ['الدواليب', ['الدواليب']],
-    ['المغسلة والمياه', ['الأدوات الصحية', 'شبكة المياه والتغذية', 'السخانات']],
+    WALLS,
+    WINDOWS,
+    DOORS,
+    ['الدواليب والرخام', ['الدواليب']],
+    ['المغسلة والمياه', [{ c: 'الأدوات الصحية', part: 'المغسلة' }, 'شبكة المياه والتغذية', 'السخانات']],
     ['الكهرباء', [...POWER, 'لوحات التوزيع']],
     ['السقف والتكييف', ['الأسقف', 'التكييف', 'الشفاط']],
-    ['الأرضيات والصفايات', ['الأرضيات', 'الصفايات']],
+    FLOOR_DRAIN,
   ],
   laundry: [
-    ['الجدران', ['الجدران']],
-    ['النوافذ', ['النوافذ']],
-    ['الأبواب', ['الأبواب']],
-    ['المغسلة والمياه', ['الأدوات الصحية', 'شبكة المياه والتغذية', 'السخانات']],
+    WALLS,
+    WINDOWS,
+    DOORS,
+    ['المغسلة والمياه', [{ c: 'الأدوات الصحية', part: 'المغسلة' }, 'شبكة المياه والتغذية', 'السخانات']],
     ['الكهرباء', [...POWER, 'لوحات التوزيع']],
     ['السقف والشفاط', ['الأسقف', 'التكييف', 'الشفاط']],
-    ['الأرضيات والصفايات', ['الأرضيات', 'الصفايات']],
+    FLOOR_DRAIN,
   ],
   site: [
-    ['الواجهات والأسوار', ['الواجهات', 'الجدران']],
-    ['الأبواب والبوابات', ['الأبواب']],
-    ['الكهرباء', [...POWER, 'لوحات التوزيع', 'التيار الخفيف']],
-    ['الخزان والمضخة', ['الخزانات', 'المضخات']],
-    ['المياه والصفايات', ['شبكة المياه والتغذية', 'الصفايات']],
-    ['الأرضيات', ['الأرضيات']],
+    ['الواجهة', [{ c: 'الواجهات', not: PAVING }, 'النوافذ']],
+    ['السور', ['الجدران']],
+    ['العدادات والتأريض', ['العدادات والتأريض', 'لوحات التوزيع']],
+    ['البوابة الخارجية', ['الأبواب', { c: 'التيار الخفيف', only: ['الاتصال الداخلي'] }]],
+    ['باب الكراج', ['باب الكراج']],
+    ['موقف السيارة', ['موقف السيارة']],
+    ['أرضيات الحوش', [{ c: 'الواجهات', only: PAVING }, 'الأرضيات', 'الصفايات']],
+    ['منطقة الزراعة', ['منطقة الزراعة']],
+    ['الخزان والمضخة', ['الخزانات', 'المضخات', 'شبكة المياه والتغذية']],
+    ['البيارة وغرف التفتيش', ['البيارة وغرف التفتيش']],
+    ['كهرباء الحوش', [...POWER, { c: 'التيار الخفيف', not: ['الاتصال الداخلي'] }]],
+    ['التكييف الخارجي', ['التكييف']],
   ],
   roof: [
-    ['الجدران والدروة', ['الجدران', 'الواجهات']],
-    ['الأبواب', ['الأبواب']],
-    ['الخزان والمضخة', ['الخزانات', 'المضخات']],
+    ['باب السطح', ['الأبواب']],
+    ['سترة السطح', ['سترة السطح']],
+    ['جدران السطح', ['الجدران', { c: 'الواجهات', not: PAVING }]],
+    ['أرضية السطح والعزل', ['الأرضيات']],
+    ['تصريف الأمطار', ['الصفايات']],
+    ['المواسير والتهوية', ['مواسير السطح والتهوية', 'الشفاط']],
+    ['الخزان العلوي والمضخة', ['الخزانات', 'المضخات']],
     ['المياه والسخان', ['شبكة المياه والتغذية', 'السخانات']],
-    ['التكييف', ['التكييف']],
-    ['الكهرباء', [...POWER, 'لوحات التوزيع']],
-    ['الأرضيات والصفايات', ['الأرضيات', 'الصفايات']],
+    ['التكييف الخارجي', ['التكييف']],
+    ['كهرباء السطح', [...POWER, 'لوحات التوزيع']],
+    ['المظلة والسلم', ['مظلة السطح وسلمه']],
   ],
 };
 
@@ -135,6 +137,7 @@ const ONLY_IN: [words: string[], kinds: RoomKind[]][] = [
   [['الإنترلوك', 'منهل', 'عداد المياه', 'الخزان الأرضي', 'تسليح الخزان', 'محبس الزراعة'], ['site']],
   [['الخزان العلوي', 'أرضية السطح', 'بلاط السطح'], ['roof']],
   [['وحدة التكييف الخارجية', 'عزل مواسير التكييف'], ['site', 'roof']],
+  [['لأبواب دورات المياه'], ['bath']],
 ];
 
 const DRY: RoomKind[] = ['living', 'hall', 'bedroom', 'stairs'];
@@ -155,14 +158,38 @@ const HIDE: [component: string, kinds: RoomKind[], words: string[]][] = [
   ['التأريض والحماية', ['living', 'bedroom', 'bath'], ['قاطع تسرب']],
   ['شبكة المياه والتغذية', WET, ['عزل مواسير']],
   ['التكييف', OUT, ['فراغ حول', 'تبريد']],
+  ['الجدران', ['roof'], ['سور']],
+  // From outside, only what the facade shows of the windows
+  ['النوافذ', ['site'], ['الحشرات', 'صعوبة', 'إحكام', 'الجلدة', 'انثناء']],
+  ['الشفاط', ['roof'], ['ضوضاء', 'دهان']],
+  ['لوحات التوزيع', ['site', 'roof'], ['سعات']],
 ];
 
 function fits(component: string, finding: LibraryFindingItem, kind: RoomKind): boolean {
+  if (finding.where) return finding.where.includes(kind);
   const title = normalizeArabicSearch(finding.title);
   return (
     ONLY_IN.every(([words, kinds]) => kinds.includes(kind) || !has(title, words)) &&
     HIDE.every(([c, kinds, words]) => c !== component || !kinds.includes(kind) || !has(title, words))
   );
+}
+
+/** Sanitary notes that name one fixture; the rest («عدم الثبات»، «تسرب»…) suit every fixture. */
+const PARTS: Record<string, string[]> = {
+  المغسلة: ['المغسلة', 'الفائض'],
+  المرحاض: ['المرحاض', 'الشطاف', 'السيفون'],
+  الدش: ['الدش', 'الشاور', 'حوض الاستحمام'],
+};
+
+function picked(pick: Pick, finding: LibraryFindingItem): boolean {
+  if (typeof pick === 'string') return true;
+  const title = normalizeArabicSearch(finding.title);
+  if (pick.only && !has(title, pick.only)) return false;
+  if (pick.not && has(title, pick.not)) return false;
+  if (!pick.part) return true;
+  if (finding.part) return finding.part === pick.part;
+  const named = Object.keys(PARTS).filter((k) => has(title, PARTS[k]));
+  return named.length === 0 || named.includes(pick.part);
 }
 
 /** Notes about tile come first on a tiled wall: they are what the engineer looks for there. */
@@ -180,7 +207,9 @@ export function buildGuideSteps(
   spaceType: SpaceType,
   wholeFloor: boolean
 ): GuideStep[] {
-  const kind = wholeFloor ? null : roomKind(room, spaceType);
+  // «الموقع العام» and «السطح» are one space each in every report, so they keep their own walk
+  const outdoor = spaceType === 'الموقع العام' || spaceType === 'السطح';
+  const kind = wholeFloor && !outdoor ? null : roomKind(room, spaceType);
   const all = getAllLibraryComponentNames(library);
   const plan: Plan = kind
     ? [...PLANS[kind]]
@@ -193,17 +222,18 @@ export function buildGuideSteps(
         ['الخزان والمضخة', ['الخزانات', 'المضخات']],
         ['الواجهات', ['الواجهات']],
       ];
-  const known = new Set(Object.values(PLANS).flatMap((p) => p.flatMap(([, comps]) => comps)));
+  const known = new Set(Object.values(PLANS).flatMap((p) => p.flatMap(([, picks]) => picks.map(itemOf))));
   const here = new Set(wholeFloor ? all : getComponentsForSpaceType(library, spaceType));
   for (const c of all) if (!known.has(c) && here.has(c)) plan.push([c, [c]]);
 
   const steps: GuideStep[] = [];
   for (const [label, wanted] of plan) {
     const notes: GuideStep['notes'] = {};
-    for (const c of wanted) {
+    for (const pick of wanted) {
+      const c = itemOf(pick);
       const list = getFindingsForComponent(library, c)
         .map((finding, idx) => ({ finding, idx }))
-        .filter(({ finding }) => !kind || fits(c, finding, kind));
+        .filter(({ finding }) => picked(pick, finding) && (!kind || fits(c, finding, kind)));
       const first = (kind && FIRST[kind]?.[c]) || [];
       const rank = (f: LibraryFindingItem) => (has(normalizeArabicSearch(f.title), first) ? 0 : 1);
       list.sort((a, b) => rank(a.finding) - rank(b.finding) || a.idx - b.idx);
@@ -222,7 +252,7 @@ export interface GuideProgress {
 }
 
 // v2: the stops changed order, so progress counted on the old ones no longer means the same
-const key = (reportId: string) => `mudawwin_guide2_${reportId}`;
+const key = (reportId: string) => `mudawwin_guide3_${reportId}`;
 
 export function readGuide(reportId: string): GuideProgress {
   try {

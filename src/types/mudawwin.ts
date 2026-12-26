@@ -52,6 +52,9 @@ export interface LibraryFindingItem {
   reference?: string;
   /** Comes from the linked client project's file, not from the built-in library (never stored). */
   fromProject?: boolean;
+  /** Field notes only (never stored): the fixture it is about, and the kinds of room it suits. */
+  part?: string;
+  where?: string[];
 }
 
 export interface LibraryComponentEntry {

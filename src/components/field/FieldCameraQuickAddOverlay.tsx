@@ -457,14 +457,13 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
           guideStep.components.map((comp) => {
             const all = guideStep.notes[comp] || [];
             const wide = (f: LibraryFindingItem) => all.length <= 3 || findingLabel(f).length > SHORT_LABEL_MAX;
-            // Short ones pair up in two columns first; the stop's own order holds inside each group
-            const items = [...all].sort((a, b) => Number(wide(a.finding)) - Number(wide(b.finding)));
+            const items = all;
             return (
               <div key={comp} className="space-y-2">
                 {guideStep.components.length > 1 && (
                   <div className="pt-1 text-sm font-bold text-[#475569] dark:text-[#CBD5E1]">{comp}</div>
                 )}
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 grid-flow-row-dense gap-2">
                   {items.map(({ finding, idx }) => {
                     const key = `guide::${comp}::${idx}`;
                     const isFlashed = flashedKey === key;

@@ -84,6 +84,7 @@ import {
   updateReportFields,
 } from '../../lib/mudawwinService';
 import { bindQueuedPhotoToDefect } from '../../lib/photoVault';
+import { withFieldNotes } from '../../data/fieldNotes';
 import { photoLocationLabel } from '../../lib/defectLocations';
 import { GuideProgress, buildGuideSteps, readGuide, writeGuide } from '../../lib/fieldGuide';
 import { AnnotatedImage } from '../AnnotatedImage';
@@ -260,7 +261,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   );
   // The linked project's notes show among the library's own, under the same items
   const { library: notesLibrary, rest: pastNotes } = useMemo(
-    () => mergeProjectNotes(baseLibrary, linkedProject),
+    () => mergeProjectNotes(withFieldNotes(baseLibrary), linkedProject),
     [baseLibrary, linkedProject]
   );
 
