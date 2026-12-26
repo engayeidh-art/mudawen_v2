@@ -1412,6 +1412,8 @@ async function handleReportIssue(body, authInfo, env) {
       updatedAt: nowMs,
     };
 
+    delete nextReportData.stage; // an issued report counts as finished
+
     const pubInput = isPlainObject(body?.publicDocPayload) ? resolveSentinels(body.publicDocPayload, nowMs) : {};
     const publicDocData = {
       ...pubInput,
@@ -1645,6 +1647,7 @@ async function handleReportIssue(body, authInfo, env) {
     updatedAt: nowMs,
   };
   delete nextReportData.withdrawnAt;
+  delete nextReportData.stage; // an issued report counts as finished
 
   const ledgerData = {
     workspaceId,

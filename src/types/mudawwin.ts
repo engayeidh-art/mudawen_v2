@@ -223,6 +223,9 @@ export interface EngineerSnapshot {
   officeName?: string;
 }
 
+/** Where the engineer keeps a project: open work, set aside, or finished. Separate from being issued. */
+export type ReportStage = 'active' | 'draft' | 'done';
+
 export interface InspectionReport {
   id: string;
   workspaceId: string;
@@ -269,6 +272,7 @@ export interface InspectionReport {
   reportTextDefaults?: ReportTextDefaults;
   followUpVisits?: FollowUpVisit[];
   photoTrash?: PhotoTrashEntry[];
+  stage?: ReportStage;
   trashedAt?: string; // In «المشاريع المحذوفة» since this time
   withdrawnAt?: string; // Issued, then withdrawn: the client's link and code are closed
   createdAt?: Timestamp | null;

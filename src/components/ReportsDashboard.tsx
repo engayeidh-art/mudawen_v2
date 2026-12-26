@@ -19,18 +19,21 @@ import {
   ClientRecord,
   InspectionReport,
   NotesLibraryData,
+  ReportStage,
   UserProfile,
   Workspace,
 } from '../types/mudawwin';
 import { PROPERTY_TYPES, REPORT_STATUS_META, SAUDI_CITIES } from '../data/sbcCatalog';
-import { ReportStateAction, createInspectionReport, setReportState } from '../lib/mudawwinService';
+import { ReportStateAction, createInspectionReport, setReportState, updateReportFields } from '../lib/mudawwinService';
 import {
   LegacyImportProgress,
   LegacyImportResult,
   LegacyZipValidationError,
   importLegacyMudawwinZip,
 } from '../lib/legacyZipImporter';
+import { STAGES, reportStage } from '../lib/reportStage';
 import { ConfirmDialog } from './ConfirmDialog';
+import { StageFilter, StageTabs } from './StageTabs';
 
 interface ReportsDashboardProps {
   workspace: Workspace;
@@ -56,7 +59,7 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
   onToast,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'draft' | 'published'>('all');
+  const [stageFilter, setStageFilter] = useState<StageFilter>('active');
   const [showNewModal, setShowNewModal] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
@@ -87,11 +90,10 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
   const [importResultWithFailures, setImportResultWithFailures] = useState<LegacyImportResult | null>(null);
   const [importErrorMessage, setImportErrorMessage] = useState<string | null>(null);
 
-  const filteredReports = useMemo(() => {
+  // The search looks everywhere; the tabs then show where its results are
+  const foundReports = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return reports.filter((r) => {
-      if (statusFilter === 'published' && r.status !== 'published') return false;
-      if (statusFilter === 'draft' && r.status === 'published') return false;
       if (!q) return true;
       return (
         r.title.toLowerCase().includes(q) ||
@@ -102,11 +104,12 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
         (r.verifyCode || '').toLowerCase().includes(q)
       );
     });
-  }, [reports, searchQuery, statusFilter]);
+  }, [reports, searchQuery]);
+  const filteredReports = foundReports.filter((r) => stageFilter === 'all' || reportStage(r) === stageFilter);
 
   const metrics = useMemo(() => {
-    const activeCount = reports.filter((r) => r.status !== 'published').length;
-    const publishedCount = reports.filter((r) => r.status === 'published').length;
+    const activeCount = reports.filter((r) => reportStage(r) === 'active').length;
+    const publishedCount = reports.filter((r) => r.status === 'published' && !r.withdrawnAt).length;
     const followUpCount = reports.filter((r) => Boolean(r.followUpDate)).length;
     return { activeCount, publishedCount, followUpCount };
   }, [reports]);
@@ -160,6 +163,15 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
     setCopiedCode(verifyCode);
     onToast('تم نسخ رابط بوابة العميل');
     setTimeout(() => setCopiedCode(null), 2000);
+  };
+
+  const moveTo = async (report: InspectionReport, stage: ReportStage) => {
+    try {
+      await updateReportFields(workspace.id, report.id, { stage });
+      onToast(`نُقل «${report.title}» إلى: ${STAGES.find((x) => x.id === stage)!.tab}`);
+    } catch {
+      onToast('تعذر نقل المشروع. تحقق من الاتصال وأعد المحاولة.');
+    }
   };
 
   const [withdrawing, setWithdrawing] = useState<InspectionReport | null>(null);
@@ -286,9 +298,9 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
       {/* 4-Column Tabular KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-[#E2E8F0] rounded-xl p-5">
-          <div className="text-xs text-[#64748B] mb-2">التقارير النشطة</div>
+          <div className="text-xs text-[#64748B] mb-2">المشاريع القائمة</div>
           <div className="text-2xl font-mono font-semibold tabular-nums text-[#0F172A]">{metrics.activeCount}</div>
-          <div className="text-xs text-[#64748B] mt-1">مسودات وقيد الإعداد</div>
+          <div className="text-xs text-[#64748B] mt-1">مفتوحة وقيد العمل</div>
         </div>
         <div className="bg-white border border-[#E2E8F0] rounded-xl p-5">
           <div className="text-xs text-[#64748B] mb-2">التقارير الصادرة</div>
@@ -318,28 +330,7 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
       {/* Filter & Search Bar */}
       <div className="bg-white border border-[#E2E8F0] rounded-2xl overflow-hidden">
         <div className="p-4 border-b border-[#E2E8F0] flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-1 p-1 bg-[#F1F4F6] rounded-xl overflow-x-auto">
-            {(
-              [
-                { id: 'all', label: 'الكل' },
-                { id: 'draft', label: 'مسودة' },
-                { id: 'published', label: 'صادر للعميل' },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setStatusFilter(tab.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  statusFilter === tab.id
-                    ? 'bg-white text-[#0F172A] shadow-xs'
-                    : 'text-[#475569] hover:text-[#0F172A]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+          <StageTabs reports={foundReports} value={stageFilter} onChange={setStageFilter} />
 
           <div className="relative w-full sm:w-72">
             <Search className="w-4 h-4 text-[#94A3B8] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -358,12 +349,12 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
           <div className="p-14 text-center">
             <FileText className="w-9 h-9 text-[#CBD5E1] mx-auto mb-3" />
             <h3 className="text-sm font-semibold text-[#0F172A] mb-1">
-              {reports.length === 0 ? 'لا توجد تقارير فحص بعد' : 'لا توجد نتائج مطابقة للبحث'}
+              {reports.length === 0 ? 'لا توجد تقارير فحص بعد' : searchQuery.trim() ? 'لا توجد نتائج هنا' : 'لا توجد مشاريع هنا'}
             </h3>
             <p className="text-xs text-[#64748B] mb-5 max-w-md mx-auto">
               {reports.length === 0
                 ? 'ابدأ بإنشاء أول تقرير فحص سكني وتوثيق الملاحظات غرفة بغرفة مع الصور المؤشّرة.'
-                : 'جرّب تغيير فلتر الحالة أو كلمات البحث.'}
+                : 'جرّب تبويبًا آخر أو كلمات بحث أخرى.'}
             </p>
             {reports.length === 0 && (
               <button
@@ -434,7 +425,7 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
                         <div className="text-[11px] text-[#64748B] mt-0.5">
                           {r.creditConsumed
                             ? `الإصدار ${r.revisionNumber || 1} · إعادة الإصدار مجانية`
-                            : 'مسودة · لم يُخصم رصيد'}
+                            : 'لم يُخصم رصيد'}
                         </div>
                       </td>
                       <td className="py-3.5 px-4 text-xs font-mono tabular-nums text-[#475569]">
@@ -445,6 +436,18 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="flex items-center justify-end gap-2">
+                          <select
+                            aria-label={`حالة المشروع: ${r.title}`}
+                            value={reportStage(r)}
+                            onChange={(e) => moveTo(r, e.target.value as ReportStage)}
+                            className="h-8 px-2 rounded-lg border border-[#CBD5E1] bg-white text-xs font-semibold text-[#334155] focus:outline-none focus:border-[#0F5C4D]"
+                          >
+                            {STAGES.map((x) => (
+                              <option key={x.id} value={x.id}>
+                                {x.one}
+                              </option>
+                            ))}
+                          </select>
                           {r.verifyCode && !r.withdrawnAt && (
                             <>
                               <button

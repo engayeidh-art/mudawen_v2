@@ -106,10 +106,10 @@ export const RESOLUTION_META: Record<ResolutionStatus, { label: string; textClas
 };
 
 export const REPORT_STATUS_META: Record<ReportStatus, { label: string; textClass: string }> = {
-  draft: { label: 'مسودة', textClass: 'text-[#475569]' },
-  in_review: { label: 'مسودة', textClass: 'text-[#475569]' },
-  changes_requested: { label: 'مسودة', textClass: 'text-[#475569]' },
-  approved: { label: 'مسودة', textClass: 'text-[#475569]' },
+  draft: { label: 'لم يصدر', textClass: 'text-[#475569]' },
+  in_review: { label: 'لم يصدر', textClass: 'text-[#475569]' },
+  changes_requested: { label: 'لم يصدر', textClass: 'text-[#475569]' },
+  approved: { label: 'لم يصدر', textClass: 'text-[#475569]' },
   published: { label: 'صادر للعميل', textClass: 'text-[#16A34A]' },
 };
 

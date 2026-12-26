@@ -68,6 +68,8 @@ import { OfflineIndicator, PWAInstallButton } from '../PWAControls';
 import { SiteFooter } from '../SiteFooter';
 import { FieldTourView } from './FieldTourView';
 import { FieldRevisitView } from './FieldRevisitView';
+import { reportStage } from '../../lib/reportStage';
+import { StageFilter, StageTabs } from '../StageTabs';
 
 type FieldTab = 'visits' | 'sync' | 'account';
 
@@ -109,6 +111,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
   const [activeReportId, setActiveReportId] = useState<string | null>(null);
   const [revisitReportId, setRevisitReportId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [stageFilter, setStageFilter] = useState<StageFilter>('active');
 
   // High-contrast Daylight default + optional Basement Dark Mode
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -417,7 +420,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
     [reports, revisitReportId]
   );
 
-  const filteredReports = useMemo(() => {
+  const foundReports = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return reports;
     return reports.filter(
@@ -428,6 +431,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
         (r.clientName || '').toLowerCase().includes(q)
     );
   }, [reports, searchQuery]);
+  const filteredReports = foundReports.filter((r) => stageFilter === 'all' || reportStage(r) === stageFilter);
 
   const handleCreateVisit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -608,8 +612,14 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
               </button>
             </div>
 
+            <StageTabs reports={foundReports} value={stageFilter} onChange={setStageFilter} touch />
+
             {/* Visits List */}
-            {filteredReports.length === 0 ? (
+            {filteredReports.length === 0 && reports.length > 0 ? (
+              <p className="py-10 text-center text-sm text-[#64748B] dark:text-[#94A3B8]">
+                {searchQuery.trim() ? 'لا توجد نتائج هنا. جرّب تبويبًا آخر.' : 'لا توجد مشاريع هنا.'}
+              </p>
+            ) : filteredReports.length === 0 ? (
               <div className="bg-white dark:bg-[#131C24] border border-[#E2E8F0] dark:border-[#243240] rounded-2xl p-10 text-center space-y-3">
                 <ClipboardList className="w-10 h-10 text-[#94A3B8] mx-auto" />
                 <h2 className="text-base font-display font-bold">لا توجد زيارات ميدانية بعد</h2>
