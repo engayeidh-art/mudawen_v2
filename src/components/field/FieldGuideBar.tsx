@@ -49,7 +49,7 @@ const StopsSheet: React.FC<{ guide: FieldGuide; onClose: () => void }> = ({ guid
         </div>
         <div className="grid grid-cols-2 gap-2 px-4 pb-3 overflow-y-auto">
           {steps.map((s, i) => {
-            const Icon = componentIcon(s.components[0]);
+            const Icon = componentIcon(s.component);
             const done = finished.includes(s.label);
             const here = i === at;
             return (
@@ -127,62 +127,66 @@ export const FieldGuideBar: React.FC<{ guide: FieldGuide; pendingShots: number; 
           />
         ))}
       </div>
-      <div className="flex items-center justify-between gap-2">
+      <div className="text-center" aria-live="polite">
+        <span className="text-lg font-display font-bold leading-tight">{step ? step.label : `اكتملت: ${room}`}</span>
+        <span className="ms-2 text-xs text-white/75">
+          {step ? `${at + 1} من ${steps.length}` : skipped ? `متبقٍ ${skipped} لم تكتمل` : ''}
+        </span>
+      </div>
+      {/* Back at the right, the approval in the middle, all the items at the left */}
+      <div className="flex items-stretch gap-2">
         <button
           type="button"
           onClick={() => onGo(at - 1)}
           disabled={at === 0}
           aria-label="العنصر السابق"
-          className="w-12 h-12 rounded-xl bg-white/10 flex items-center justify-center shrink-0 disabled:opacity-25"
+          className="w-14 min-h-[56px] rounded-2xl bg-white/10 flex items-center justify-center shrink-0 active:scale-95 transition-transform disabled:opacity-25"
         >
-          <ArrowRight className="w-5 h-5" />
+          <ArrowRight className="w-6 h-6" />
         </button>
+        {step || pendingShots > 0 ? (
+          <button
+            type="button"
+            // Shots without a note yet are never left behind: pick their note first
+            onClick={() => (pendingShots > 0 ? onPickNote() : onFinish())}
+            className={`flex-1 min-w-0 min-h-[56px] px-3 rounded-2xl font-bold flex flex-col items-center justify-center leading-tight active:scale-[0.98] transition-transform ${
+              pendingShots > 0 ? 'bg-white text-[#0F172A]' : 'bg-[#0F5C4D] text-white'
+            }`}
+          >
+            {pendingShots > 0 ? (
+              <span className="text-base">اختر ملاحظة الصورة</span>
+            ) : (
+              <>
+                <span className="text-lg inline-flex items-center gap-1.5">
+                  <Check className="w-5 h-5 shrink-0" />
+                  تم
+                </span>
+                <span className="max-w-full text-[13px] font-semibold text-white/85 truncate">
+                  {after ? `التالي: ${after.label}` : 'آخر عنصر في الغرفة'}
+                </span>
+              </>
+            )}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onNextRoom}
+            disabled={!nextRoom}
+            className="flex-1 min-w-0 min-h-[56px] px-3 rounded-2xl bg-[#0F5C4D] text-white font-bold flex flex-col items-center justify-center leading-tight active:scale-[0.98] transition-transform disabled:opacity-40"
+          >
+            <span className="text-lg">{nextRoom ? 'الغرفة التالية' : 'اكتملت الجولة'}</span>
+            {nextRoom && <span className="max-w-full text-[13px] font-semibold text-white/85 truncate">{nextRoom}</span>}
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setListOpen(true)}
           aria-label="كل العناصر"
-          className="flex-1 min-w-0 min-h-[48px] px-3 rounded-xl bg-white/10 flex items-center gap-2 active:scale-[0.98] transition-transform"
+          className="w-14 min-h-[56px] rounded-2xl bg-white/10 flex items-center justify-center shrink-0 active:scale-95 transition-transform"
         >
-          <span className="flex-1 min-w-0 text-center" aria-live="polite">
-            <span className="block text-xl font-display font-bold truncate leading-tight">
-              {step ? step.label : `اكتملت: ${room}`}
-            </span>
-            <span className="block text-xs text-white/75">
-              {step ? `${at + 1} من ${steps.length}` : skipped ? `متبقٍ ${skipped} لم تكتمل` : 'اكتملت جميع العناصر'}
-            </span>
-          </span>
-          <LayoutGrid className="w-6 h-6 shrink-0" aria-hidden="true" />
+          <LayoutGrid className="w-6 h-6" />
         </button>
       </div>
-      {step || pendingShots > 0 ? (
-        <button
-          type="button"
-          // Shots without a note yet are never left behind: pick their note first
-          onClick={() => (pendingShots > 0 ? onPickNote() : onFinish())}
-          className={`w-full min-h-[52px] rounded-2xl text-base font-bold flex items-center justify-center gap-2 active:scale-[0.98] transition-transform ${
-            pendingShots > 0 ? 'bg-white text-[#0F172A]' : 'bg-[#0F5C4D] text-white'
-          }`}
-        >
-          {pendingShots > 0 ? (
-            <span>اختر ملاحظة الصورة</span>
-          ) : (
-            <>
-              <Check className="w-5 h-5 shrink-0" />
-              <span className="truncate">{after ? `تم — التالي: ${after.label}` : 'تم — اكتملت الغرفة'}</span>
-            </>
-          )}
-        </button>
-      ) : (
-        nextRoom && (
-          <button
-            type="button"
-            onClick={onNextRoom}
-            className="w-full min-h-[52px] rounded-2xl bg-[#0F5C4D] text-white text-base font-bold px-3 truncate active:scale-[0.98] transition-transform"
-          >
-            الغرفة التالية: {nextRoom}
-          </button>
-        )
-      )}
       {listOpen && <StopsSheet guide={guide} onClose={() => setListOpen(false)} />}
     </div>
   );

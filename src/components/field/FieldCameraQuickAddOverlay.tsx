@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Camera, Check, Mic, Plus, X } from 'lucide-react';
+import { ChevronDown, Camera, Check, Mic, Plus, X } from 'lucide-react';
 import {
   LibraryFindingItem,
   NotesLibraryData,
@@ -19,7 +19,7 @@ import {
   sectionForTab,
   normalizeSection,
 } from '../../data/notesLibraryV5';
-import { GuideStep } from '../../lib/fieldGuide';
+import { GuideNote, GuideStep } from '../../lib/fieldGuide';
 import { CapturedFieldPhoto } from './ContinuousCameraView';
 import { ReuseNote } from '../../lib/clientProjects';
 import { FieldReuseNotes, ReuseTab } from './FieldReuseNotes';
@@ -57,6 +57,8 @@ interface FieldCameraQuickAddOverlayProps {
   pastLabel?: string;
   /** Guided walk: only this stop's notes, no sections or items to choose. */
   guideStep?: GuideStep;
+  /** Height of the camera's top bar: the floor and the room stay in sight above the sheet. */
+  topBar?: number;
 }
 
 function normalizeArabicText(text: string): string {
@@ -117,10 +119,12 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
   pastNotes = [],
   pastLabel,
   guideStep,
+  topBar = 0,
 }) => {
   const [titleInput, setTitleInput] = useState('');
   const [reuseTab, setReuseTab] = useState<ReuseTab>(null);
   const [flashedKey, setFlashedKey] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
 
   // Strict SpaceType components for the active room
   const spaceGroups = useMemo(
@@ -296,10 +300,61 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
   }));
   orderedFindings.sort((a, b) => Number(a.wide) - Number(b.wide) || a.idx - b.idx);
 
+  const guideGrid = (list: GuideNote[]) => {
+    const wide = (f: LibraryFindingItem) => list.length <= 3 || findingLabel(f).length > SHORT_LABEL_MAX;
+    // «صدأ» alone does not say of what, where a stop holds more than one item
+    const mixed = new Set([...guideStep!.notes, ...guideStep!.more].map((n) => n.component)).size > 1;
+    return (
+      <div className="grid grid-cols-2 grid-flow-row-dense gap-2">
+        {list.map(({ component, finding }) => {
+          const key = `guide::${component}::${finding.title}`;
+          const isFlashed = flashedKey === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              disabled={saving}
+              title={finding.title}
+              onClick={async () => {
+                if (saving) return;
+                setFlashedKey(key);
+                await onSavePreset(component, finding);
+              }}
+              style={
+                isFlashed || finding.fromProject
+                  ? undefined
+                  : { backgroundColor: SECTION_COLORS[normalizeSection(finding.section)].soft }
+              }
+              className={`min-h-[60px] px-3.5 py-2 rounded-xl border text-right text-base font-bold leading-snug transition-all active:scale-[0.97] flex items-center gap-2 ${
+                wide(finding) ? 'col-span-2' : ''
+              } ${
+                isFlashed
+                  ? 'border-[#16A34A] bg-[#DCFCE7] dark:bg-[#16A34A]/25 text-[#15803D] dark:text-[#4ADE80]'
+                  : finding.fromProject
+                    ? PROJECT_NOTE_CLASS
+                    : 'border-[#E2E8F0] dark:border-[#243240] text-[#0F172A] dark:text-[#F1F5F9]'
+              }`}
+            >
+              {finding.fromProject && <ProjectNoteDot />}
+              <span className="flex-1">
+                {mixed && (
+                  <span className="block text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8]">{component}</span>
+                )}
+                {findingLabel(finding)}
+              </span>
+              {isFlashed && <Check className="w-5 h-5 shrink-0 stroke-[3]" />}
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
+
   return (
     <>
     {/* Dim the camera behind; a tap there goes back to the camera (never snaps a photo) */}
     <div
+      style={{ top: topBar }}
       className="fixed inset-0 z-[69] bg-black/35"
       onClick={(e) => {
         e.stopPropagation();
@@ -310,6 +365,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
     />
     {/* Tall sheet with a fixed height: tabs stay in place, notes fill the middle, free note + mic sit at the thumb */}
     <div
+      style={topBar ? { height: `calc(100dvh - ${topBar}px)` } : undefined}
       className="fixed inset-x-0 bottom-0 z-[70] h-[93dvh] flex flex-col bg-white dark:bg-[#131C24] text-[#0F172A] dark:text-[#F1F5F9] rounded-t-3xl border-t border-[#E2E8F0] dark:border-[#243240] shadow-2xl"
       onClick={(e) => e.stopPropagation()}
     >
@@ -317,13 +373,8 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
       <div className="shrink-0 w-full max-w-lg mx-auto px-4 pt-2.5 pb-1.5 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="text-base font-display font-bold text-[#0F5C4D] dark:text-[#34D399] truncate">
-            {guideStep ? guideStep.label : floor === room ? floor : room}
+            {guideStep ? guideStep.label : 'اختر الملاحظة'}
           </div>
-          {(guideStep || floor !== room) && (
-            <div className="text-xs text-[#64748B] dark:text-[#94A3B8] truncate">
-              {guideStep && floor !== room ? `${room} · ${floor}` : floor}
-            </div>
-          )}
         </div>
         <button
           type="button"
@@ -453,56 +504,22 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
           />
         )}
 
-        {guideStep && !showSuggestions &&
-          guideStep.components.map((comp) => {
-            const all = guideStep.notes[comp] || [];
-            const wide = (f: LibraryFindingItem) => all.length <= 3 || findingLabel(f).length > SHORT_LABEL_MAX;
-            const items = all;
-            return (
-              <div key={comp} className="space-y-2">
-                {guideStep.components.length > 1 && (
-                  <div className="pt-1 text-sm font-bold text-[#475569] dark:text-[#CBD5E1]">{comp}</div>
-                )}
-                <div className="grid grid-cols-2 grid-flow-row-dense gap-2">
-                  {items.map(({ finding, idx }) => {
-                    const key = `guide::${comp}::${idx}`;
-                    const isFlashed = flashedKey === key;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        disabled={saving}
-                        title={finding.title}
-                        onClick={async () => {
-                          if (saving) return;
-                          setFlashedKey(key);
-                          await onSavePreset(comp, finding);
-                        }}
-                        style={
-                          isFlashed || finding.fromProject
-                            ? undefined
-                            : { backgroundColor: SECTION_COLORS[normalizeSection(finding.section)].soft }
-                        }
-                        className={`min-h-[54px] px-3.5 py-2 rounded-xl border text-right text-[15px] font-semibold leading-snug transition-all active:scale-[0.97] flex items-center gap-2 ${
-                          wide(finding) ? 'col-span-2' : ''
-                        } ${
-                          isFlashed
-                            ? 'border-[#16A34A] bg-[#DCFCE7] dark:bg-[#16A34A]/25 text-[#15803D] dark:text-[#4ADE80]'
-                            : finding.fromProject
-                              ? PROJECT_NOTE_CLASS
-                              : 'border-[#E2E8F0] dark:border-[#243240] text-[#0F172A] dark:text-[#F1F5F9]'
-                        }`}
-                      >
-                        {finding.fromProject && <ProjectNoteDot />}
-                        <span className="flex-1">{findingLabel(finding)}</span>
-                        {isFlashed && <Check className="w-5 h-5 shrink-0 stroke-[3]" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
+        {guideStep && !showSuggestions && (
+          <>
+            {guideGrid(guideStep.notes)}
+            {guideStep.more.length > 0 && !moreOpen && (
+              <button
+                type="button"
+                onClick={() => setMoreOpen(true)}
+                className="w-full min-h-[48px] rounded-xl border border-dashed border-[#94A3B8] text-sm font-bold text-[#475569] dark:text-[#CBD5E1] flex items-center justify-center gap-2"
+              >
+                <ChevronDown className="w-4 h-4" />
+                المزيد ({guideStep.more.length})
+              </button>
+            )}
+            {moreOpen && guideGrid(guideStep.more)}
+          </>
+        )}
 
         {!reuseTab && !showSuggestions && !guideStep && (<>
         {/* Row 2: 4 Tabs Strip (المعماري / السباكة / الكهرباء / أخرى) */}

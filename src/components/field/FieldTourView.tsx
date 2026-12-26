@@ -736,7 +736,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     goToGuideStop(nextOpenStop(guideSteps, finished, guideAt), finished);
   };
   // Free and voice notes taken during a stop are filed under that stop's first item
-  const guideComponent = guideState.on ? guideSteps[guideAt]?.components[0] : undefined;
+  const guideComponent = guideState.on ? guideSteps[guideAt]?.component : undefined;
   useEffect(() => {
     if (!guideComponent) return;
     const section = getFindingsForComponent(notesLibrary, guideComponent)[0]?.section;
