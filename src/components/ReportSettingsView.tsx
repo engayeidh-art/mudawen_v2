@@ -1,16 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { Check, FileText, Lock, RotateCcw, Save, SlidersHorizontal } from 'lucide-react';
-import { NotesLibraryData, ReportTextDefaults, UserCustomization, UserProfile } from '../types/mudawwin';
+import { InspectionReport, NotesLibraryData, ReportTextDefaults, UserCustomization, UserProfile } from '../types/mudawwin';
 import { DEFAULT_REPORT_TEXT_DEFAULTS } from '../data/sbcCatalog';
 import { updateUnlockedProfileFields } from '../lib/mudawwinService';
 import { normalizeCustomization } from '../lib/customization';
 import { ClientProjectsSettings } from './ClientProjectsSettings';
+import { DeletedReports } from './DeletedReports';
 
 interface ReportSettingsViewProps {
   profile: UserProfile;
   onOpenIdentityModal: () => void;
   onToast: (msg: string) => void;
   notesLibrary?: NotesLibraryData;
+  deletedReports: InspectionReport[];
+  canDelete: boolean;
 }
 
 export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
@@ -18,6 +21,8 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
   onOpenIdentityModal,
   onToast,
   notesLibrary,
+  deletedReports,
+  canDelete,
 }) => {
   const [specialty, setSpecialty] = useState(profile.specialty || '');
   const [texts, setTexts] = useState<ReportTextDefaults>({
@@ -355,6 +360,8 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
           </button>
         </div>
       </form>
+
+      <DeletedReports reports={deletedReports} canEdit={canDelete} onToast={onToast} />
     </div>
   );
 };

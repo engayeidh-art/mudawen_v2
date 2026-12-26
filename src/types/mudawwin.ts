@@ -269,6 +269,8 @@ export interface InspectionReport {
   reportTextDefaults?: ReportTextDefaults;
   followUpVisits?: FollowUpVisit[];
   photoTrash?: PhotoTrashEntry[];
+  trashedAt?: string; // In «المشاريع المحذوفة» since this time
+  withdrawnAt?: string; // Issued, then withdrawn: the client's link and code are closed
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }

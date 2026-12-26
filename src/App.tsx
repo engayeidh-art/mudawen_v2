@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { collection, db, doc, limit, onSnapshot, orderBy, query, where } from './lib/db';
 import {
@@ -30,7 +30,9 @@ import { DEFAULT_NOTES_LIBRARY_V5, loadSavedLibraryWithUpdates } from './data/no
 import {
   checkIsPlatformAdmin,
   ensurePlatformDefaultsSeeded,
+  setReportState,
   submitIdentityChangeRequest,
+  trashDaysLeft,
 } from './lib/mudawwinService';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthScreen, OnboardingScreen } from './components/AuthOnboarding';
@@ -121,7 +123,7 @@ function MudawwinAppShell() {
   const [allWorkspaces, setAllWorkspaces] = useState<Workspace[]>([]);
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>('');
 
-  const [reports, setReports] = useState<InspectionReport[]>([]);
+  const [allReports, setReports] = useState<InspectionReport[]>([]);
   const [reportsHasPendingWrites, setReportsHasPendingWrites] = useState(false);
   const [pendingReportIds, setPendingReportIds] = useState<Set<string>>(() => new Set());
   const [clients, setClients] = useState<ClientRecord[]>([]);
@@ -391,6 +393,21 @@ function MudawwinAppShell() {
     () => allWorkspaces.find((w) => w.id === activeWorkspaceId) || allWorkspaces[0] || null,
     [allWorkspaces, activeWorkspaceId]
   );
+
+  // Deleted reports leave every list; the settings page shows them
+  const reports = useMemo(() => allReports.filter((r) => !r.trashedAt), [allReports]);
+  const deletedReports = useMemo(() => allReports.filter((r) => r.trashedAt), [allReports]);
+  const canDelete = Boolean(profile && activeWorkspace && activeWorkspace.ownerId === profile.uid);
+  const purgeTried = useRef(new Set<string>());
+  useEffect(() => {
+    if (!canDelete) return;
+    for (const r of deletedReports) {
+      if (trashDaysLeft(r) !== 0 || purgeTried.current.has(r.id)) continue;
+      purgeTried.current.add(r.id);
+      // The server checks the date again; what it refuses stays until someone decides
+      setReportState(r, 'purge', true).catch(() => {});
+    }
+  }, [deletedReports, canDelete]);
 
   const activeReport = useMemo(
     () => reports.find((r) => r.id === activeReportId) || null,
@@ -717,6 +734,8 @@ function MudawwinAppShell() {
               onOpenIdentityModal={openIdentityModal}
               onToast={showToast}
               notesLibrary={notesLibrary}
+              deletedReports={deletedReports}
+              canDelete={canDelete}
             />
           ) : activeTab === 'admin' && isPlatformOwner ? (
             <PlatformAdminConsole

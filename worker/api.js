@@ -30,6 +30,7 @@ const API_PATHS = new Set([
   '/api/db/query',
   '/api/db/write',
   '/api/reports/issue',
+  '/api/reports/state',
   '/api/admin/credits',
   '/api/admin/import',
 ]);
@@ -366,6 +367,12 @@ function createRuleContext(db, auth, nowMs, preloadedBefore, postStateMap) {
   };
 }
 
+/** A withdrawn client report is closed to everyone but its own workspace. */
+async function publicReportOpen(ctx, pub) {
+  if (!pub || pub.isValid !== false) return true;
+  return (await ctx.isMember(pub.workspaceId)) || (await ctx.isAdmin());
+}
+
 async function canGetDoc(ctx, parsed, docData) {
   const { seg } = parsed;
   const { auth } = ctx;
@@ -392,8 +399,9 @@ async function canGetDoc(ctx, parsed, docData) {
       if (auth.emailVerified && arrIncludes(docData.invitedEmails, auth.email)) return true;
       return false;
     }
-    if (col === 'publicVerifications' || col === 'publicReports') {
-      return id.length >= 6 && id.length <= 40;
+    if (col === 'publicVerifications') return id.length >= 6 && id.length <= 40;
+    if (col === 'publicReports') {
+      return id.length >= 6 && id.length <= 40 && (await publicReportOpen(ctx, docData));
     }
     if (col === 'plans' || col === 'offers') {
       return true;
@@ -424,7 +432,11 @@ async function canGetDoc(ctx, parsed, docData) {
       return false;
     }
     if (root === 'publicReports' && (sub === 'defects' || sub === 'media')) {
-      return rootId.length >= 6 && rootId.length <= 40;
+      return (
+        rootId.length >= 6 &&
+        rootId.length <= 40 &&
+        (await publicReportOpen(ctx, await ctx.getBefore('publicReports/' + rootId)))
+      );
     }
     return false;
   }
@@ -476,7 +488,11 @@ async function canListCollection(ctx, parsedCol) {
       return 'deny';
     }
     if (root === 'publicReports' && (sub === 'defects' || sub === 'media')) {
-      return rootId.length >= 6 && rootId.length <= 40 ? 'allow' : 'deny';
+      return rootId.length >= 6 &&
+        rootId.length <= 40 &&
+        (await publicReportOpen(ctx, await ctx.getBefore('publicReports/' + rootId)))
+        ? 'allow'
+        : 'deny';
     }
     return 'deny';
   }
@@ -1628,6 +1644,7 @@ async function handleReportIssue(body, authInfo, env) {
       : report.inspectedCleanRooms || [],
     updatedAt: nowMs,
   };
+  delete nextReportData.withdrawnAt;
 
   const ledgerData = {
     workspaceId,
@@ -1658,6 +1675,124 @@ async function handleReportIssue(body, authInfo, env) {
     creditDeducted: 0,
     now: nowMs,
   });
+}
+
+// ---- Deleted reports and withdrawn client reports ----------------------------
+
+const TRASH_DAYS = 30;
+
+/** Removes every stored photo and voice note of one report. */
+async function deleteReportMedia(env, workspaceId, reportId) {
+  const prefix = `ws/${workspaceId}/rep/${reportId}/`;
+  for (;;) {
+    // What is listed is deleted, so the next listing starts from the beginning again
+    const page = await env.MEDIA.list({ prefix, limit: 1000 });
+    if (!page.objects.length) return;
+    await env.MEDIA.delete(page.objects.map((o) => o.key));
+    if (!page.truncated) return;
+  }
+}
+
+/**
+ * trash / restore: a report leaves the lists and comes back whole.
+ * withdraw / reinstate: closes the client's link and its verification code, or opens them again.
+ * purge: deletes a trashed report for good. `auto` is the app's own clean-up after TRASH_DAYS.
+ */
+async function handleReportState(body, authInfo, env) {
+  if (!authInfo.auth || !authInfo.auth.emailVerified) {
+    return json(401, { ok: false, error: 'Missing or insufficient permissions.' });
+  }
+  const workspaceId = typeof body?.workspaceId === 'string' ? body.workspaceId.trim() : '';
+  const reportId = typeof body?.reportId === 'string' ? body.reportId.trim() : '';
+  const action = body?.action;
+  if (!SEG_RE.test(workspaceId) || !SEG_RE.test(reportId)) return json(400, { ok: false, error: 'invalid_ids' });
+
+  const nowMs = Date.now();
+  const ctx = createRuleContext(env.DB, authInfo.auth, nowMs, null, null);
+  if (!(await ctx.isOwner(workspaceId)) && !(await ctx.isAdmin())) {
+    return json(403, { ok: false, error: 'Missing or insufficient permissions.' });
+  }
+  const repPath = `workspaces/${workspaceId}/reports/${reportId}`;
+  const row = await readDocRow(env.DB, repPath);
+  if (!row) return json(404, { ok: false, error: 'report_not_found' });
+  const report = row.data;
+  const save = (data) =>
+    upsertDocStmt(env.DB, parseDocPath(repPath), { ...data, updatedAt: nowMs }, row.createdAt ?? nowMs, nowMs);
+  const without = (field) => {
+    const next = { ...report };
+    delete next[field];
+    return next;
+  };
+  const code = report.creditConsumed && CODE_RE.test(String(report.verifyCode || '')) ? report.verifyCode : '';
+
+  if (action === 'trash') {
+    await env.DB.batch([save({ ...report, trashedAt: new Date(nowMs).toISOString() })]);
+    return json(200, { ok: true });
+  }
+  if (action === 'restore') {
+    await env.DB.batch([save(without('trashedAt'))]);
+    return json(200, { ok: true });
+  }
+
+  const pubRow = code ? await readDocRow(env.DB, `publicReports/${code}`) : null;
+
+  if (action === 'withdraw' || action === 'reinstate') {
+    if (!pubRow) return json(409, { ok: false, error: 'not_issued' });
+    const isValid = action === 'reinstate';
+    const pvRow = await readDocRow(env.DB, `publicVerifications/${code}`);
+    const pv = pvRow?.data || {
+      verifyCode: code,
+      workspaceId,
+      reportId,
+      engineerName: pubRow.data.engineerName || '',
+      firstIssuedAt: pubRow.data.firstIssuedAt || '',
+    };
+    await env.DB.batch([
+      upsertDocStmt(env.DB, parseDocPath(`publicReports/${code}`), { ...pubRow.data, isValid, updatedAt: nowMs }, pubRow.createdAt ?? nowMs, nowMs),
+      upsertDocStmt(env.DB, parseDocPath(`publicVerifications/${code}`), { ...pv, isValid, updatedAt: nowMs }, pvRow?.createdAt ?? nowMs, nowMs),
+      save(isValid ? without('withdrawnAt') : { ...report, withdrawnAt: new Date(nowMs).toISOString() }),
+    ]);
+    return json(200, { ok: true });
+  }
+
+  if (action === 'purge') {
+    const trashedMs = Date.parse(report.trashedAt || '');
+    if (!trashedMs) return json(409, { ok: false, error: 'not_in_trash' });
+    // The client still opens it: it has to be withdrawn first
+    if (pubRow && pubRow.data.isValid !== false) return json(409, { ok: false, error: 'still_issued' });
+    if (body?.auto) {
+      // Withdrawn while already deleted: the full time starts from the withdrawal
+      const from = Math.max(trashedMs, Date.parse(report.withdrawnAt || '') || 0);
+      if (nowMs - from < TRASH_DAYS * 86400000) return json(409, { ok: false, error: 'too_early' });
+      const later = await env.DB.prepare('SELECT 1 AS ok FROM docs WHERE (parent = ? OR path = ?) AND updated_at > ? LIMIT 1')
+        .bind(repPath, repPath, from + 60000)
+        .first();
+      // Someone worked on it after it was deleted: only a person may decide
+      if (later) return json(409, { ok: false, error: 'edited_since' });
+    }
+    // Another report may show this one's photos (its notes were copied there): then they stay
+    const shared = await env.DB.prepare(
+      "SELECT 1 AS ok FROM docs WHERE col = 'defects' AND parent NOT IN (?, ?) AND instr(data, ?) > 0 LIMIT 1"
+    )
+      .bind(repPath, `publicReports/${code}`, `/reports/${reportId}/`)
+      .first();
+    const stmts = [
+      env.DB.prepare('DELETE FROM docs WHERE parent = ?').bind(repPath),
+      env.DB.prepare('DELETE FROM docs WHERE path = ?').bind(repPath),
+    ];
+    // The verification code stays, so an old printed copy still reads as withdrawn
+    if (pubRow) {
+      stmts.push(
+        env.DB.prepare('DELETE FROM docs WHERE parent = ?').bind(`publicReports/${code}`),
+        env.DB.prepare('DELETE FROM docs WHERE path = ?').bind(`publicReports/${code}`)
+      );
+    }
+    await env.DB.batch(stmts);
+    if (!shared && env.MEDIA) await deleteReportMedia(env, workspaceId, reportId);
+    return json(200, { ok: true });
+  }
+
+  return json(400, { ok: false, error: 'invalid_action' });
 }
 
 // ---- Admin Credits (atomic adjust & payment approval) -----------------------
@@ -1936,6 +2071,8 @@ export async function handleApi(req, env) {
         return await handleWrite(body, authInfo, env);
       case '/api/reports/issue':
         return await handleReportIssue(body, authInfo, env);
+      case '/api/reports/state':
+        return await handleReportState(body, authInfo, env);
       case '/api/admin/credits':
         return await handleAdminCredits(body, authInfo, env);
       case '/api/admin/import':

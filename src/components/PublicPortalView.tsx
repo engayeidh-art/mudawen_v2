@@ -50,6 +50,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
   const [codeInput, setCodeInput] = useState(initialCode);
   const [loading, setLoading] = useState(Boolean(initialCode));
   const [notFound, setNotFound] = useState(false);
+  const [withdrawn, setWithdrawn] = useState(false);
   const [publicReport, setPublicReport] = useState<PublicReport | null>(null);
   const [verification, setVerification] = useState<PublicVerification | null>(null);
   const [defects, setDefects] = useState<DefectItem[]>([]);
@@ -89,6 +90,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
     if (!clean) return;
     setLoading(true);
     setNotFound(false);
+    setWithdrawn(false);
     try {
       if (targetMode === 'verify') {
         const vRes = await fetchPublicVerificationByCode(clean);
@@ -96,12 +98,17 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
         setDefects([]);
         if (!vRes || !vRes.isValid) {
           setVerification(null);
+          setWithdrawn(Boolean(vRes));
           setNotFound(true);
         } else {
           setVerification(vRes);
         }
       } else {
-        const res = await fetchPublicReportByCode(clean);
+        // A withdrawn report is closed; its code still tells that it was withdrawn
+        const code = await fetchPublicVerificationByCode(clean).catch(() => null);
+        const closed = Boolean(code && !code.isValid);
+        setWithdrawn(closed);
+        const res = closed ? null : await fetchPublicReportByCode(clean);
         setVerification(null);
         if (!res) {
           setPublicReport(null);
@@ -231,9 +238,13 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
             <div className="bg-white border border-[#DC2626]/30 rounded-2xl p-6 flex items-start gap-3">
               <XCircle className="w-5 h-5 text-[#DC2626] shrink-0 mt-0.5" />
               <div>
-                <h3 className="text-sm font-semibold text-[#0F172A]">لم يتم العثور على تقرير بهذا الرمز</h3>
+                <h3 className="text-sm font-semibold text-[#0F172A]">
+                  {withdrawn ? 'سحب المهندس هذا التقرير' : 'لم يتم العثور على تقرير بهذا الرمز'}
+                </h3>
                 <p className="text-xs text-[#64748B] mt-1">
-                  تأكد من كتابة رمز التحقق بشكل صحيح كما يظهر في التقرير الصادر.
+                  {withdrawn
+                    ? 'لم يعد هذا التقرير ساريًا. تواصل مع المهندس للحصول على النسخة المعتمدة.'
+                    : 'تأكد من كتابة رمز التحقق بشكل صحيح كما يظهر في التقرير الصادر.'}
                 </p>
               </div>
             </div>
@@ -347,7 +358,12 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
         ) : notFound || !publicReport ? (
           <div className="bg-white border border-[#E2E8F0] rounded-2xl p-14 text-center space-y-3">
             <XCircle className="w-8 h-8 text-[#DC2626] mx-auto" />
-            <h2 className="text-base font-semibold text-[#0F172A]">التقرير غير متوفر أو الرمز غير صحيح</h2>
+            <h2 className="text-base font-semibold text-[#0F172A]">
+              {withdrawn ? 'سحب المهندس هذا التقرير' : 'التقرير غير متوفر أو الرمز غير صحيح'}
+            </h2>
+            {withdrawn && (
+              <p className="text-sm text-[#64748B]">لم يعد هذا التقرير ساريًا. تواصل مع المهندس للحصول على النسخة المعتمدة.</p>
+            )}
             <button
               type="button"
               onClick={() => onSwitchMode('verify')}

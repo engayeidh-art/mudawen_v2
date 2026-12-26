@@ -573,37 +573,40 @@ export async function updateReportFields(
   }
 }
 
-async function deleteSubcollectionInBatches(
-  workspaceId: string,
-  reportId: string,
-  subcol: 'defects' | 'media'
-): Promise<void> {
-  const colRef = collection(db, 'workspaces', workspaceId, 'reports', reportId, subcol);
-  while (true) {
-    const snap = await getDocs(query(colRef, limit(350)));
-    if (snap.empty) break;
-    const batch = writeBatch(db);
-    for (const d of snap.docs) {
-      batch.delete(d.ref);
-    }
-    await batch.commit();
-    if (snap.size < 350) break;
+/** Days a deleted report stays in «المشاريع المحذوفة». The server applies the same number. */
+export const TRASH_DAYS = 30;
+
+export type ReportStateAction = 'trash' | 'restore' | 'withdraw' | 'reinstate' | 'purge';
+
+const STATE_ERRORS: Record<string, string> = {
+  still_issued: 'اسحب التقرير أولاً: رابط العميل ما زال يعمل',
+  not_issued: 'هذا التقرير غير صادر للعميل',
+};
+
+/**
+ * Deletes a report to «المشاريع المحذوفة» or brings it back, withdraws an issued one from the client
+ * or puts it back in force, and deletes for good. `auto` is the clean-up after TRASH_DAYS.
+ */
+export async function setReportState(report: InspectionReport, action: ReportStateAction, auto = false): Promise<void> {
+  const path = `workspaces/${report.workspaceId}/reports/${report.id}`;
+  try {
+    await callWorkerApi('/api/reports/state', { workspaceId: report.workspaceId, reportId: report.id, action, auto });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    const known = Object.keys(STATE_ERRORS).find((k) => msg.includes(k));
+    throw new Error(known ? STATE_ERRORS[known] : 'تعذر تنفيذ العملية. تحقق من الاتصال وأعد المحاولة.');
   }
+  if (action === 'purge') await deleteReportLocalPhotos(report.id);
+  notifyWriteRefresh([path]);
 }
 
-export async function deleteDraftReport(workspaceId: string, reportId: string): Promise<void> {
-  const path = `workspaces/${workspaceId}/reports/${reportId}`;
-  try {
-    // 1. Cascade-delete all defects & media subcollection docs first so no orphan docs remain
-    await deleteSubcollectionInBatches(workspaceId, reportId, 'defects');
-    await deleteSubcollectionInBatches(workspaceId, reportId, 'media');
-    // 2. Delete the report document itself
-    await deleteDoc(doc(db, 'workspaces', workspaceId, 'reports', reportId));
-    // 3. Purge cached local photos & sync queue items for this report from IndexedDB
-    await deleteReportLocalPhotos(reportId);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, path);
-  }
+/** Days left before a deleted report goes for good; null while the client can still open it. */
+export function trashDaysLeft(report: InspectionReport): number | null {
+  if (report.creditConsumed && !report.withdrawnAt) return null;
+  // Withdrawn while already here: the full time starts from the withdrawal
+  const from = Math.max(Date.parse(report.trashedAt || '') || 0, Date.parse(report.withdrawnAt || '') || 0);
+  const since = Date.now() - from;
+  return Math.max(0, Math.ceil(TRASH_DAYS - since / 86400000));
 }
 
 export async function addDefectToReport(

@@ -25,7 +25,7 @@ const CODE_RE = /^[A-Za-z0-9_-]{6,40}$/;
 const MAX_BYTES = 3 * 1024 * 1024;
 const ALLOWED_TYPES = /^(image\/(webp|jpeg|jpg|png|gif|heic|heif)|audio\/(webm|ogg|mp4|mpeg|aac|x-m4a))(;.*)?$/i;
 const MEMBER_TTL_S = 6 * 60 * 60;
-const PUBLIC_REPORT_TTL_S = 24 * 60 * 60;
+const PUBLIC_REPORT_TTL_S = 10 * 60; // short, so a withdrawn report closes soon
 const ADMIN_EMAILS = ['eng.ayeidh@gmail.com'];
 
 function json(status, body, extraHeaders) {
@@ -186,7 +186,7 @@ async function checkMembership(claims, _token, workspaceId, env, ctx, deps) {
   return 'member';
 }
 
-/** { workspaceId, reportId } of a published client report, or null. Public read from D1, cached a day. */
+/** { workspaceId, reportId } of a published client report, or null. Public read from D1, cached briefly. */
 async function lookupPublicReport(code, env, ctx, deps) {
   const key = cacheKey('pub', code);
   const hit = await cacheGet(deps.cache, key);
@@ -211,6 +211,7 @@ async function lookupPublicReport(code, env, ctx, deps) {
   } catch {
     return null;
   }
+  if (body?.isValid === false) return null; // withdrawn
   const workspaceId = body?.workspaceId;
   const reportId = body?.reportId;
   if (!workspaceId || !reportId || !ID_RE.test(workspaceId) || !ID_RE.test(reportId)) return null;

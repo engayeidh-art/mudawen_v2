@@ -7,10 +7,12 @@ import {
   ExternalLink,
   FilePlus2,
   FileText,
+  FileX2,
   FolderArchive,
   Loader2,
   Search,
   Trash2,
+  Undo2,
   X,
 } from 'lucide-react';
 import {
@@ -21,13 +23,14 @@ import {
   Workspace,
 } from '../types/mudawwin';
 import { PROPERTY_TYPES, REPORT_STATUS_META, SAUDI_CITIES } from '../data/sbcCatalog';
-import { createInspectionReport, deleteDraftReport } from '../lib/mudawwinService';
+import { ReportStateAction, createInspectionReport, setReportState } from '../lib/mudawwinService';
 import {
   LegacyImportProgress,
   LegacyImportResult,
   LegacyZipValidationError,
   importLegacyMudawwinZip,
 } from '../lib/legacyZipImporter';
+import { ConfirmDialog } from './ConfirmDialog';
 
 interface ReportsDashboardProps {
   workspace: Workspace;
@@ -159,13 +162,26 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
     setTimeout(() => setCopiedCode(null), 2000);
   };
 
-  const handleDeleteDraft = async (report: InspectionReport) => {
-    if (report.creditConsumed) return;
+  const [withdrawing, setWithdrawing] = useState<InspectionReport | null>(null);
+  const [stateBusy, setStateBusy] = useState(false);
+  const [deleted, setDeleted] = useState<InspectionReport | null>(null);
+  useEffect(() => {
+    if (!deleted) return;
+    const t = setTimeout(() => setDeleted(null), 10000);
+    return () => clearTimeout(t);
+  }, [deleted]);
+
+  const changeState = async (report: InspectionReport, action: ReportStateAction, done?: string) => {
+    setStateBusy(true);
     try {
-      await deleteDraftReport(workspace.id, report.id);
-      onToast('تم حذف المسودة');
-    } catch {
-      onToast('تعذر حذف المسودة');
+      await setReportState(report, action);
+      setDeleted(action === 'trash' ? report : null);
+      setWithdrawing(null);
+      if (done) onToast(done);
+    } catch (err) {
+      onToast((err as Error).message);
+    } finally {
+      setStateBusy(false);
     }
   };
 
@@ -412,7 +428,9 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
                         )}
                       </td>
                       <td className="py-3.5 px-4">
-                        <div className={`text-xs font-medium ${st.textClass}`}>{st.label}</div>
+                        <div className={`text-xs font-medium ${r.withdrawnAt ? 'text-[#B45309]' : st.textClass}`}>
+                          {r.withdrawnAt ? 'مسحوب من العميل' : st.label}
+                        </div>
                         <div className="text-[11px] text-[#64748B] mt-0.5">
                           {r.creditConsumed
                             ? `الإصدار ${r.revisionNumber || 1} · إعادة الإصدار مجانية`
@@ -427,7 +445,7 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="flex items-center justify-end gap-2">
-                          {r.verifyCode && (
+                          {r.verifyCode && !r.withdrawnAt && (
                             <>
                               <button
                                 type="button"
@@ -451,15 +469,33 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
                               </button>
                             </>
                           )}
-                          {!r.creditConsumed && workspace.ownerId === profile.uid && (
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteDraft(r)}
-                              className="p-1.5 rounded-lg text-[#64748B] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
-                              title="حذف المسودة"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                          {workspace.ownerId === profile.uid && (
+                            <>
+                              {r.creditConsumed && (
+                                <button
+                                  type="button"
+                                  disabled={stateBusy}
+                                  onClick={() =>
+                                    r.withdrawnAt
+                                      ? changeState(r, 'reinstate', 'عاد التقرير ساريًا، ورابط العميل يعمل')
+                                      : setWithdrawing(r)
+                                  }
+                                  className="p-1.5 rounded-lg text-[#64748B] hover:bg-[#FFFBEB] hover:text-[#B45309] disabled:opacity-50"
+                                  title={r.withdrawnAt ? 'إعادة تفعيل التقرير' : 'سحب التقرير من العميل'}
+                                >
+                                  {r.withdrawnAt ? <Undo2 className="w-3.5 h-3.5" /> : <FileX2 className="w-3.5 h-3.5" />}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={stateBusy}
+                                onClick={() => changeState(r, 'trash')}
+                                className="p-1.5 rounded-lg text-[#64748B] hover:bg-[#FEF2F2] hover:text-[#DC2626] disabled:opacity-50"
+                                title="نقل إلى المشاريع المحذوفة"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
                           )}
                         </div>
                       </td>
@@ -471,6 +507,33 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
           </div>
         )}
       </div>
+
+      {deleted && (
+        <div
+          role="status"
+          className="fixed bottom-5 left-1/2 -translate-x-1/2 z-40 max-w-[92vw] bg-[#0F172A] text-white text-xs font-medium ps-4 pe-2 py-2 rounded-xl shadow-lg flex items-center gap-3"
+        >
+          <span className="truncate">نُقل «{deleted.title}» إلى المشاريع المحذوفة في الإعدادات</span>
+          <button
+            type="button"
+            disabled={stateBusy}
+            onClick={() => changeState(deleted, 'restore', 'تمت استعادة المشروع')}
+            className="shrink-0 h-8 px-3 rounded-lg bg-white/15 hover:bg-white/25 font-semibold disabled:opacity-50"
+          >
+            تراجع
+          </button>
+        </div>
+      )}
+      {withdrawing && (
+        <ConfirmDialog
+          title="سحب التقرير من العميل؟"
+          text={`سيتوقف رابط «${withdrawing.title}» ورمز التحقق، ويظهر للعميل أن المهندس سحب التقرير. ملاحظاتك وصورك تبقى، ويمكنك إعادة تفعيله في أي وقت. لا يُعاد رصيد الإصدار.`}
+          confirmLabel="سحب التقرير"
+          busy={stateBusy}
+          onClose={() => setWithdrawing(null)}
+          onConfirm={() => changeState(withdrawing, 'withdraw', 'تم سحب التقرير، ورابط العميل متوقف')}
+        />
+      )}
 
       {/* New Report Modal */}
       {showNewModal && (
