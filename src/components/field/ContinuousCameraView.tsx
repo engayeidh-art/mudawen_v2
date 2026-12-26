@@ -222,8 +222,6 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
   const lastTouchSnapAtRef = useRef<number>(0);
 
   const isCameraFirst = mode === 'defect' && Boolean(quickAdd);
-  const guideOnRef = useRef(false);
-  guideOnRef.current = isCameraFirst && Boolean(quickAdd?.guide?.on);
 
   const activeFloorObj = useMemo(() => {
     if (!quickAdd) return null;
@@ -641,8 +639,6 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
           if (prev.length >= maxPhotos) return prev;
           return [...prev, nextPhoto];
         });
-        // In the guided walk a shot is always for a note: its notes come up by themselves
-        if (guideOnRef.current) setQuickAddOpen(true);
       });
     } catch {
       // Keep camera open silently on transient frame error
