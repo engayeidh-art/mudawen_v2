@@ -145,10 +145,10 @@ export const FieldGuideBar: React.FC<{ guide: FieldGuide; pendingShots: number; 
         >
           <span className="flex-1 min-w-0 text-center" aria-live="polite">
             <span className="block text-xl font-display font-bold truncate leading-tight">
-              {step ? step.label : `خلصت ${room}`}
+              {step ? step.label : `اكتملت: ${room}`}
             </span>
             <span className="block text-xs text-white/75">
-              {step ? `${at + 1} من ${steps.length}` : skipped ? `باقي ${skipped} ما خلصتها` : 'كل العناصر تمت'}
+              {step ? `${at + 1} من ${steps.length}` : skipped ? `متبقٍ ${skipped} لم تكتمل` : 'اكتملت جميع العناصر'}
             </span>
           </span>
           <LayoutGrid className="w-6 h-6 shrink-0" aria-hidden="true" />
@@ -168,7 +168,7 @@ export const FieldGuideBar: React.FC<{ guide: FieldGuide; pendingShots: number; 
           ) : (
             <>
               <Check className="w-5 h-5 shrink-0" />
-              <span className="truncate">{after ? `تم — التالي: ${after.label}` : 'تم — خلصت الغرفة'}</span>
+              <span className="truncate">{after ? `تم — التالي: ${after.label}` : 'تم — اكتملت الغرفة'}</span>
             </>
           )}
         </button>

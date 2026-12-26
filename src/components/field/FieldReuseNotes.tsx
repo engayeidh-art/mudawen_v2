@@ -137,7 +137,7 @@ export const FieldReuseNotes: React.FC<FieldReuseNotesProps> = ({
             }`}
           >
             {shown.length === 0 && (
-              <div className="text-[11px] text-center text-[#64748B] py-2">ما فيه نتيجة</div>
+              <div className="text-[11px] text-center text-[#64748B] py-2">لا توجد نتيجة</div>
             )}
             {shown.map((item) => {
               const sec = normalizeSection(item.finding.section);

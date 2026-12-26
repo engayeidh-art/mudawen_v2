@@ -209,7 +209,7 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
       {isSearching && (
         searchHits.length === 0 ? (
           <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8] text-center py-2">
-            ما فيه نتيجة لـ «{query.trim()}» — جرّب كلمة ثانية أو سجّل ملاحظة جديدة.
+            لا توجد نتيجة لـ «{query.trim()}» — جرّب كلمة أخرى أو سجّل ملاحظة جديدة.
           </div>
         ) : (
           <div className="grid grid-cols-1 gap-1.5">
@@ -369,8 +369,8 @@ export const FieldQuickEntryPanel: React.FC<FieldQuickEntryPanelProps> = ({
           >
             <p className="text-[11px] font-semibold" style={{ color: color.hex }}>
               {showAllSpaces
-                ? `ما فيه بنود جاهزة لقسم «${color.label}» — سجّل ملاحظتك تحت «أخرى»`
-                : `ما فيه بنود جاهزة لقسم «${color.label}» في (${roomSpaceType}) — سجّل ملاحظتك تحت «أخرى»`}
+                ? `لا توجد بنود جاهزة لقسم «${color.label}» — سجّل ملاحظتك تحت «أخرى»`
+                : `لا توجد بنود جاهزة لقسم «${color.label}» في (${roomSpaceType}) — سجّل ملاحظتك تحت «أخرى»`}
             </p>
             <div className="grid grid-cols-2 gap-2">
               <button

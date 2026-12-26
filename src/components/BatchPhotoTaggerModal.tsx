@@ -1686,7 +1686,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                   </div>
                   <div className="space-y-1.5">
                     <h3 className="text-base font-display font-bold">
-                      ارفع مجلد صور الفحص كامل دفعة واحدة
+                      رفع مجلد صور الفحص كاملاً دفعة واحدة
                     </h3>
                     <p className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
                       ستظهر لك الصور <strong>صورة صورة</strong> بانتقال فوري، تختار الدور والفراغ بالأعلى (يبقى ثابتاً حتى تغيّره)، ثم تضغط الملاحظة بالأسفل فتنتقل للتالية فوراً بينما يتم الضغط والحفظ بالخلفية تلقائياً.
@@ -2024,7 +2024,7 @@ export const BatchPhotoTaggerModal: React.FC<BatchPhotoTaggerModalProps> = ({
                     أخرى ✓
                   </span>
                   <span className="text-[11px] text-[#64748B] dark:text-[#94A3B8]">
-                    ما فيه بنود جاهزة لهذا القسم — اكتب العنوان وتنحفظ تحت «أخرى»
+                    لا توجد بنود جاهزة لهذا القسم. اكتب العنوان وتُحفظ الملاحظة تحت «أخرى»
                   </span>
                 </div>
               ) : (

@@ -4,9 +4,9 @@ import { collection, db, onSnapshot, orderBy, query } from '../lib/db';
 import {
   AlertTriangle,
   Archive,
-  ArrowLeftRight,
   ArrowRight,
   BookOpen,
+  BookText,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -25,18 +25,16 @@ import {
   Layers,
   Loader2,
   Lock,
-  Merge,
   PenTool,
   Plus,
   RotateCcw,
   RotateCw,
   Send,
   ShieldAlert,
+  SlidersHorizontal,
   Sparkles,
-  Split,
   Star,
   Trash2,
-  Upload,
   X,
 } from 'lucide-react';
 import { handleFirestoreError, OperationType } from '../lib/firebase';
@@ -93,11 +91,9 @@ import { useShowAllLibrary } from '../lib/customization';
 import {
   MAX_DEFECT_PHOTOS,
   addDefectToReport,
-  deleteDefectItem,
   getDefectPhotos,
   groupCleanRoomsByFloor,
   issueOrReissueReport,
-  restoreDefectItems,
   runDeterministicQACheck,
   toggleInspectedCleanRoom,
   updateDefectItem,
@@ -120,8 +116,7 @@ import {
 import { AiCopyPasteModal, AiFillScope } from './AiCopyPasteModal';
 import { AnnotatedImage } from './AnnotatedImage';
 import { BatchPhotoTaggerModal } from './BatchPhotoTaggerModal';
-import { MergeDefectsModal } from './MergeDefectsModal';
-import { OfficePhotosView, OfficeTools } from './office/OfficePhotosView';
+import { OfficePhotoCommand, OfficePhotosView, OfficeTools } from './office/OfficePhotosView';
 import {
   DesktopLibraryPickerModal,
   DesktopLibrarySelection,
@@ -132,10 +127,12 @@ import { PhotoMarkupModal } from './PhotoMarkupModal';
 import { QRCodeBox } from './QRCodeBox';
 import { ReportPdfPreviewModal } from './ReportPdfPreviewModal';
 import { CardAiBox } from './office/CardAiBox';
-import { CARD_PHOTO_SIZES, CardPhotoPager, CardPhotoSizePicker, readCardPhotoSize } from './office/CardPhotoPager';
+import { AddPhotosTile, NotePhotoGrid, NotePhotoTile, PHOTO_SIZES, PhotoSize, readPhotoSize, savePhotoSize } from './report/NotePhotoGrid';
+import { ToolsMenu } from './report/ToolsMenu';
+import { BTN, BTN_ICON, BTN_MAIN, FIELD, FIELD_IDLE, LABEL, SEGMENT, segmentItem } from './report/ui';
 import { applyAiReply, isUnwritten, noteComponent, noteTitle, photoKey, PhotoKey } from '../lib/officeNotes';
 import { useOnlineStatus } from '../hooks/usePWA';
-import { defectLocationLabel, defectLocations, photoLocation, photoLocationLabel, uniqueLocations } from '../lib/defectLocations';
+import { defectLocationLabel, photoLocationLabel } from '../lib/defectLocations';
 
 interface AutoGrowTextareaProps {
   value: string;
@@ -157,12 +154,19 @@ const AutoGrowTextarea: React.FC<AutoGrowTextareaProps> = ({
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.style.height = 'auto';
-    const lineHeight = 19;
-    const maxHeight = lineHeight * maxLines + 16;
-    const nextHeight = Math.min(Math.max(el.scrollHeight, 56), maxHeight);
-    el.style.height = `${nextHeight}px`;
-    el.style.overflowY = el.scrollHeight > maxHeight ? 'auto' : 'hidden';
+    let width = 0;
+    const fit = () => {
+      width = el.clientWidth;
+      el.style.height = 'auto';
+      const maxHeight = 19 * maxLines + 18;
+      el.style.height = `${Math.min(Math.max(el.scrollHeight + 2, 58), maxHeight)}px`;
+      el.style.overflowY = el.scrollHeight + 2 > maxHeight ? 'auto' : 'hidden';
+    };
+    fit();
+    // The text wraps again when the card's columns change
+    const ro = new ResizeObserver(() => el.clientWidth !== width && fit());
+    ro.observe(el);
+    return () => ro.disconnect();
   }, [value, maxLines]);
 
   return (
@@ -284,7 +288,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     const next: Partial<DefectItem> = applyAiReply(defect, text, notesLibrary) || parseSingleDefectSmartText(text, notesLibrary);
     const changed = fields.filter((k) => next[k] && next[k] !== defect[k]);
     if (changed.length === 0) {
-      onToast('ما لقيت شي يتعبّى في الرد');
+      onToast('لا يحتوي الرد على بيانات قابلة للتعبئة');
       return false;
     }
     const patch: Partial<DefectItem> = {};
@@ -323,7 +327,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
       );
       return true;
     } catch {
-      onToast('المتصفح منع النسخ');
+      onToast('منع المتصفح النسخ');
       return false;
     }
   };
@@ -505,19 +509,9 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   };
 
   // Multi-select bulk tools state (bulk delete confirm + 10s undo, bulk assign, merge + split undo, auto-merge dismiss)
-  const [bulkDeleteConfirmIds, setBulkDeleteConfirmIds] = useState<string[] | null>(null);
-  const [mergeUndoBanner, setMergeUndoBanner] = useState<{
-    targetBefore: DefectItem;
-    removedDefects: DefectItem[];
-    label: string;
-  } | null>(null);
-  const [mergePreviewItems, setMergePreviewItems] = useState<DefectItem[] | null>(null);
   // The photos page's own tools, working over the cards: open, select, move, copy, delete and undo
   const photoTools = useRef<OfficeTools | null>(null);
-  // The photo on show in the open card, and how big the cards' photos are
-  const [cardPhoto, setCardPhoto] = useState<{ id: string; at: number }>({ id: '', at: 0 });
-  const [cardPhotoSize, setCardPhotoSize] = useState(readCardPhotoSize);
-  const photoSize = CARD_PHOTO_SIZES[cardPhotoSize];
+  const [photoSize, setPhotoSize] = useState<PhotoSize>(readPhotoSize);
   const [selectedPhotos, setSelectedPhotos] = useState<Set<PhotoKey>>(new Set());
   // Drag a photo onto another note card to move it there
   const [dragPhoto, setDragPhoto] = useState<{ sourceId: string; photoId: string } | null>(null);
@@ -525,7 +519,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   const [showBulkAssign, setShowBulkAssign] = useState(false);
   const [bulkAssignField, setBulkAssignField] = useState<'section' | 'actionType' | 'findingType' | 'room'>('section');
   const [bulkAssignValue, setBulkAssignValue] = useState<string>(SECTIONS[0]);
-  const [rotatingPhotoKey, setRotatingPhotoKey] = useState<string | null>(null);
+  const rotatingPhoto = useRef(false);
   // Full-screen photo lightbox state
   const [lightboxState, setLightboxState] = useState<{
     photos: LightboxPhotoItem[];
@@ -786,35 +780,36 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     setLightboxState({ photos: items, initialIndex: Math.min(initialIndex, items.length - 1) });
   };
 
-  /** Opens the photo to work on it. With photos selected, a tap selects; a marked-up photo opens with its marks. */
-  const openDefectPhoto = (defect: DefectItem, idx: number) => {
-    const photo = getDefectPhotos(defect)[idx];
-    if (!photo) return;
-    if (selectedPhotos.size && activeDefectId === defect.id) photoTools.current?.toggle(photoKey(defect.id, photo.id));
-    else if (idx === 0 && defect.annotations?.length) openDefectLightbox(defect, 0);
-    else photoTools.current?.open(defect.id, photo.id);
-  };
-  const photoCheck = (defect: DefectItem, photo: DefectPhoto, size: string) => {
-    const key = photoKey(defect.id, photo.id);
-    const on = selectedPhotos.has(key);
-    return (
-      <button
-        type="button"
-        aria-pressed={on}
-        aria-label="تحديد الصورة"
-        title="تحديد"
-        onClick={(e) => {
-          e.stopPropagation();
-          photoTools.current?.toggle(key);
-        }}
-        className={`absolute top-0.5 right-0.5 ${size} rounded-full border-2 border-white flex items-center justify-center shadow transition-opacity ${
-          on ? 'bg-[#2563EB] text-white' : `bg-black/35 text-transparent ${selectedPhotos.size ? '' : 'opacity-0 group-hover:opacity-100 focus:opacity-100'}`
-        }`}
-      >
-        <Check className="w-3 h-3 stroke-[3]" />
-      </button>
-    );
-  };
+  /** Photo commands only the report has, shown with the others under the opened photo. */
+  const photoCommands: OfficePhotoCommand[] = [
+    { label: 'تدوير', icon: RotateCw, run: (d, p) => void handleRotateDefectPhoto(d, p) },
+    {
+      label: 'تأشير',
+      icon: PenTool,
+      closes: true,
+      run: async (d, p) => {
+        // Marks belong to the note's main photo
+        if (getDefectPhotos(d)[0]?.id !== p.id) {
+          if (d.annotations?.length) {
+            onToast('التأشير على صورة واحدة في الملاحظة. احذف تأشير الصورة الرئيسية أولاً.');
+            return;
+          }
+          await handleSetPrimaryDefectPhoto(d, p.id);
+        }
+        setMarkupDefectId(d.id);
+      },
+    },
+    {
+      label: 'تعيين رئيسية',
+      icon: Star,
+      hidden: (d, p) => getDefectPhotos(d)[0]?.id === p.id,
+      run: (d, p) => void handleSetPrimaryDefectPhoto(d, p.id),
+    },
+  ];
+  const noteCommands = [
+    { label: 'تعيين قيمة', icon: SlidersHorizontal, run: () => setShowBulkAssign(true) },
+    { label: 'تعبئة بالذكاء', icon: Sparkles, run: () => setAiModalState({ scope: 'selected' as const, singleDefect: null }) },
+  ];
 
   const markupDefect = useMemo(
     () => defects.find((d) => d.id === markupDefectId) || null,
@@ -1003,15 +998,6 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
       setSelectedRoom('ALL');
     }
     onToast(`تم حذف الفراغ: ${room}`);
-  };
-
-  const handleToggleSelectForAi = (defectId: string) => {
-    setSelectedForAiIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(defectId)) next.delete(defectId);
-      else next.add(defectId);
-      return next;
-    });
   };
 
   const handleApplyAiProposals = async (
@@ -1317,31 +1303,11 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     }
   };
 
-  const allSelectedApproved =
-    selectedForAiIds.size > 0 && defects.every((d) => !selectedForAiIds.has(d.id) || d.approved);
-  const handleBulkApprove = async (approve: boolean) => {
-    const ids = Array.from(selectedForAiIds);
-    if (ids.length === 0) return;
-    const nowIso = new Date().toISOString();
-    await Promise.all(
-      ids.map((id) =>
-        updateDefectItem(workspace.id, report.id, id, {
-          approved: approve,
-          approvedAt: approve ? nowIso : '',
-        })
-      )
-    );
-    setSelectedForAiIds(new Set());
-    onToast(approve ? `تم اعتماد ${ids.length} ملاحظة دفعة واحدة ✓` : `تم إلغاء اعتماد ${ids.length} ملاحظة`);
-  };
-
   const handleConfirmDeleteDefects = async (ids: string[]) => {
     if (ids.length === 0) return;
     // They go to «المحذوفة» with their photos, with one undo
     photoTools.current?.removeNotes(ids);
-    setSelectedForAiIds((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
     if (activeDefectId && ids.includes(activeDefectId)) setActiveDefectId(null);
-    setBulkDeleteConfirmIds(null);
   };
 
   const handleBulkAssignValue = async () => {
@@ -1381,98 +1347,14 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
         });
       })
     );
-    setSelectedForAiIds(new Set());
+    photoTools.current?.selectNotes(null);
+    setShowBulkAssign(false);
     onToast(`تم تحديث ${ids.length} ملاحظة دفعة واحدة`);
   };
 
-  const handleOpenMergePreview = (itemsToMerge: DefectItem[]) => {
-    if (itemsToMerge.length < 2) return;
-    setMergePreviewItems(itemsToMerge);
-  };
-
-  const handleMergeDefects = async (
-    itemsToMerge: DefectItem[],
-    approvedPayload?: {
-      primaryId: string;
-      finalFields: Partial<DefectItem>;
-      combinedPhotos: DefectPhoto[];
-    }
-  ) => {
-    if (itemsToMerge.length < 2) return;
-    const primary =
-      (approvedPayload && itemsToMerge.find((d) => d.id === approvedPayload.primaryId)) ||
-      itemsToMerge[0];
-    const rest = itemsToMerge.filter((d) => d.id !== primary.id);
-
-    let combinedPhotos: DefectPhoto[];
-    let updatePatch: Partial<DefectItem>;
-
-    if (approvedPayload) {
-      combinedPhotos = approvedPayload.combinedPhotos;
-      updatePatch = {
-        ...approvedPayload.finalFields,
-        ...(primary.approved ? { approved: false, approvedAt: '' } : {}),
-      };
-    } else {
-      const seen = new Set<string>();
-      combinedPhotos = [];
-      for (const item of itemsToMerge) {
-        for (const ph of getDefectPhotos(item)) {
-          const key = ph.id || ph.url;
-          if (key && !seen.has(key) && combinedPhotos.length < MAX_DEFECT_PHOTOS) {
-            seen.add(key);
-            combinedPhotos.push(ph);
-          }
-        }
-      }
-      const firstPhoto = combinedPhotos[0];
-      updatePatch = {
-        photos: combinedPhotos,
-        photoId: firstPhoto?.id || primary.photoId || '',
-        photoUrl: firstPhoto?.url || primary.photoUrl || '',
-        photoStoragePath: firstPhoto?.storagePath || primary.photoStoragePath || '',
-        photoSyncState: firstPhoto?.syncState || primary.photoSyncState || 'synced',
-        ...(primary.approved ? { approved: false, approvedAt: '' } : {}),
-      };
-    }
-
-    // One note, every place: the photos remember where each was taken
-    const places = uniqueLocations([
-      { floor: updatePatch.floor || primary.floor, room: updatePatch.room || primary.room },
-      ...itemsToMerge.flatMap(defectLocations),
-    ]);
-    if (places.length > 1) {
-      const origin = new Map(
-        itemsToMerge.flatMap((d) => getDefectPhotos(d).map((p) => [p.id, photoLocation(d, p)] as const))
-      );
-      combinedPhotos = combinedPhotos.map((p) => ({ ...p, ...(origin.get(p.id) || {}) }));
-      updatePatch = { ...updatePatch, photos: combinedPhotos, locations: places, hiddenLocations: [] };
-    }
-
-    await updateDefectItem(workspace.id, report.id, primary.id, updatePatch);
-    await Promise.all(rest.map((d) => deleteDefectItem(workspace.id, report.id, d.id)));
-    setMergePreviewItems(null);
-    setSelectedForAiIds(new Set());
-    setActiveDefectId(primary.id);
-    setMergeUndoBanner({
-      targetBefore: primary,
-      removedDefects: rest,
-      label: `تم دمج ${itemsToMerge.length} ملاحظات داخل «${updatePatch.title || primary.title || 'الملاحظة الأولى'}» (${combinedPhotos.length} صورة)`,
-    });
-  };
-
-  const handleSplitLastMerge = async () => {
-    if (!mergeUndoBanner) return;
-    const { targetBefore, removedDefects } = mergeUndoBanner;
-    setMergeUndoBanner(null);
-    await restoreDefectItems(workspace.id, report.id, [targetBefore, ...removedDefects]);
-    onToast(`تم فصل الملاحظات واستعادة ${removedDefects.length + 1} ملاحظة كما كانت`);
-  };
-
   const handleRotateDefectPhoto = async (defect: DefectItem, targetPhoto: DefectPhoto) => {
-    const key = `${defect.id}:${targetPhoto.id}`;
-    if (rotatingPhotoKey) return;
-    setRotatingPhotoKey(key);
+    if (rotatingPhoto.current) return;
+    rotatingPhoto.current = true;
     try {
       const rotated = await rotateStoredPhoto90(workspace.id, report.id, targetPhoto.id, targetPhoto.url);
       const existing = getDefectPhotos(defect);
@@ -1499,7 +1381,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر تدوير الصورة');
     } finally {
-      setRotatingPhotoKey(null);
+      rotatingPhoto.current = false;
     }
   };
 
@@ -1575,7 +1457,11 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   const handleSetPrimaryDefectPhoto = async (defect: DefectItem, targetPhotoId: string) => {
     const existing = getDefectPhotos(defect);
     const target = existing.find((p) => p.id === targetPhotoId);
-    if (!target) return;
+    if (!target || existing[0] === target) return;
+    if (defect.annotations?.length) {
+      onToast('على الصورة الرئيسية الحالية تأشير. احذف التأشير أولاً ثم غيّر الصورة الرئيسية.');
+      return;
+    }
     const reordered = [target, ...existing.filter((p) => p.id !== targetPhotoId)];
     await handleUpdateDefect(defect.id, {
       photos: reordered,
@@ -1584,7 +1470,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
       photoStoragePath: target.storagePath || '',
       photoSyncState: target.syncState,
     });
-    onToast('تم تعيين الصورة المختارة كصورة رئيسية للتأشير');
+    onToast('تم تعيين الصورة الرئيسية');
   };
 
   // Keep the pinned list tools right under the sticky approval bar.
@@ -1782,7 +1668,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
           <button
             type="button"
             onClick={() => setShowPhotosPage('photos')}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-[#0F5C4D] bg-white text-[#0F5C4D] text-xs font-semibold hover:bg-[#ECFDF5] transition-colors whitespace-nowrap"
+            className={BTN}
           >
             <Images className="w-3.5 h-3.5" />
             <span>صفحة الصور</span>
@@ -1791,11 +1677,8 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
             <button
               type="button"
               onClick={() => setCenterMode((m) => (m === 'followup' ? 'defects' : 'followup'))}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
-                centerMode === 'followup'
-                  ? 'bg-[#0F172A] text-white border-[#0F172A]'
-                  : 'bg-white text-[#0F5C4D] border-[#0F5C4D]/40 hover:bg-[#ECFDF5]'
-              }`}
+              aria-pressed={centerMode === 'followup'}
+              className={centerMode === 'followup' ? BTN_MAIN : BTN}
             >
               <ClipboardCheck className="w-3.5 h-3.5" />
               <span>
@@ -1804,27 +1687,10 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
               </span>
             </button>
           )}
-          {centerMode === 'defects' && selectedForAiIds.size >= 2 && (
-            <button
-              type="button"
-              onClick={() => {
-                const selectedList = visibleDefects.filter((d) => selectedForAiIds.has(d.id));
-                handleOpenMergePreview(
-                  selectedList.length >= 2
-                    ? selectedList
-                    : defects.filter((d) => selectedForAiIds.has(d.id))
-                );
-              }}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#7E22CE] text-white text-xs font-semibold hover:bg-[#6B21A8] transition-colors whitespace-nowrap"
-            >
-              <Merge className="w-3.5 h-3.5" />
-              <span>دمج المحدد ({selectedForAiIds.size})</span>
-            </button>
-          )}
           <button
             type="button"
             onClick={() => setCenterMode('publish')}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0F5C4D] text-white text-xs font-medium hover:bg-[#0B463B] transition-colors whitespace-nowrap"
+            className={BTN_MAIN}
           >
             <Send className="w-3.5 h-3.5" />
             <span>
@@ -2181,7 +2047,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
           {/* Sticky 4px Approval Progress Bar (Visible while scrolling defects) */}
           {centerMode === 'defects' && totalDefectsCount > 0 && (
             <div ref={progressBarRef} className="sticky top-0 z-20 bg-white/95 backdrop-blur-xs border-b border-[#E2E8F0] px-6 py-2">
-              <div className="max-w-5xl mx-auto flex items-center gap-3">
+              <div className="max-w-7xl mx-auto flex items-center gap-3">
                 <div className="flex-1 h-[4px] rounded-full bg-[#E2E8F0] overflow-hidden">
                   <div
                     className={`h-full transition-all duration-300 ${
@@ -2572,7 +2438,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
             </div>
           ) : (
             /* DEFECTS EDITOR VIEW */
-            <div className="max-w-5xl mx-auto space-y-4">
+            <div className="max-w-7xl mx-auto space-y-3">
               {/* Active Context Header + Quick Actions */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -2607,67 +2473,41 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                     {visibleDefects.length} ملاحظة في هذا النطاق · معتمدة:{' '}
                     <span className="font-mono tabular-nums text-[#0F5C4D] font-semibold">
                       {visibleDefects.filter((d) => approvedSet.has(d.id)).length} / {visibleDefects.length}
-                    </span>{' '}
-                    · انقر على أي بطاقة لفتحها أو طيّها
+                    </span>
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <CardPhotoSizePicker value={cardPhotoSize} onChange={setCardPhotoSize} />
-                  <button
-                    type="button"
-                    disabled={defects.length === 0}
-                    onClick={() =>
-                      setAiModalState({
-                        scope: selectedForAiIds.size > 0 ? 'selected' : 'all',
-                        singleDefect: null,
-                      })
-                    }
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#0F5C4D]/40 bg-[#F0FDF4] text-[#0F5C4D] hover:bg-[#DCFCE7] text-xs font-semibold whitespace-nowrap transition-colors disabled:opacity-40"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>
-                      {selectedForAiIds.size > 0
-                        ? `تعبئة بالذكاء (${selectedForAiIds.size} محددة)`
-                        : 'تعبئة بالذكاء'}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowBatchPhotoTagger(true)}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#0F5C4D]/50 bg-[#F0FDF4] text-[#0F5C4D] hover:bg-[#DCFCE7] text-xs font-semibold whitespace-nowrap transition-colors"
-                  >
-                    <FolderUp className="w-3.5 h-3.5" />
-                    <span>فرز مجلد صور</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLibraryModalState({ mode: 'new-defect' })}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#0F5C4D] bg-white text-[#0F5C4D] hover:bg-[#F0FDF4] text-xs font-semibold whitespace-nowrap transition-colors"
-                  >
-                    <BookOpen className="w-3.5 h-3.5" />
-                    <span>ملاحظة جديدة من المكتبة</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowPhrasebook((v) => !v)}
-                    className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-medium whitespace-nowrap transition-colors ${
-                      showPhrasebook
-                        ? 'border-[#0F5C4D] bg-[#0F5C4D]/10 text-[#0F5C4D]'
-                        : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:bg-[#F1F4F6]'
-                    }`}
-                  >
-                    <BookOpen className="w-3.5 h-3.5 text-[#0F5C4D]" />
-                    <span>قاموس الملاحظات</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleCreateDefect()}
-                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0F5C4D] text-white text-xs font-medium hover:bg-[#0B463B] whitespace-nowrap"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
+                  <button type="button" onClick={() => handleCreateDefect()} className={BTN_MAIN}>
+                    <Plus className="w-4 h-4" />
                     <span>ملاحظة جديدة</span>
                   </button>
+                  <button type="button" onClick={() => setLibraryModalState({ mode: 'new-defect' })} className={BTN}>
+                    <BookOpen className="w-4 h-4" />
+                    <span>ملاحظة من المكتبة</span>
+                  </button>
+                  <ToolsMenu
+                    items={[
+                      {
+                        label: 'تعبئة كل الملاحظات بالذكاء',
+                        icon: Sparkles,
+                        disabled: defects.length === 0,
+                        onClick: () => setAiModalState({ scope: 'all', singleDefect: null }),
+                      },
+                      { label: 'فرز مجلد صور', icon: FolderUp, onClick: () => setShowBatchPhotoTagger(true) },
+                      {
+                        label: showPhrasebook ? 'إخفاء قاموس الملاحظات' : 'قاموس الملاحظات',
+                        icon: BookText,
+                        onClick: () => setShowPhrasebook((v) => !v),
+                      },
+                      {
+                        label: `المحذوفة (${(report.photoTrash || []).length})`,
+                        icon: Trash2,
+                        disabled: !report.photoTrash?.length,
+                        onClick: () => setShowPhotosPage('trash'),
+                      },
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -2713,45 +2553,11 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                 </div>
               )}
 
-              {/* Undo Banner after AI Copy-Paste Apply + Multi-Select Bulk Controls */}
-              {(aiUndoSnapshot || selectedForAiIds.size > 0) && (
-                <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 rounded-xl bg-white border border-[#E2E8F0] text-xs">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    {selectedForAiIds.size > 0 && (
-                      <>
-                        <span className="font-semibold text-[#0F172A]">
-                          محدد للتعبئة بالذكاء: {selectedForAiIds.size} ملاحظة
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSelectedForAiIds(new Set(visibleDefects.map((d) => d.id)))
-                          }
-                          className="text-[#0F5C4D] font-medium hover:underline"
-                        >
-                          تحديد كل المعروضة ({visibleDefects.length})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setSelectedForAiIds(new Set())}
-                          className="text-[#64748B] hover:text-[#DC2626]"
-                        >
-                          إلغاء التحديد
-                        </button>
-                      </>
-                    )}
-                  </div>
-                  {aiUndoSnapshot && (
-                    <button
-                      type="button"
-                      onClick={handleUndoAiApply}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-[#CBD5E1] bg-[#F8F9FA] text-[#334155] hover:border-[#DC2626] hover:text-[#DC2626] font-semibold"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>تراجع عن آخر تعبئة بالذكاء ({aiUndoSnapshot.length})</span>
-                    </button>
-                  )}
-                </div>
+              {aiUndoSnapshot && (
+                <button type="button" onClick={handleUndoAiApply} className={BTN}>
+                  <RotateCcw className="w-4 h-4" />
+                  <span>تراجع عن آخر تعبئة بالذكاء ({aiUndoSnapshot.length})</span>
+                </button>
               )}
 
               {/* Quick Notes Library Drawer (Room SpaceType -> Components -> Component Findings) */}
@@ -2949,282 +2755,86 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                 className="sticky z-[15] -mx-2 px-2 pt-1 pb-1.5 space-y-1.5 bg-[#F8F9FA]"
                 style={{ top: progressBarHeight }}
               >
-              {/* Top 4-Sections Filter Bar + Select All */}
-              <div className="bg-white border border-[#E2E8F0] rounded-2xl p-1.5 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                  <button
-                    type="button"
-                    onClick={() => handleSelectTopSectionFilter('ALL')}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors flex items-center gap-2 ${
-                      activeSectionFilter === 'ALL'
-                        ? 'bg-[#0F5C4D] text-white'
-                        : 'text-[#475569] hover:bg-[#F1F4F6] hover:text-[#0F172A]'
-                    }`}
-                  >
-                    <span>الكل</span>
-                    <span
-                      className={`font-mono text-[11px] tabular-nums ${
-                        activeSectionFilter === 'ALL' ? 'text-white/85' : 'text-[#64748B]'
-                      }`}
-                    >
-                      ({sectionFilterCounts.ALL || 0})
-                    </span>
-                  </button>
-                  {SECTIONS.map((sec) => {
-                    const isSelected = activeSectionFilter === sec;
-                    const count = sectionFilterCounts[sec] || 0;
-                    return (
-                      <button
-                        key={sec}
-                        type="button"
-                        onClick={() => handleSelectTopSectionFilter(sec)}
-                        className={`px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors flex items-center gap-2 ${
-                          isSelected
-                            ? 'bg-[#0F5C4D] text-white'
-                            : 'text-[#475569] hover:bg-[#F1F4F6] hover:text-[#0F172A]'
-                        }`}
-                      >
-                        <span>{sec}</span>
-                        <span
-                          className={`font-mono text-[11px] tabular-nums ${
-                            isSelected ? 'text-white/85' : 'text-[#64748B]'
-                          }`}
+              {/* Sections and photo size, then selection and filters */}
+              <div className="bg-white border border-[#E2E8F0] rounded-xl p-2 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className={`${SEGMENT} max-w-full overflow-x-auto no-scrollbar`} role="group" aria-label="القسم">
+                    {([['ALL', 'الكل'], ...SECTIONS.map((x) => [x, x]), ['CUSTOM', 'جديدة']] as [SectionName | 'ALL' | 'CUSTOM', string][]).map(
+                      ([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          aria-pressed={activeSectionFilter === id}
+                          onClick={() => handleSelectTopSectionFilter(id)}
+                          className={segmentItem(activeSectionFilter === id)}
                         >
-                          ({count})
-                        </span>
+                          {label} <span className="font-normal tabular-nums">{sectionFilterCounts[id] || 0}</span>
+                        </button>
+                      )
+                    )}
+                  </div>
+                  <div className={SEGMENT} role="group" aria-label="حجم الصور">
+                    <ImageIcon className="w-4 h-4 mx-2 text-[#64748B]" aria-hidden="true" />
+                    {(Object.keys(PHOTO_SIZES) as PhotoSize[]).map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        aria-pressed={photoSize === v}
+                        onClick={() => {
+                          setPhotoSize(v);
+                          savePhotoSize(v);
+                        }}
+                        className={segmentItem(photoSize === v)}
+                      >
+                        {PHOTO_SIZES[v].label}
                       </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    onClick={() => handleSelectTopSectionFilter('CUSTOM')}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 ${
-                      activeSectionFilter === 'CUSTOM'
-                        ? 'bg-[#7E22CE] text-white'
-                        : 'bg-[#F3E8FF]/60 text-[#7E22CE] hover:bg-[#F3E8FF]'
-                    }`}
-                  >
-                    <span>جديدة</span>
-                    <span
-                      className={`font-mono text-[11px] tabular-nums ${
-                        activeSectionFilter === 'CUSTOM' ? 'text-white/90' : 'text-[#7E22CE]'
-                      }`}
-                    >
-                      ({sectionFilterCounts.CUSTOM || 0})
-                    </span>
-                  </button>
+                    ))}
+                  </div>
                 </div>
-
-                <div className="flex items-center gap-1.5 ms-auto">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className={`${BTN} cursor-pointer select-none`}>
+                    <input
+                      type="checkbox"
+                      disabled={visibleDefects.length === 0}
+                      checked={visibleDefects.length > 0 && visibleDefects.every((d) => selectedForAiIds.has(d.id))}
+                      onChange={(e) => photoTools.current?.selectNotes(visibleDefects.map((d) => d.id), e.target.checked)}
+                      className="w-4 h-4 accent-[#0F5C4D]"
+                    />
+                    <span>تحديد الكل ({visibleDefects.length})</span>
+                  </label>
                   <input
                     type="search"
                     value={cardFilter.q}
                     onChange={(e) => setCardFilter((c) => ({ ...c, q: e.target.value }))}
-                    placeholder="بحث"
+                    placeholder="بحث في الملاحظات"
                     aria-label="بحث في الملاحظات"
-                    className={`w-28 px-2.5 py-1.5 rounded-xl border text-xs focus:outline-none focus:border-[#0F5C4D] ${cardFilterCls(cardFilter.q)}`}
+                    className={`${FIELD} flex-1 min-w-[160px] ${cardFilterCls(cardFilter.q)}`}
                   />
                   <select
                     value={cardFilter.status}
                     onChange={(e) => setCardFilter((c) => ({ ...c, status: e.target.value as typeof c.status }))}
                     aria-label="حالة الملاحظة"
-                    className={`px-2 py-1.5 rounded-xl border text-xs font-medium focus:outline-none focus:border-[#0F5C4D] ${cardFilterCls(cardFilter.status)}`}
+                    className={`${FIELD} max-w-[150px] ${cardFilterCls(cardFilter.status)}`}
                   >
                     <option value="">كل الحالات</option>
                     <option value="write">تحتاج كتابة</option>
-                    <option value="pending">تنتظر الاعتماد</option>
+                    <option value="pending">بانتظار الاعتماد</option>
                     <option value="approved">معتمدة</option>
                   </select>
                   <select
                     value={cardFilter.item}
                     onChange={(e) => setCardFilter((c) => ({ ...c, item: e.target.value }))}
                     aria-label="البند"
-                    className={`max-w-[130px] px-2 py-1.5 rounded-xl border text-xs font-medium focus:outline-none focus:border-[#0F5C4D] ${cardFilterCls(cardFilter.item)}`}
+                    className={`${FIELD} max-w-[170px] ${cardFilterCls(cardFilter.item)}`}
                   >
                     <option value="">كل البنود</option>
                     {itemChoices.map((c) => (
                       <option key={c} value={c}>{c}</option>
                     ))}
                   </select>
-                  {(report.photoTrash?.length || 0) > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setShowPhotosPage('trash')}
-                      className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-[#CBD5E1] bg-white text-xs font-medium text-[#334155] hover:border-[#0F5C4D] whitespace-nowrap"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>المحذوفة</span>
-                    </button>
-                  )}
                 </div>
-                {visibleDefects.length > 0 && (
-                  <label className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#F8F9FA] border border-[#E2E8F0] text-xs font-medium text-[#334155] cursor-pointer shrink-0 select-none">
-                    <input
-                      type="checkbox"
-                      checked={
-                        visibleDefects.length > 0 &&
-                        visibleDefects.every((d) => selectedForAiIds.has(d.id))
-                      }
-                      onChange={(e) => {
-                        if (e.target.checked) {
-                          setSelectedForAiIds(new Set(visibleDefects.map((d) => d.id)));
-                        } else {
-                          setSelectedForAiIds(new Set());
-                        }
-                      }}
-                      className="w-4 h-4 rounded accent-[#0F5C4D]"
-                    />
-                    <span>تحديد الكل ({visibleDefects.length})</span>
-                  </label>
-                )}
               </div>
-
-              {/* Multi-Select Bulk Action Toolbar */}
-              {selectedForAiIds.size > 0 && (
-                <div className="bg-[#F0FDF4] border border-[#0F5C4D]/40 rounded-xl px-3 py-1.5 space-y-1.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-bold text-[#0F5C4D]">
-                      <span>تم تحديد {selectedForAiIds.size} ملاحظة</span>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedForAiIds(new Set())}
-                        className="text-[11px] font-medium text-[#475569] hover:text-[#0F172A] underline"
-                      >
-                        إلغاء التحديد
-                      </button>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleBulkApprove(!allSelectedApproved)}
-                        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border ${
-                          allSelectedApproved
-                            ? 'bg-white text-[#334155] border-[#CBD5E1] hover:bg-[#F1F4F6]'
-                            : 'bg-[#16A34A] text-white border-[#16A34A] hover:bg-[#15803D]'
-                        }`}
-                      >
-                        {allSelectedApproved ? <RotateCcw className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
-                        <span>{allSelectedApproved ? 'إلغاء الاعتماد' : 'اعتماد جماعي'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setShowBulkAssign((v) => !v)}
-                        className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold ${
-                          showBulkAssign
-                            ? 'bg-[#0F172A] text-white border-[#0F172A]'
-                            : 'bg-white text-[#334155] border-[#CBD5E1] hover:bg-[#F1F4F6]'
-                        }`}
-                      >
-                        <span>تعيين قيمة</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setBulkDeleteConfirmIds(Array.from(selectedForAiIds))}
-                        className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-[#DC2626]/40 text-[#DC2626] text-xs font-semibold hover:bg-[#FEF2F2]"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>حذف جماعي</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Bulk Assign Value Row (opens from «تعيين قيمة») */}
-                  {showBulkAssign && (
-                  <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-[#0F5C4D]/15 text-xs">
-                    <span className="text-[#334155] font-medium">تعيين قيمة جماعي:</span>
-                    <select
-                      value={bulkAssignField}
-                      onChange={(e) => {
-                        const f = e.target.value as 'section' | 'actionType' | 'findingType' | 'room';
-                        setBulkAssignField(f);
-                        if (f === 'section') setBulkAssignValue(SECTIONS[0]);
-                        else if (f === 'actionType') setBulkAssignValue(ACTION_TYPES[0]);
-                        else if (f === 'findingType') setBulkAssignValue(FINDING_TYPES[0]);
-                        else {
-                          const firstFl = floorRoomTree[0];
-                          setBulkAssignValue(firstFl ? `${firstFl.floor}::${firstFl.rooms[0] || firstFl.floor}` : '');
-                        }
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg border border-[#CBD5E1] bg-white text-xs"
-                    >
-                      <option value="section">القسم</option>
-                      <option value="actionType">نوع الإجراء</option>
-                      <option value="findingType">نوع الملاحظة</option>
-                      <option value="room">الدور والغرفة</option>
-                    </select>
-
-                    <select
-                      value={bulkAssignValue}
-                      onChange={(e) => setBulkAssignValue(e.target.value)}
-                      className="px-2.5 py-1.5 rounded-lg border border-[#CBD5E1] bg-white text-xs max-w-[220px]"
-                    >
-                      {bulkAssignField === 'section' &&
-                        SECTIONS.map((s) => (
-                          <option key={s} value={s}>{s}</option>
-                        ))}
-                      {bulkAssignField === 'actionType' &&
-                        ACTION_TYPES.map((a) => (
-                          <option key={a} value={a}>{a}</option>
-                        ))}
-                      {bulkAssignField === 'findingType' &&
-                        FINDING_TYPES.map((ft) => (
-                          <option key={ft} value={ft}>{ft}</option>
-                        ))}
-                      {bulkAssignField === 'room' &&
-                        floorRoomTree.flatMap((g) =>
-                          g.rooms.length > 0
-                            ? g.rooms.map((rm) => (
-                                <option key={`${g.floor}::${rm}`} value={`${g.floor}::${rm}`}>
-                                  {g.floor} › {rm}
-                                </option>
-                              ))
-                            : [
-                                <option key={`${g.floor}::${g.floor}`} value={`${g.floor}::${g.floor}`}>
-                                  {g.floor}
-                                </option>,
-                              ]
-                        )}
-                    </select>
-
-                    <button
-                      type="button"
-                      onClick={handleBulkAssignValue}
-                      className="px-3 py-1.5 rounded-lg bg-[#0F172A] text-white text-xs font-semibold hover:bg-[#1E293B]"
-                    >
-                      تطبيق على المحدد
-                    </button>
-                  </div>
-                  )}
-                </div>
-              )}
               </div>
-
-              {/* Split Last Merge Banner (not pinned: it stays until closed) */}
-              {mergeUndoBanner && (
-                <div className="bg-[#ECFDF5] border border-[#0F5C4D]/35 text-[#0F172A] rounded-xl px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-medium text-[#0F5C4D]">{mergeUndoBanner.label}</span>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleSplitLastMerge}
-                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-[#0F5C4D] text-[#0F5C4D] hover:bg-[#0F5C4D] hover:text-white font-semibold transition-colors"
-                    >
-                      <Split className="w-3.5 h-3.5" />
-                      <span>فصل الملاحظات</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setMergeUndoBanner(null)}
-                      className="p-1 rounded-lg text-[#64748B] hover:text-[#0F172A]"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              )}
 
               {/* Vertical Collapsible Defect Cards List */}
               {visibleDefects.length === 0 ? (
@@ -3281,8 +2891,6 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                     const sec = getDefectSection(defect);
                     const defectPhotos = getDefectPhotos(defect);
                     const primaryPhoto = defectPhotos[0];
-                    const shownAt = cardPhoto.id === defect.id ? Math.min(cardPhoto.at, defectPhotos.length - 1) : 0;
-                    const shownPhoto = defectPhotos[shownAt] || primaryPhoto;
                     const defectRoomSpace = getRoomSpaceType(defect.floor, defect.room);
                     const roomComps = getComponentsForSpaceType(notesLibrary, defectRoomSpace);
                     const otherComps = allLibraryComponents.filter((c) => !roomComps.includes(c));
@@ -3367,7 +2975,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                             <input
                               type="checkbox"
                               checked={isSelectedForAi}
-                              onChange={() => handleToggleSelectForAi(defect.id)}
+                              onChange={() => photoTools.current?.selectNotes([defect.id], !isSelectedForAi)}
                               aria-label={`تحديد الملاحظة رقم ${idx + 1}`}
                               title="تحديد"
                               className="w-4 h-4 rounded border-[#CBD5E1] text-[#0F5C4D] focus:ring-[#0F5C4D] cursor-pointer accent-[#0F5C4D]"
@@ -3395,11 +3003,11 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                               onClick={(e) => {
                                 if (defectPhotos.length > 0) {
                                   e.stopPropagation();
-                                  openDefectPhoto(defect, 0);
+                                  photoTools.current?.open(defect.id, defectPhotos[0].id);
                                 }
                               }}
                               title={defectPhotos.length > 0 ? 'اضغط لتكبير الصورة' : undefined}
-                              className={`relative ${photoSize.folded} rounded-xl overflow-hidden border border-[#E2E8F0] bg-[#F1F4F6] shrink-0 ${
+                              className={`relative ${photoSize === 'md' ? 'w-24 h-20' : 'w-14 h-12'} rounded-lg overflow-hidden border border-[#E2E8F0] bg-[#F1F4F6] shrink-0 ${
                                 defectPhotos.length > 0 ? 'cursor-zoom-in hover:opacity-90' : ''
                               }`}
                             >
@@ -3415,7 +3023,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                     className="w-full h-full"
                                   />
                                   {defectPhotos.length > 1 && (
-                                    <span className="absolute bottom-0.5 left-0.5 px-1 rounded bg-black/75 text-[10px] font-mono text-white leading-tight">
+                                    <span dir="ltr" className="absolute bottom-0.5 left-0.5 px-1 rounded bg-black/75 text-[10px] font-mono text-white leading-tight">
                                       +{defectPhotos.length - 1}
                                     </span>
                                   )}
@@ -3440,9 +3048,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                 </span>
                               )}
                               {isApproved && (
-                                <span className="text-[11px] font-semibold text-[#16A34A] shrink-0">
-                                  معتمدة ✓
-                                </span>
+                                <span className="text-[11px] font-semibold text-[#16A34A] shrink-0">معتمدة</span>
                               )}
                               {defect.voiceNote && (
                                 <VoiceNotePlayer
@@ -3482,10 +3088,10 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                   onClick={() =>
                                     setLibraryModalState({ mode: 'fill-card', defect })
                                   }
-                                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#0F5C4D]/40 bg-[#F0FDF4] text-[#0F5C4D] hover:bg-[#DCFCE7] text-[11px] font-semibold whitespace-nowrap"
+                                  className={BTN}
                                 >
-                                  <BookOpen className="w-3.5 h-3.5" />
-                                  <span>إضافة من المكتبة</span>
+                                  <BookOpen className="w-4 h-4" />
+                                  <span>من المكتبة</span>
                                 </button>
                                 <CardAiBox
                                   key={defect.id}
@@ -3497,8 +3103,8 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleConfirmDeleteDefects([defect.id])}
-                                  className="p-1.5 rounded-lg text-[#64748B] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
-                                  title="حذف الملاحظة (مع إمكانية التراجع)"
+                                  className={`${BTN_ICON} hover:text-[#DC2626]`}
+                                  title="حذف الملاحظة"
                                 >
                                   <Trash2 className="w-4 h-4" />
                                 </button>
@@ -3507,22 +3113,15 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                               <button
                                 type="button"
                                 onClick={() => handleApproveDefect(defect.id, !isApproved, false)}
-                                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
-                                  isApproved
-                                    ? 'border-[#16A34A]/35 bg-[#F0FDF4] text-[#15803D] hover:bg-[#DCFCE7]'
-                                    : 'border-[#CBD5E1] bg-white text-[#334155] hover:border-[#0F5C4D] hover:text-[#0F5C4D]'
-                                }`}
-                                title={isApproved ? 'إلغاء الاعتماد' : 'اعتماد الملاحظة'}
+                                className={BTN}
                               >
-                                {isApproved ? '✓ معتمدة' : 'اعتماد'}
+                                {isApproved ? 'إلغاء الاعتماد' : 'اعتماد'}
                               </button>
                             )}
                             <button
                               type="button"
                               onClick={() => openAndScrollDefect(isExpanded ? null : defect.id)}
-                              className={`w-7 h-7 rounded-lg flex items-center justify-center text-[#64748B] transition-transform ${
-                                isExpanded ? 'rotate-180 bg-[#F1F4F6] text-[#0F172A]' : ''
-                              }`}
+                              className={`${BTN_ICON} ${isExpanded ? 'rotate-180' : ''}`}
                               aria-label={isExpanded ? 'طي البطاقة' : 'فتح البطاقة'}
                             >
                               <ChevronDown className="w-4 h-4" />
@@ -3530,202 +3129,8 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                           </div>
                         </div>
 
-                        {/* Expanded Card Editor Body (Fits Single 1366x768 Screen!) */}
                         {isExpanded && (
-                          <div className="px-4 pb-3.5 pt-3 border-t border-[#E2E8F0] space-y-3">
-                            {/* Two-Column Layout on >=1280px (RTL: First Child = Right 40%, Second Child = Left 60%) */}
-                            <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-                              {/* RIGHT COLUMN (40%): Fixed 220px Main Photo + Thumbnails Row + Single-Row Action Buttons */}
-                              <div className={`${photoSize.col} space-y-2`}>
-                                {primaryPhoto ? (
-                                  <>
-                                    <div
-                                      draggable={defects.length > 1}
-                                      onDragStart={(e) => {
-                                        e.dataTransfer.effectAllowed = 'copyMove';
-                                        e.dataTransfer.setData('text/plain', shownPhoto.id);
-                                        setDragPhoto({ sourceId: defect.id, photoId: shownPhoto.id });
-                                      }}
-                                      onDragEnd={() => {
-                                        setDragPhoto(null);
-                                        setPhotoDropTargetId(null);
-                                      }}
-                                      className={`relative group ${photoSize.photo} w-full rounded-xl overflow-hidden border border-[#E2E8F0] bg-[#F1F3F5] flex items-center justify-center`}
-                                    >
-                                      <CardPhotoPager
-                                        count={defectPhotos.length}
-                                        index={shownAt}
-                                        onIndex={(at) => setCardPhoto({ id: defect.id, at })}
-                                      >
-                                        <AnnotatedImage
-                                          photoUrl={shownPhoto.url}
-                                          photoId={shownPhoto.id}
-                                          annotations={shownAt === 0 ? defect.annotations : undefined}
-                                          alt={defect.title}
-                                          fit="contain"
-                                          workspaceId={workspace.id}
-                                          reportId={report.id}
-                                          onClick={() => openDefectPhoto(defect, shownAt)}
-                                          className="w-full h-full [&_img]:max-h-full [&_img]:w-full [&_img]:h-full cursor-zoom-in"
-                                        />
-                                      </CardPhotoPager>
-                                      <span className="pointer-events-none absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/65 text-white text-[10px] font-mono">
-                                        {defectPhotos.length > 1 ? `${shownAt + 1} من ${defectPhotos.length}` : 'صورة وحدة'}
-                                      </span>
-                                      {photoCheck(defect, shownPhoto, 'w-7 h-7 m-1')}
-                                    </div>
-
-                                    {defectPhotos.length > 1 && (
-                                      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-                                        {defectPhotos.map((ph, pIdx) => (
-                                          <div
-                                            key={ph.id}
-                                            draggable={defects.length > 1}
-                                            onDragStart={(e) => {
-                                              e.dataTransfer.effectAllowed = 'copyMove';
-                                              e.dataTransfer.setData('text/plain', ph.id);
-                                              setDragPhoto({ sourceId: defect.id, photoId: ph.id });
-                                            }}
-                                            onDragEnd={() => {
-                                              setDragPhoto(null);
-                                              setPhotoDropTargetId(null);
-                                            }}
-                                            className={`relative ${photoSize.thumb} rounded-lg overflow-hidden border shrink-0 group ${
-                                              pIdx === shownAt
-                                                ? 'border-[#0F5C4D] ring-1 ring-[#0F5C4D]'
-                                                : 'border-[#E2E8F0]'
-                                            }`}
-                                          >
-                                            <AnnotatedImage
-                                              photoUrl={ph.url}
-                                              photoId={ph.id}
-                                              annotations={pIdx === 0 ? defect.annotations : undefined}
-                                              alt={`صورة ${pIdx + 1}`}
-                                              workspaceId={workspace.id}
-                                              reportId={report.id}
-                                              onClick={() => 
-                                                selectedPhotos.size
-                                                  ? photoTools.current?.toggle(photoKey(defect.id, ph.id))
-                                                  : setCardPhoto({ id: defect.id, at: pIdx })
-                                              }
-                                              className="w-full h-full cursor-pointer"
-                                            />
-                                            {photoCheck(defect, ph, 'w-5 h-5')}
-                                            {pIdx > 0 && (
-                                              <button
-                                                type="button"
-                                                onClick={() => handleSetPrimaryDefectPhoto(defect, ph.id)}
-                                                className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-black/75 text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                                                title="تعيين كصورة رئيسية"
-                                              >
-                                                <Star className="w-2.5 h-2.5" />
-                                              </button>
-                                            )}
-                                            {defects.length > 1 && (
-                                              <button
-                                                type="button"
-                                                onClick={() => photoTools.current?.pick([photoKey(defect.id, ph.id)])}
-                                                className="absolute bottom-0.5 left-0.5 w-4 h-4 rounded-full bg-black/75 text-white opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                                                title="نقل هذه الصورة إلى ملاحظة أخرى"
-                                              >
-                                                <ArrowLeftRight className="w-2.5 h-2.5" />
-                                              </button>
-                                            )}
-                                            <button
-                                              type="button"
-                                              onClick={() => photoTools.current?.remove([photoKey(defect.id, ph.id)])}
-                                              className="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-black/75 text-white text-[10px] opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center"
-                                              title="حذف الصورة"
-                                            >
-                                              ×
-                                            </button>
-                                          </div>
-                                        ))}
-                                      </div>
-                                    )}
-
-                                    {/* Single-Row Compact Photo Controls: تدوير، نقل، تأشير، إضافة صور */}
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                      <button
-                                        type="button"
-                                        disabled={rotatingPhotoKey !== null}
-                                        onClick={() => handleRotateDefectPhoto(defect, shownPhoto)}
-                                        className="flex items-center gap-1 px-2 py-1 rounded-lg border border-[#CBD5E1] bg-white hover:border-[#0F5C4D] text-[#334155] text-[11px] font-medium disabled:opacity-50"
-                                        title="تدوير الصورة 90 درجة"
-                                      >
-                                        {rotatingPhotoKey === `${defect.id}:${shownPhoto.id}` ? (
-                                          <Loader2 className="w-3 h-3 animate-spin" />
-                                        ) : (
-                                          <RotateCw className="w-3 h-3" />
-                                        )}
-                                        <span>تدوير</span>
-                                      </button>
-                                      {defects.length > 1 && (
-                                        <button
-                                          type="button"
-                                          onClick={() => photoTools.current?.pick([photoKey(defect.id, shownPhoto.id)])}
-                                          className="flex items-center gap-1 px-2 py-1 rounded-lg border border-[#CBD5E1] bg-white hover:border-[#0F5C4D] text-[#334155] text-[11px] font-medium"
-                                          title="نقل الصورة إلى ملاحظة أخرى"
-                                        >
-                                          <ArrowLeftRight className="w-3 h-3" />
-                                          <span>نقل</span>
-                                        </button>
-                                      )}
-                                      <button
-                                        type="button"
-                                        onClick={() => photoTools.current?.copy(shownPhoto)}
-                                        className="flex items-center gap-1 px-2 py-1 rounded-lg border border-[#CBD5E1] bg-white hover:border-[#0F5C4D] text-[#334155] text-[11px] font-medium"
-                                        title="نسخ الصورة للصقها في الذكاء أو غيره"
-                                      >
-                                        <Copy className="w-3 h-3" />
-                                        <span>نسخ</span>
-                                      </button>
-                                      {shownAt === 0 ? (
-                                        <button
-                                          type="button"
-                                          onClick={() => setMarkupDefectId(defect.id)}
-                                          className="flex items-center gap-1 px-2 py-1 rounded-lg bg-[#0F172A] text-white text-[11px] font-medium hover:bg-[#1E293B]"
-                                        >
-                                          <PenTool className="w-3 h-3" />
-                                          <span>تأشير ({defect.annotations?.length || 0})</span>
-                                        </button>
-                                      ) : (
-                                        <button
-                                          type="button"
-                                          onClick={() => {
-                                            void handleSetPrimaryDefectPhoto(defect, shownPhoto.id);
-                                            setCardPhoto({ id: defect.id, at: 0 });
-                                          }}
-                                          className="flex items-center gap-1 px-2 py-1 rounded-lg border border-[#CBD5E1] bg-white hover:border-[#0F5C4D] text-[#334155] text-[11px] font-medium"
-                                          title="التأشير يكون على الصورة الرئيسية"
-                                        >
-                                          <Star className="w-3 h-3" />
-                                          <span>خلها الرئيسية</span>
-                                        </button>
-                                      )}
-                                      <button
-                                        type="button"
-                                        onClick={() => defectPhotoInputRef.current?.click()}
-                                        className="flex items-center gap-1 px-2 py-1 rounded-lg border border-[#0F5C4D]/40 bg-[#F0FDF4] text-[#0F5C4D] hover:bg-[#DCFCE7] text-[11px] font-medium"
-                                      >
-                                        <Plus className="w-3 h-3" />
-                                        <span>إضافة صور</span>
-                                      </button>
-                                      <CardPhotoSizePicker value={cardPhotoSize} onChange={setCardPhotoSize} />
-                                    </div>
-                                  </>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => defectPhotoInputRef.current?.click()}
-                                    className="w-full h-[220px] rounded-xl border border-dashed border-[#CBD5E1] bg-[#F8F9FA] hover:border-[#0F5C4D] flex flex-col items-center justify-center gap-2 text-[#64748B] transition-colors"
-                                  >
-                                    <Upload className="w-6 h-6" />
-                                    <span className="text-xs font-medium text-[#0F172A]">رفع صورة أو عدة صور للملاحظة</span>
-                                    <span className="text-[11px]">حتى {MAX_DEFECT_PHOTOS} صورة</span>
-                                  </button>
-                                )}
-
+                          <div className="p-3 border-t border-[#E2E8F0]">
                                 <input
                                   ref={defectPhotoInputRef}
                                   type="file"
@@ -3738,11 +3143,249 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                   }}
                                   className="hidden"
                                 />
+                            <NotePhotoGrid
+                              size={photoSize}
+                              count={defectPhotos.length + 1}
+                              note={
+                                <div className="space-y-2.5">
+                                {/* Row 3: Title & Reference */}
+                                <div className="grid grid-cols-4 gap-2">
+                                  <div className="col-span-3">
+                                    <label className={LABEL}>العنوان</label>
+                                    <input
+                                      type="text"
+                                      value={defect.title}
+                                      onChange={(e) => handleUpdateDefect(defect.id, { title: e.target.value })}
+                                      className={`${FIELD} font-semibold ${litInputCls('title')}`}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className={LABEL}>المرجع</label>
+                                    <input
+                                      type="text"
+                                      dir="ltr"
+                                      value={defect.sbcCode || ''}
+                                      onChange={(e) => handleUpdateDefect(defect.id, { sbcCode: e.target.value })}
+                                      placeholder="SBC 1101"
+                                      className={`${FIELD} text-left ${litInputCls('sbcCode')}`}
+                                    />
+                                  </div>
+                                </div>
 
+                                {/* Row 1: Floor, Room, Component, Section */}
+                                <div className="grid grid-cols-2 @2xl:grid-cols-4 gap-2">
+                                  <div>
+                                    <label className={LABEL}>الدور</label>
+                                    <select
+                                      value={defect.floor}
+                                      onChange={(e) => {
+                                        const fl = e.target.value;
+                                        if (isFloorSingleSpace(fl)) {
+                                          handleUpdateDefect(defect.id, {
+                                            floor: fl,
+                                            room: fl,
+                                            component: '',
+                                          });
+                                        } else {
+                                          handleUpdateDefect(defect.id, {
+                                            floor: fl,
+                                            room: '',
+                                            component: '',
+                                          });
+                                        }
+                                      }}
+                                      className={`${FIELD} ${FIELD_IDLE}`}
+                                    >
+                                      {floorRoomTree.map((g) => (
+                                        <option key={g.floor} value={g.floor}>{g.floor}</option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                  <div>
+                                    <label className={LABEL}>الغرفة</label>
+                                    {isFloorSingleSpace(defect.floor) ? (
+                                      <div className={`${FIELD} border-[#E2E8F0] bg-[#F1F4F6] leading-9 truncate`}>
+                                        {defect.floor}
+                                      </div>
+                                    ) : (
+                                      <select
+                                        value={defect.room}
+                                        onChange={(e) =>
+                                          handleUpdateDefect(defect.id, {
+                                            room: e.target.value,
+                                            component: '',
+                                          })
+                                        }
+                                        className={`${FIELD} ${FIELD_IDLE}`}
+                                      >
+                                        <option value="">— اختر —</option>
+                                        {(() => {
+                                          const floorRooms =
+                                            floorRoomTree.find((g) => g.floor === defect.floor)?.rooms || [];
+                                          const list =
+                                            defect.room && !floorRooms.includes(defect.room)
+                                              ? [defect.room, ...floorRooms]
+                                              : floorRooms;
+                                          return list.map((rm) => (
+                                            <option key={rm} value={rm}>{rm}</option>
+                                          ));
+                                        })()}
+                                      </select>
+                                    )}
+                                  </div>
+                                  <div>
+                                    <label className={LABEL}>البند</label>
+                                    <select
+                                      value={currentComp}
+                                      onChange={(e) => handleUpdateDefect(defect.id, { component: e.target.value })}
+                                      className={`${FIELD} ${litInputCls('component')}`}
+                                    >
+                                      <option value="">— اختر —</option>
+                                      {isCustomComp && <option value={currentComp}>{currentComp}</option>}
+                                      {showAllSpaces ? (
+                                        getPickerSpaceGroups(notesLibrary, defectRoomSpace, true).map((g) => (
+                                          <optgroup key={g.type} label={g.type}>
+                                            {g.components.map((c) => (
+                                              <option key={c} value={c}>{c}</option>
+                                            ))}
+                                          </optgroup>
+                                        ))
+                                      ) : (
+                                      <optgroup label={`عناصر ${defectRoomSpace}`}>
+                                        {roomComps.map((c) => (
+                                          <option key={c} value={c}>{c}</option>
+                                        ))}
+                                      </optgroup>
+                                      )}
+                                      {!showAllSpaces && otherComps.length > 0 && (
+                                        <optgroup label="بقية عناصر القاموس">
+                                          {otherComps.map((c) => (
+                                            <option key={c} value={c}>{c}</option>
+                                          ))}
+                                        </optgroup>
+                                      )}
+                                    </select>
+                                  </div>
+                                  <div>
+                                    <label className={LABEL}>القسم</label>
+                                    <select
+                                      value={sec}
+                                      onChange={(e) => {
+                                        const nextSec = e.target.value as SectionName;
+                                        handleUpdateDefect(defect.id, { section: nextSec, category: nextSec });
+                                      }}
+                                      className={`${FIELD} ${litInputCls('section')}`}
+                                    >
+                                      {SECTIONS.map((s) => (
+                                        <option key={s} value={s}>{s}</option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                </div>
+
+                                {/* Row 2: Action Type, Finding Type, Follow-up Status */}
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <div
+                                    className={`flex-1 flex items-center gap-0.5 h-9 p-0.5 rounded-lg transition-all duration-500 ${
+                                      isFieldLit('actionType')
+                                        ? 'bg-[#ECFDF5] ring-2 ring-[#0F5C4D]/45'
+                                        : 'bg-[#E9EEF2]'
+                                    }`}
+                                  >
+                                    {ACTION_TYPES.map((actOpt) => {
+                                      const active = act === actOpt;
+                                      return (
+                                        <button
+                                          key={actOpt}
+                                          type="button"
+                                          onClick={() =>
+                                            handleUpdateDefect(defect.id, {
+                                              actionType: actOpt,
+                                              severity: actionTypeToLegacySeverity(actOpt),
+                                            })
+                                          }
+                                          className={`flex-1 h-8 px-2 rounded-md text-xs font-semibold transition-colors ${
+                                            active
+                                              ? `bg-white ${ACTION_TYPE_META[actOpt].textClass} shadow-xs`
+                                              : 'text-[#64748B] hover:text-[#0F172A]'
+                                          }`}
+                                        >
+                                          {ACTION_TYPE_META[actOpt].label}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+
+                                  <div
+                                    className={`flex-1 flex items-center gap-0.5 h-9 p-0.5 rounded-lg transition-all duration-500 ${
+                                      isFieldLit('findingType')
+                                        ? 'bg-[#ECFDF5] ring-2 ring-[#0F5C4D]/45'
+                                        : 'bg-[#E9EEF2]'
+                                    }`}
+                                  >
+                                    {FINDING_TYPES.map((ft) => {
+                                      const active = findType === ft;
+                                      return (
+                                        <button
+                                          key={ft}
+                                          type="button"
+                                          onClick={() => handleUpdateDefect(defect.id, { findingType: ft })}
+                                          className={`flex-1 h-8 px-2 rounded-md text-xs font-semibold transition-colors ${
+                                            active
+                                              ? 'bg-white text-[#0F172A] shadow-xs'
+                                              : 'text-[#64748B] hover:text-[#0F172A]'
+                                          }`}
+                                        >
+                                          {ft}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+
+                                  <select
+                                    value={defect.resolutionStatus}
+                                    onChange={(e) =>
+                                      handleUpdateDefect(defect.id, {
+                                        resolutionStatus: e.target.value as ResolutionStatus,
+                                      })
+                                    }
+                                    className={`${FIELD} ${FIELD_IDLE} @2xl:w-auto`}
+                                  >
+                                    {(['open', 'partial', 'resolved', 'rejected'] as ResolutionStatus[]).map((st) => (
+                                      <option key={st} value={st}>
+                                        المتابعة: {RESOLUTION_META[st].label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                {/* Row 4: Description & Recommendation Side-by-Side (Auto-Grow up to 6 lines) */}
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div>
+                                    <label className={LABEL}>الوصف</label>
+                                    <AutoGrowTextarea
+                                      value={defect.description || ''}
+                                      onChange={(val) => handleUpdateDefect(defect.id, { description: val })}
+                                      placeholder="صف الحالة المرصودة بدقة هندسية..."
+                                      maxLines={6}
+                                      className={`w-full px-2.5 py-2 rounded-lg border text-xs leading-[19px] resize-none focus:outline-none focus:border-[#0F5C4D] ${litInputCls('description')}`}
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className={LABEL}>التوصية</label>
+                                    <AutoGrowTextarea
+                                      value={defect.recommendation || ''}
+                                      onChange={(val) => handleUpdateDefect(defect.id, { recommendation: val })}
+                                      placeholder="إجراءات الإصلاح الموصى بها..."
+                                      maxLines={6}
+                                      className={`w-full px-2.5 py-2 rounded-lg border text-xs leading-[19px] resize-none focus:outline-none focus:border-[#0F5C4D] ${litInputCls('recommendation')}`}
+                                    />
+                                  </div>
+                                </div>
                                 {/* Follow-up After Photo Box — ONLY if report is a follow-up visit */}
                                 {isFollowUpReport && (
                                   <div className="pt-2 border-t border-[#E2E8F0] space-y-1.5">
-                                    <div className="flex items-center justify-between text-[11px]">
+                                    <div className="flex items-center justify-between text-xs">
                                       <span className="font-semibold text-[#0F172A]">صورة المتابعة (بعد الإصلاح)</span>
                                       <button
                                         type="button"
@@ -3792,282 +3435,38 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                     />
                                   </div>
                                 )}
-                              </div>
-
-                              {/* LEFT COLUMN (60%): 4 Compact Rows */}
-                              <div className={`${photoSize.form} space-y-2.5`}>
-                                {/* Row 1: Floor, Room, Component, Section */}
-                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                                  <div>
-                                    <label className="block text-[10.5px] font-medium text-[#64748B] mb-0.5">الدور</label>
-                                    <select
-                                      value={defect.floor}
-                                      onChange={(e) => {
-                                        const fl = e.target.value;
-                                        if (isFloorSingleSpace(fl)) {
-                                          handleUpdateDefect(defect.id, {
-                                            floor: fl,
-                                            room: fl,
-                                            component: '',
-                                          });
-                                        } else {
-                                          handleUpdateDefect(defect.id, {
-                                            floor: fl,
-                                            room: '',
-                                            component: '',
-                                          });
-                                        }
-                                      }}
-                                      className="w-full px-2 py-1.5 rounded-lg border border-[#CBD5E1] text-xs bg-white focus:outline-none focus:border-[#0F5C4D]"
-                                    >
-                                      {floorRoomTree.map((g) => (
-                                        <option key={g.floor} value={g.floor}>{g.floor}</option>
-                                      ))}
-                                    </select>
-                                  </div>
-                                  <div>
-                                    <label className="block text-[10.5px] font-medium text-[#64748B] mb-0.5">الغرفة</label>
-                                    {isFloorSingleSpace(defect.floor) ? (
-                                      <div className="w-full px-2 py-1.5 rounded-lg border border-[#E2E8F0] bg-[#F8F9FA] text-xs text-[#64748B] truncate">
-                                        {defect.floor}
-                                      </div>
-                                    ) : (
-                                      <select
-                                        value={defect.room}
-                                        onChange={(e) =>
-                                          handleUpdateDefect(defect.id, {
-                                            room: e.target.value,
-                                            component: '',
-                                          })
-                                        }
-                                        className="w-full px-2 py-1.5 rounded-lg border border-[#CBD5E1] text-xs bg-white focus:outline-none focus:border-[#0F5C4D]"
-                                      >
-                                        <option value="">— اختر —</option>
-                                        {(() => {
-                                          const floorRooms =
-                                            floorRoomTree.find((g) => g.floor === defect.floor)?.rooms || [];
-                                          const list =
-                                            defect.room && !floorRooms.includes(defect.room)
-                                              ? [defect.room, ...floorRooms]
-                                              : floorRooms;
-                                          return list.map((rm) => (
-                                            <option key={rm} value={rm}>{rm}</option>
-                                          ));
-                                        })()}
-                                      </select>
-                                    )}
-                                  </div>
-                                  <div>
-                                    <label className="block text-[10.5px] font-medium text-[#64748B] mb-0.5">العنصر</label>
-                                    <select
-                                      value={currentComp}
-                                      onChange={(e) => handleUpdateDefect(defect.id, { component: e.target.value })}
-                                      className={`w-full px-2 py-1.5 rounded-lg border text-xs focus:outline-none focus:border-[#0F5C4D] ${litInputCls('component')}`}
-                                    >
-                                      <option value="">— اختر —</option>
-                                      {isCustomComp && <option value={currentComp}>{currentComp}</option>}
-                                      {showAllSpaces ? (
-                                        getPickerSpaceGroups(notesLibrary, defectRoomSpace, true).map((g) => (
-                                          <optgroup key={g.type} label={g.type}>
-                                            {g.components.map((c) => (
-                                              <option key={c} value={c}>{c}</option>
-                                            ))}
-                                          </optgroup>
-                                        ))
-                                      ) : (
-                                      <optgroup label={`عناصر ${defectRoomSpace}`}>
-                                        {roomComps.map((c) => (
-                                          <option key={c} value={c}>{c}</option>
-                                        ))}
-                                      </optgroup>
-                                      )}
-                                      {!showAllSpaces && otherComps.length > 0 && (
-                                        <optgroup label="بقية عناصر القاموس">
-                                          {otherComps.map((c) => (
-                                            <option key={c} value={c}>{c}</option>
-                                          ))}
-                                        </optgroup>
-                                      )}
-                                    </select>
-                                  </div>
-                                  <div>
-                                    <label className="block text-[10.5px] font-medium text-[#64748B] mb-0.5">القسم</label>
-                                    <select
-                                      value={sec}
-                                      onChange={(e) => {
-                                        const nextSec = e.target.value as SectionName;
-                                        handleUpdateDefect(defect.id, { section: nextSec, category: nextSec });
-                                      }}
-                                      className={`w-full px-2 py-1.5 rounded-lg border text-xs focus:outline-none focus:border-[#0F5C4D] ${litInputCls('section')}`}
-                                    >
-                                      {SECTIONS.map((s) => (
-                                        <option key={s} value={s}>{s}</option>
-                                      ))}
-                                    </select>
-                                  </div>
-                                </div>
-
-                                {/* Row 2: Action Type, Finding Type, Follow-up Status */}
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <div
-                                    className={`flex items-center gap-0.5 p-0.5 rounded-lg transition-all duration-500 ${
-                                      isFieldLit('actionType')
-                                        ? 'bg-[#ECFDF5] ring-2 ring-[#0F5C4D]/45'
-                                        : 'bg-[#F1F4F6]'
-                                    }`}
-                                  >
-                                    {ACTION_TYPES.map((actOpt) => {
-                                      const active = act === actOpt;
-                                      return (
-                                        <button
-                                          key={actOpt}
-                                          type="button"
-                                          onClick={() =>
-                                            handleUpdateDefect(defect.id, {
-                                              actionType: actOpt,
-                                              severity: actionTypeToLegacySeverity(actOpt),
-                                            })
-                                          }
-                                          className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                                            active
-                                              ? `bg-white ${ACTION_TYPE_META[actOpt].textClass} shadow-xs`
-                                              : 'text-[#64748B] hover:text-[#0F172A]'
-                                          }`}
-                                        >
-                                          {ACTION_TYPE_META[actOpt].label}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-
-                                  <div
-                                    className={`flex items-center gap-0.5 p-0.5 rounded-lg transition-all duration-500 ${
-                                      isFieldLit('findingType')
-                                        ? 'bg-[#ECFDF5] ring-2 ring-[#0F5C4D]/45'
-                                        : 'bg-[#F1F4F6]'
-                                    }`}
-                                  >
-                                    {FINDING_TYPES.map((ft) => {
-                                      const active = findType === ft;
-                                      return (
-                                        <button
-                                          key={ft}
-                                          type="button"
-                                          onClick={() => handleUpdateDefect(defect.id, { findingType: ft })}
-                                          className={`px-2 py-1 rounded-md text-xs font-medium transition-colors ${
-                                            active
-                                              ? 'bg-white text-[#0F172A] shadow-xs'
-                                              : 'text-[#64748B] hover:text-[#0F172A]'
-                                          }`}
-                                        >
-                                          {ft}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-
-                                  <select
-                                    value={defect.resolutionStatus}
-                                    onChange={(e) =>
-                                      handleUpdateDefect(defect.id, {
-                                        resolutionStatus: e.target.value as ResolutionStatus,
-                                      })
-                                    }
-                                    className="px-2.5 py-1 rounded-lg border border-[#CBD5E1] bg-white text-xs font-medium focus:outline-none focus:border-[#0F5C4D] mr-auto"
-                                  >
-                                    {(['open', 'partial', 'resolved', 'rejected'] as ResolutionStatus[]).map((st) => (
-                                      <option key={st} value={st}>
-                                        المتابعة: {RESOLUTION_META[st].label}
-                                      </option>
-                                    ))}
-                                  </select>
-                                </div>
-
-                                {/* Row 3: Title & Reference */}
-                                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                                  <div className="sm:col-span-3">
-                                    <label className="block text-[10.5px] font-medium text-[#64748B] mb-0.5">العنوان</label>
-                                    <input
-                                      type="text"
-                                      value={defect.title}
-                                      onChange={(e) => handleUpdateDefect(defect.id, { title: e.target.value })}
-                                      className={`w-full px-3 py-1.5 rounded-lg border text-xs font-semibold focus:outline-none focus:border-[#0F5C4D] ${litInputCls('title')}`}
-                                    />
-                                  </div>
-                                  <div>
-                                    <label className="block text-[10.5px] font-medium text-[#64748B] mb-0.5">المرجع</label>
-                                    <input
-                                      type="text"
-                                      dir="ltr"
-                                      value={defect.sbcCode || ''}
-                                      onChange={(e) => handleUpdateDefect(defect.id, { sbcCode: e.target.value })}
-                                      placeholder="SBC 1101"
-                                      className={`w-full px-2.5 py-1.5 rounded-lg border text-xs font-mono text-left focus:outline-none focus:border-[#0F5C4D] ${litInputCls('sbcCode')}`}
-                                    />
-                                  </div>
-                                </div>
-
-                                {/* Row 4: Description & Recommendation Side-by-Side (Auto-Grow up to 6 lines) */}
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                  <div>
-                                    <label className="block text-[10.5px] font-medium text-[#64748B] mb-0.5">الوصف</label>
-                                    <AutoGrowTextarea
-                                      value={defect.description || ''}
-                                      onChange={(val) => handleUpdateDefect(defect.id, { description: val })}
-                                      placeholder="صف الحالة المرصودة بدقة هندسية..."
-                                      maxLines={6}
-                                      className={`w-full px-3 py-1.5 rounded-lg border text-xs leading-[19px] resize-none focus:outline-none focus:border-[#0F5C4D] ${litInputCls('description')}`}
-                                    />
-                                  </div>
-                                  <div>
-                                    <label className="block text-[10.5px] font-medium text-[#64748B] mb-0.5">التوصية</label>
-                                    <AutoGrowTextarea
-                                      value={defect.recommendation || ''}
-                                      onChange={(val) => handleUpdateDefect(defect.id, { recommendation: val })}
-                                      placeholder="إجراءات الإصلاح الموصى بها..."
-                                      maxLines={6}
-                                      className={`w-full px-3 py-1.5 rounded-lg border text-xs leading-[19px] resize-none focus:outline-none focus:border-[#0F5C4D] ${litInputCls('recommendation')}`}
-                                    />
-                                  </div>
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* Expanded Card Footer: Approve + Advance (Visible without Scrolling) */}
-                            <div className="pt-2.5 border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  onClick={() => openAndScrollDefect(null)}
-                                  className="px-3 py-1.5 rounded-lg border border-[#CBD5E1] bg-white text-xs font-medium text-[#475569] hover:bg-[#F1F4F6]"
-                                >
-                                  طيّ البطاقة
-                                </button>
-                                <span className="hidden sm:inline text-[10.5px] text-[#94A3B8] font-mono">
-                                  Ctrl+Enter للاعتماد والانتقال
-                                </span>
-                              </div>
-
-                              <div className="flex items-center gap-2">
-                                {isApproved && (
                                   <button
                                     type="button"
-                                    onClick={() => handleApproveDefect(defect.id, false, false)}
-                                    className="px-3 py-1.5 rounded-lg border border-[#CBD5E1] bg-white text-xs font-medium text-[#64748B] hover:text-[#0F172A]"
+                                    onClick={() => handleApproveDefect(defect.id, !isApproved, !isApproved)}
+                                    title={isApproved ? undefined : 'Ctrl + Enter'}
+                                    className={`w-full ${isApproved ? BTN : BTN_MAIN}`}
                                   >
-                                    إلغاء الاعتماد
+                                    {!isApproved && <Check className="w-4 h-4" />}
+                                    <span>{isApproved ? 'إلغاء الاعتماد' : 'اعتماد والتالي'}</span>
                                   </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => handleApproveDefect(defect.id, true, true)}
-                                  className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[#0F5C4D] text-white text-xs font-semibold hover:bg-[#0B463B] transition-colors"
-                                >
-                                  <Check className="w-3.5 h-3.5" />
-                                  <span>{isApproved ? 'معتمدة — التالي' : 'اعتماد الملاحظة ✓'}</span>
-                                </button>
-                              </div>
-                            </div>
+                                </div>
+                              }
+                            >
+                              {defectPhotos.map((ph, pIdx) => (
+                                <NotePhotoTile
+                                  key={ph.id}
+                                  photo={ph}
+                                  annotations={pIdx === 0 ? defect.annotations : undefined}
+                                  alt={`صورة ${pIdx + 1}`}
+                                  workspaceId={workspace.id}
+                                  reportId={report.id}
+                                  selected={selectedPhotos.has(photoKey(defect.id, ph.id))}
+                                  onOpen={() => photoTools.current?.open(defect.id, ph.id)}
+                                  onSelect={() => photoTools.current?.toggle(photoKey(defect.id, ph.id))}
+                                  onDragStart={() => setDragPhoto({ sourceId: defect.id, photoId: ph.id })}
+                                  onDragEnd={() => {
+                                    setDragPhoto(null);
+                                    setPhotoDropTargetId(null);
+                                  }}
+                                />
+                              ))}
+                              <AddPhotosTile max={MAX_DEFECT_PHOTOS} onClick={() => defectPhotoInputRef.current?.click()} />
+                            </NotePhotoGrid>
                           </div>
                         )}
                       </article>
@@ -4095,22 +3494,6 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
         />
       )}
 
-      {/* Merge Defects Sequential Preview & Approval Modal */}
-      {mergePreviewItems && mergePreviewItems.length >= 2 && (
-        <MergeDefectsModal
-          items={mergePreviewItems}
-          workspaceId={workspace.id}
-          reportId={report.id}
-          onZoomPhoto={(photos, initialIndex) =>
-            setLightboxState({ photos, initialIndex })
-          }
-          onConfirmMerge={async (payload) => {
-            await handleMergeDefects(mergePreviewItems, payload);
-          }}
-          onCancel={() => setMergePreviewItems(null)}
-        />
-      )}
-
       {/* Full-Screen Photo Lightbox Modal */}
       {lightboxState && (
         <PhotoLightboxModal
@@ -4122,49 +3505,86 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
         />
       )}
 
-      {/* Bulk Delete Confirmation Modal */}
-      {bulkDeleteConfirmIds && (
+      {/* One value for all the selected notes */}
+      {showBulkAssign && (
         <div
-          className="fixed inset-0 z-50 bg-[#0F172A]/60 backdrop-blur-[2px] flex items-center justify-center p-4"
-          onClick={() => setBulkDeleteConfirmIds(null)}
+          className="fixed inset-0 z-50 bg-[#0F172A]/60 flex items-center justify-center p-4"
+          onClick={() => setShowBulkAssign(false)}
         >
           <div
-            className="w-full max-w-sm bg-white border border-[#E2E8F0] rounded-2xl p-5 space-y-4 shadow-xl"
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-sm bg-white rounded-2xl p-5 space-y-3 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start gap-3">
-              <div className="w-10 h-10 rounded-xl bg-[#FEF2F2] border border-[#DC2626]/30 flex items-center justify-center text-[#DC2626] shrink-0">
-                <Trash2 className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-sm font-display font-bold text-[#0F172A]">
-                  تأكيد حذف {bulkDeleteConfirmIds.length} ملاحظات
-                </h3>
-                <p className="text-xs text-[#64748B] mt-1">
-                  سيتم حذف الملاحظات المحددة من التقرير، ويمكنك التراجع فوراً واستعادتها بعد الحذف.
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setBulkDeleteConfirmIds(null)}
-                className="px-4 py-2 rounded-xl border border-[#CBD5E1] text-xs font-semibold text-[#334155]"
-              >
+            <h3 className="text-sm font-display font-bold text-[#0F172A]">
+              تعيين قيمة للملاحظات المحددة ({selectedForAiIds.size})
+            </h3>
+                    <select
+                      value={bulkAssignField}
+                      onChange={(e) => {
+                        const f = e.target.value as 'section' | 'actionType' | 'findingType' | 'room';
+                        setBulkAssignField(f);
+                        if (f === 'section') setBulkAssignValue(SECTIONS[0]);
+                        else if (f === 'actionType') setBulkAssignValue(ACTION_TYPES[0]);
+                        else if (f === 'findingType') setBulkAssignValue(FINDING_TYPES[0]);
+                        else {
+                          const firstFl = floorRoomTree[0];
+                          setBulkAssignValue(firstFl ? `${firstFl.floor}::${firstFl.rooms[0] || firstFl.floor}` : '');
+                        }
+                      }}
+                      className={`${FIELD} ${FIELD_IDLE}`}
+                    >
+                      <option value="section">القسم</option>
+                      <option value="actionType">نوع الإجراء</option>
+                      <option value="findingType">نوع الملاحظة</option>
+                      <option value="room">الدور والغرفة</option>
+                    </select>
+
+                    <select
+                      value={bulkAssignValue}
+                      onChange={(e) => setBulkAssignValue(e.target.value)}
+                      className={`${FIELD} ${FIELD_IDLE}`}
+                    >
+                      {bulkAssignField === 'section' &&
+                        SECTIONS.map((s) => (
+                          <option key={s} value={s}>{s}</option>
+                        ))}
+                      {bulkAssignField === 'actionType' &&
+                        ACTION_TYPES.map((a) => (
+                          <option key={a} value={a}>{a}</option>
+                        ))}
+                      {bulkAssignField === 'findingType' &&
+                        FINDING_TYPES.map((ft) => (
+                          <option key={ft} value={ft}>{ft}</option>
+                        ))}
+                      {bulkAssignField === 'room' &&
+                        floorRoomTree.flatMap((g) =>
+                          g.rooms.length > 0
+                            ? g.rooms.map((rm) => (
+                                <option key={`${g.floor}::${rm}`} value={`${g.floor}::${rm}`}>
+                                  {g.floor} › {rm}
+                                </option>
+                              ))
+                            : [
+                                <option key={`${g.floor}::${g.floor}`} value={`${g.floor}::${g.floor}`}>
+                                  {g.floor}
+                                </option>,
+                              ]
+                        )}
+                    </select>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" className={BTN} onClick={() => setShowBulkAssign(false)}>
                 إلغاء
               </button>
-              <button
-                type="button"
-                onClick={() => handleConfirmDeleteDefects(bulkDeleteConfirmIds)}
-                className="px-4 py-2 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold"
-              >
-                تأكيد الحذف
+              <button type="button" className={BTN_MAIN} onClick={handleBulkAssignValue}>
+                تطبيق
               </button>
             </div>
           </div>
         </div>
       )}
-
 
       {/* Desktop Library Picker Modal (Fast 3-Click Fill or New Defect from Library) */}
       {libraryModalState && (
@@ -4313,6 +3733,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
           defects={defects}
           notesLibrary={notesLibrary}
           startInTrash={showPhotosPage === 'trash'}
+          photoCommands={photoCommands}
           onClose={() => setShowPhotosPage(false)}
           onOpenPublish={() => {
             setShowPhotosPage(false);
@@ -4330,6 +3751,10 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
           onClose={() => {}}
           tools={photoTools}
           onSelectPhotos={setSelectedPhotos}
+          onSelectNotes={setSelectedForAiIds}
+          photoCommands={photoCommands}
+          noteCommands={noteCommands}
+          quiet={Boolean(showBulkAssign || aiModalState || libraryModalState || markupDefectId || showBatchPhotoTagger)}
         />
       )}
     </div>

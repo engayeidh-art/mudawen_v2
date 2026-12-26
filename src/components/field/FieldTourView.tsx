@@ -1299,7 +1299,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
               type="button"
               onClick={() => setPhotosPageOpen(true)}
               className="min-h-[34px] px-2.5 rounded-xl flex items-center gap-1 text-[11px] font-semibold border bg-[#ECFDF5] dark:bg-[#052E16]/50 border-[#16A34A]/30 text-[#0F5C4D] dark:text-[#34D399]"
-              title="صفحة الصور: اكتب ورتّب الملاحظات"
+              title="صفحة الصور: كتابة الملاحظات وترتيبها"
             >
               <Images className="w-4 h-4 shrink-0" />
               <span>الصور</span>
@@ -2109,9 +2109,9 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       {leaveWarnOpen && (
         <div className="fixed inset-0 z-[90] bg-black/55 flex items-end sm:items-center justify-center p-3" dir="rtl">
           <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#131C24] p-4 space-y-3 mb-[12vh] sm:mb-0">
-            <div className="text-sm font-bold">باقي {coverageMissing} بند ما تصوّر</div>
+            <div className="text-sm font-bold">{coverageMissing} بند لم يُصوّر بعد</div>
             <div className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
-              فيه بنود ما سجّلت لها ملاحظة ولا صوّرتها سليمة. صوّرها قبل ما تطلع من العقار.
+              توجد بنود لم تُسجّل لها ملاحظة ولم تُصوّر كسليمة. صوّرها قبل مغادرة العقار.
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -2122,7 +2122,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
                 }}
                 className="min-h-[44px] rounded-xl border border-[#CBD5E1] dark:border-[#334155] text-xs font-semibold"
               >
-                اطلع على أي حال
+                المغادرة على أي حال
               </button>
               <button
                 type="button"

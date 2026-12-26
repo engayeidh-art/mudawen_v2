@@ -16,6 +16,137 @@ interface AnnotatedImageProps {
   onClick?: () => void;
 }
 
+/** The engineer's marks, over the whole box of the photo they were drawn on. */
+export const PhotoMarks: React.FC<{ annotations: PhotoAnnotation[] }> = ({ annotations }) => (
+  <svg
+    viewBox="0 0 1000 1000"
+    preserveAspectRatio="none"
+    className="absolute inset-0 w-full h-full pointer-events-none"
+  >
+    <defs>
+      {annotations.map((ann) =>
+        ann.type === 'arrow' ? (
+          <marker
+            key={`m-${ann.id}`}
+            id={`arrow-${ann.id}`}
+            markerWidth="8"
+            markerHeight="8"
+            refX="6"
+            refY="3"
+            orient="auto"
+          >
+            <path d="M0,0 L0,6 L7,3 z" fill={ann.color} />
+          </marker>
+        ) : null
+      )}
+    </defs>
+    {annotations.map((ann) => {
+      const x1 = ann.x1 * 1000;
+      const y1 = ann.y1 * 1000;
+      const x2 = ann.x2 * 1000;
+      const y2 = ann.y2 * 1000;
+      const sw = Math.max(4, ann.strokeWidth * 2.4);
+
+      if (ann.type === 'arrow') {
+        return (
+          <line
+            key={ann.id}
+            x1={x1}
+            y1={y1}
+            x2={x2}
+            y2={y2}
+            stroke={ann.color}
+            strokeWidth={sw}
+            strokeLinecap="round"
+            markerEnd={`url(#arrow-${ann.id})`}
+          />
+        );
+      }
+      if (ann.type === 'rect') {
+        const rx = Math.min(x1, x2);
+        const ry = Math.min(y1, y2);
+        const rw = Math.abs(x2 - x1);
+        const rh = Math.abs(y2 - y1);
+        return (
+          <rect
+            key={ann.id}
+            x={rx}
+            y={ry}
+            width={rw}
+            height={rh}
+            fill="none"
+            stroke={ann.color}
+            strokeWidth={sw}
+            rx="8"
+          />
+        );
+      }
+      if (ann.type === 'circle') {
+        const cx = (x1 + x2) / 2;
+        const cy = (y1 + y2) / 2;
+        const rx = Math.abs(x2 - x1) / 2;
+        const ry = Math.abs(y2 - y1) / 2;
+        return (
+          <ellipse
+            key={ann.id}
+            cx={cx}
+            cy={cy}
+            rx={Math.max(12, rx)}
+            ry={Math.max(12, ry)}
+            fill="none"
+            stroke={ann.color}
+            strokeWidth={sw}
+          />
+        );
+      }
+      if (ann.type === 'pin') {
+        return (
+          <g key={ann.id}>
+            <circle cx={x1} cy={y1} r="28" fill={ann.color} stroke="#FFFFFF" strokeWidth="5" />
+            <text
+              x={x1}
+              y={y1 + 10}
+              textAnchor="middle"
+              fill="#FFFFFF"
+              fontSize="28"
+              fontWeight="700"
+              fontFamily="IBM Plex Mono, monospace"
+            >
+              {ann.pinNumber || 1}
+            </text>
+          </g>
+        );
+      }
+      if (ann.type === 'text' && ann.label) {
+        return (
+          <g key={ann.id}>
+            <rect
+              x={x1 - 8}
+              y={y1 - 30}
+              width={Math.max(110, ann.label.length * 16 + 24)}
+              height="42"
+              rx="8"
+              fill={ann.color}
+              fillOpacity="0.92"
+            />
+            <text
+              x={x1 + 6}
+              y={y1 - 2}
+              fill="#FFFFFF"
+              fontSize="24"
+              fontWeight="600"
+              fontFamily="IBM Plex Sans Arabic, sans-serif"
+            >
+              {ann.label}
+            </text>
+          </g>
+        );
+      }
+      return null;
+    })}
+  </svg>
+);
+
 export const AnnotatedImage: React.FC<AnnotatedImageProps> = ({
   photoUrl,
   photoId,
@@ -96,135 +227,7 @@ export const AnnotatedImage: React.FC<AnnotatedImageProps> = ({
             : 'w-full h-full object-cover block'
         }
       />
-      {annotations.length > 0 && (
-        <svg
-          viewBox="0 0 1000 1000"
-          preserveAspectRatio="none"
-          className="absolute inset-0 w-full h-full pointer-events-none"
-        >
-          <defs>
-            {annotations.map((ann) =>
-              ann.type === 'arrow' ? (
-                <marker
-                  key={`m-${ann.id}`}
-                  id={`arrow-${ann.id}`}
-                  markerWidth="8"
-                  markerHeight="8"
-                  refX="6"
-                  refY="3"
-                  orient="auto"
-                >
-                  <path d="M0,0 L0,6 L7,3 z" fill={ann.color} />
-                </marker>
-              ) : null
-            )}
-          </defs>
-          {annotations.map((ann) => {
-            const x1 = ann.x1 * 1000;
-            const y1 = ann.y1 * 1000;
-            const x2 = ann.x2 * 1000;
-            const y2 = ann.y2 * 1000;
-            const sw = Math.max(4, ann.strokeWidth * 2.4);
-
-            if (ann.type === 'arrow') {
-              return (
-                <line
-                  key={ann.id}
-                  x1={x1}
-                  y1={y1}
-                  x2={x2}
-                  y2={y2}
-                  stroke={ann.color}
-                  strokeWidth={sw}
-                  strokeLinecap="round"
-                  markerEnd={`url(#arrow-${ann.id})`}
-                />
-              );
-            }
-            if (ann.type === 'rect') {
-              const rx = Math.min(x1, x2);
-              const ry = Math.min(y1, y2);
-              const rw = Math.abs(x2 - x1);
-              const rh = Math.abs(y2 - y1);
-              return (
-                <rect
-                  key={ann.id}
-                  x={rx}
-                  y={ry}
-                  width={rw}
-                  height={rh}
-                  fill="none"
-                  stroke={ann.color}
-                  strokeWidth={sw}
-                  rx="8"
-                />
-              );
-            }
-            if (ann.type === 'circle') {
-              const cx = (x1 + x2) / 2;
-              const cy = (y1 + y2) / 2;
-              const rx = Math.abs(x2 - x1) / 2;
-              const ry = Math.abs(y2 - y1) / 2;
-              return (
-                <ellipse
-                  key={ann.id}
-                  cx={cx}
-                  cy={cy}
-                  rx={Math.max(12, rx)}
-                  ry={Math.max(12, ry)}
-                  fill="none"
-                  stroke={ann.color}
-                  strokeWidth={sw}
-                />
-              );
-            }
-            if (ann.type === 'pin') {
-              return (
-                <g key={ann.id}>
-                  <circle cx={x1} cy={y1} r="28" fill={ann.color} stroke="#FFFFFF" strokeWidth="5" />
-                  <text
-                    x={x1}
-                    y={y1 + 10}
-                    textAnchor="middle"
-                    fill="#FFFFFF"
-                    fontSize="28"
-                    fontWeight="700"
-                    fontFamily="IBM Plex Mono, monospace"
-                  >
-                    {ann.pinNumber || 1}
-                  </text>
-                </g>
-              );
-            }
-            if (ann.type === 'text' && ann.label) {
-              return (
-                <g key={ann.id}>
-                  <rect
-                    x={x1 - 8}
-                    y={y1 - 30}
-                    width={Math.max(110, ann.label.length * 16 + 24)}
-                    height="42"
-                    rx="8"
-                    fill={ann.color}
-                    fillOpacity="0.92"
-                  />
-                  <text
-                    x={x1 + 6}
-                    y={y1 - 2}
-                    fill="#FFFFFF"
-                    fontSize="24"
-                    fontWeight="600"
-                    fontFamily="IBM Plex Sans Arabic, sans-serif"
-                  >
-                    {ann.label}
-                  </text>
-                </g>
-              );
-            }
-            return null;
-          })}
-        </svg>
-      )}
+      {annotations.length > 0 && <PhotoMarks annotations={annotations} />}
     </>
   );
 

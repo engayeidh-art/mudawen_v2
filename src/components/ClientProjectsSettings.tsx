@@ -38,7 +38,7 @@ export const ClientProjectsSettings: React.FC<ClientProjectsSettingsProps> = ({
     try {
       const findings = await parseClientProjectExcel(file, notesLibrary);
       if (findings.length === 0) {
-        onToast('ما لقيت عمود «العنوان» أو «الملاحظة» في الملف');
+        onToast('لا يحتوي الملف على عمود «العنوان» أو «الملاحظة»');
         return;
       }
       await saveClientProject(uid, { id: target.id, name: target.name, fileName: file.name, findings });
@@ -72,7 +72,7 @@ export const ClientProjectsSettings: React.FC<ClientProjectsSettingsProps> = ({
   };
 
   const handleDelete = async (p: ClientProject) => {
-    if (!window.confirm(`حذف مشروع «${p.name}» وملاحظاته السابقة؟ التقارير ما تتأثر.`)) return;
+    if (!window.confirm(`حذف مشروع «${p.name}» وملاحظاته السابقة؟ لن تتأثر التقارير.`)) return;
     setBusy(p.id);
     try {
       await deleteClientProject(uid, p.id);
@@ -91,8 +91,8 @@ export const ClientProjectsSettings: React.FC<ClientProjectsSettingsProps> = ({
         <div>
           <div className="text-sm font-semibold text-[#0F172A]">مشاريع العملاء</div>
           <div className="text-xs text-[#64748B] mt-0.5 leading-relaxed">
-            أضف المشروع (مثل مجتمع سكني) وارفع Excel فيه الملاحظات اللي شفتها في تقاريره السابقة. لما تربط
-            التقرير بالمشروع تطلع لك هذي الملاحظات في الميدان مع ملاحظات البرنامج وعليها نقطة وردية. المكرر من ملاحظات البرنامج ما يطلع مرتين. يقبل ملف «تقرير_الملاحظات.xlsx»
+            أضف المشروع (مثل مجتمع سكني) وارفع Excel فيه الملاحظات المسجلة في تقاريره السابقة. عند ربط
+            التقرير بالمشروع تظهر هذه الملاحظات في الميدان مع ملاحظات البرنامج وعليها نقطة وردية. ولا تتكرر الملاحظات الموجودة في البرنامج. يقبل ملف «تقرير_الملاحظات.xlsx»
             من التطبيق أو أي ملف فيه عمود «العنوان» أو «الملاحظة».
           </div>
         </div>

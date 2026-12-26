@@ -308,13 +308,13 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
       await refreshSyncQueue();
       const left = (await getPendingSyncQueue()).length;
       if (p.total === 0) {
-        onToast(writesSynced ? 'تم — كل شيء متزامن مع السيرفر' : 'فشل: الشبكة ضعيفة، البيانات ما وصلت السيرفر بعد');
+        onToast(writesSynced ? 'تم — كل شيء متزامن مع الخادم' : 'فشل: الشبكة ضعيفة، البيانات ما وصلت السيرفر بعد');
       } else if (left === 0) {
         onToast(`تم رفع ${p.synced} صورة بنجاح ✅`);
       } else if (p.synced > 0) {
-        onToast(`تم رفع ${p.synced} صورة، وفشل الباقي (${left}) — الشبكة ضعيفة، جرّب مرة ثانية`);
+        onToast(`تم رفع ${p.synced} صورة، وفشل الباقي (${left}) — الشبكة ضعيفة، حاول مرة أخرى`);
       } else {
-        onToast(`فشل الرفع — ${left} صورة ما زالت بالجهاز. تأكد من النت وجرّب مرة ثانية`);
+        onToast(`فشل الرفع — ${left} صورة ما زالت في الجهاز. تحقق من الاتصال وحاول مرة أخرى`);
       }
     } finally {
       setSyncingNow(false);
@@ -740,7 +740,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                       {!isOnline
                         ? 'بدون إنترنت — السيرفر غير محدّث (محفوظ بالجهاز)'
                         : hasUnsyncedServer
-                          ? 'السيرفر غير محدّث بعد — جاري انتظار إتمام المزامنة'
+                          ? 'الخادم غير محدّث بعد — جاري انتظار إتمام المزامنة'
                           : 'السيرفر محدّث — جميع البيانات والصور متزامنة'}
                     </h2>
                     <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
@@ -797,7 +797,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                     <span>{exportingPendingZip ? 'جاري تجهيز الملف...' : 'تحميل الصور المعلّقة (ZIP)'}</span>
                   </button>
                   <p className="text-[11px] text-[#64748B] mt-1.5 leading-relaxed">
-                    نسخة احتياطية من الصور اللي ما انرفعت بعد — تشتغل بدون نت، والصور تبقى بالطابور وتنرفع لحالها.
+                    نسخة احتياطية من الصور التي لم تُرفع بعد. تعمل دون اتصال، وتبقى الصور في قائمة الانتظار وتُرفع تلقائياً.
                   </p>
                 </div>
                 {queueRows.map(({ item, previewUrl }) => (

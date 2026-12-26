@@ -11,7 +11,7 @@ interface OfficeZoomProps {
 const MAX = 6;
 
 /**
- * The opened photo: wheel or two fingers zoom, a drag moves it, a double tap zooms in and out,
+ * The opened photo: wheel or two fingers zoom, Shift + wheel turns to the next one, a drag moves it, a double tap zooms in and out,
  * a swipe goes to the next one, and a tap beside the picture closes it.
  */
 export const OfficeZoom: React.FC<OfficeZoomProps> = ({ id, onClose, onStep, children }) => {
@@ -80,8 +80,21 @@ export const OfficeZoom: React.FC<OfficeZoomProps> = ({ id, onClose, onStep, chi
       return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     };
 
+    // Shift + wheel goes through the photos; a plain wheel zooms
+    let turned = 0;
+    let turnedAt = 0;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      if (e.shiftKey) {
+        const t = Date.now();
+        if (t - turnedAt > 250) turned = 0;
+        turnedAt = t;
+        turned += e.deltaY || e.deltaX; // with Shift some browsers report a sideways wheel
+        if (Math.abs(turned) < 40) return;
+        calls.current.onStep(turned > 0 ? 1 : -1);
+        turned = 0;
+        return;
+      }
       const px = e.deltaMode ? e.deltaY * 30 : e.deltaY;
       zoomAt(v.s * Math.exp(-Math.max(-160, Math.min(160, px)) * (e.ctrlKey ? 0.01 : 0.0022)), e.clientX, e.clientY);
     };

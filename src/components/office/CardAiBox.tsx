@@ -16,9 +16,9 @@ export const CardAiBox: React.FC<CardAiBoxProps> = ({ onFill, onCopyPrompt, canU
   const fill = (raw: string) => {
     if (raw.trim()) setText(onFill(raw) ? '' : raw);
   };
-  const icon = 'w-6 h-6 shrink-0 rounded-md flex items-center justify-center text-[#0F5C4D] hover:bg-[#DCFCE7]';
+  const icon = 'w-7 h-7 shrink-0 rounded-md flex items-center justify-center text-[#0F5C4D] hover:bg-[#DCFCE7]';
   return (
-    <div className="flex items-center gap-1 h-7 w-[216px] ps-2 pe-0.5 rounded-lg border border-dashed border-[#0F5C4D]/60 bg-[#F0FDF4] focus-within:border-solid focus-within:border-[#0F5C4D]">
+    <div className="flex items-center gap-1 h-9 w-[224px] ps-2.5 pe-1 rounded-lg border border-dashed border-[#0F5C4D]/60 bg-[#F0FDF4] focus-within:border-solid focus-within:border-[#0F5C4D]">
       <Sparkles className="w-3.5 h-3.5 shrink-0 text-[#0F5C4D]" aria-hidden="true" />
       <textarea
         rows={1}
@@ -37,7 +37,7 @@ export const CardAiBox: React.FC<CardAiBoxProps> = ({ onFill, onCopyPrompt, canU
             fill(text);
           }
         }}
-        className="flex-1 min-w-0 h-5 leading-5 p-0 resize-none overflow-hidden whitespace-nowrap bg-transparent text-[11px] text-[#0F172A] placeholder:text-[#0F5C4D] focus:outline-none"
+        className="flex-1 min-w-0 h-5 leading-5 p-0 resize-none overflow-hidden whitespace-nowrap bg-transparent text-xs text-[#0F172A] placeholder:text-[#0F5C4D] focus:outline-none"
       />
       {canUndo && (
         <button type="button" className={icon} onClick={onUndo} title="تراجع عن التعبئة" aria-label="تراجع عن التعبئة">

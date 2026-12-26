@@ -100,7 +100,7 @@ export const FieldVoiceRecorderSheet: React.FC<FieldVoiceRecorderSheetProps> = (
         const duration = Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000));
         if (blob.size === 0) {
           setPhase('idle');
-          setError('ما انسجل صوت، جرّب مرة ثانية');
+          setError('لم يُسجّل صوت، حاول مرة أخرى');
           return;
         }
         setClip({ blob, url: URL.createObjectURL(blob), mime: type, duration });
@@ -118,7 +118,7 @@ export const FieldVoiceRecorderSheet: React.FC<FieldVoiceRecorderSheetProps> = (
       }, 250);
     } catch {
       stopTracks();
-      setError('ما قدرنا نفتح المايك. اسمح للتطبيق باستخدام المايكروفون وجرّب مرة ثانية.');
+      setError('تعذر تشغيل الميكروفون. اسمح للتطبيق باستخدامه ثم حاول مرة أخرى.');
     }
   };
 
@@ -229,9 +229,9 @@ export const FieldVoiceRecorderSheet: React.FC<FieldVoiceRecorderSheetProps> = (
           )}
           <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8] text-center">
             {phase === 'idle'
-              ? 'اضغط المايك وتكلّم'
+              ? 'اضغط الميكروفون وتحدّث'
               : phase === 'recording'
-              ? 'يسجّل… اضغط المربع للإيقاف'
+              ? 'جارٍ التسجيل… اضغط المربع للإيقاف'
               : 'اسمع التسجيل، أعده أو احفظه'}
           </div>
           {error && <div className="text-[11px] font-semibold text-[#DC2626] text-center">{error}</div>}

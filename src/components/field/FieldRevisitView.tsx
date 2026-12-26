@@ -796,7 +796,7 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
                     }`}
                   >
                     <div className="text-xs font-bold">حسب الدور والغرفة</div>
-                    <div className="text-[10.5px] opacity-80 mt-0.5">تخلص كل غرفة قبل التالية</div>
+                    <div className="text-[10.5px] opacity-80 mt-0.5">إنهاء كل غرفة قبل التالية</div>
                   </button>
                 </div>
               </div>
@@ -805,7 +805,7 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
               <label className="bg-white dark:bg-[#131C24] border border-[#E2E8F0] dark:border-[#243240] rounded-2xl p-4 flex items-center justify-between gap-3 cursor-pointer">
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-[#0F172A] dark:text-[#F1F5F9]">
-                    شمل الملاحظات اللي تم إصلاحها في زيارات سابقة
+                    شمل الملاحظات التي تم إصلاحها في زيارات سابقة
                   </div>
                   <div className="text-[11px] text-[#64748B] dark:text-[#94A3B8] mt-0.5">
                     {previouslyDoneIds.size > 0
@@ -1002,7 +1002,7 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
               {/* Swipe visual hint badges */}
               {swipeDeltaX > 30 && (
                 <div className="pointer-events-none absolute top-4 left-4 z-10 px-3 py-1.5 rounded-xl bg-[#16A34A] text-white text-xs font-bold shadow">
-                  تم · صوّر ✓
+                  تم الإصلاح · مصوّر ✓
                 </div>
               )}
               {swipeDeltaX < -30 && (
@@ -1125,7 +1125,7 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
                   className="min-h-[58px] rounded-2xl bg-[#16A34A] hover:bg-[#15803D] active:scale-[0.98] text-white text-base font-bold flex items-center justify-center gap-2 shadow-sm transition-transform"
                 >
                   <Camera className="w-5 h-5" />
-                  <span>تم · صوّر</span>
+                  <span>تم · تصوير</span>
                 </button>
 
                 <button
@@ -1134,7 +1134,7 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
                   className="min-h-[58px] rounded-2xl bg-[#DC2626] hover:bg-[#B91C1C] active:scale-[0.98] text-white text-base font-bold flex items-center justify-center gap-2 shadow-sm transition-transform"
                 >
                   <Camera className="w-5 h-5" />
-                  <span>لم يتم · صوّر</span>
+                  <span>لم يتم · تصوير</span>
                 </button>
               </div>
 

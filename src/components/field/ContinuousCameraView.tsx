@@ -1259,10 +1259,10 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
                       disabled={reusingPhotos}
                       onClick={() => void handleReuseLastPhotos()}
                       className="h-6 px-2 rounded-lg bg-[#0F5C4D] text-white text-[10.5px] font-semibold flex items-center gap-1 shrink-0 disabled:opacity-60"
-                      title="سجّل ملاحظة ثانية على نفس الصورة"
+                      title="تسجيل ملاحظة أخرى على الصورة نفسها"
                     >
                       <Plus className="w-3 h-3" />
-                      <span>{reusingPhotos ? '...' : 'ملاحظة ثانية لنفس الصورة'}</span>
+                      <span>{reusingPhotos ? '...' : 'ملاحظة أخرى للصورة'}</span>
                     </button>
                   )}
                   <button
