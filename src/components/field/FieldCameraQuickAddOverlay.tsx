@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, Camera, Check, Mic, Plus, X } from 'lucide-react';
+import { Camera, Check, Mic, Plus, X } from 'lucide-react';
 import {
   LibraryFindingItem,
   NotesLibraryData,
@@ -124,7 +124,6 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
   const [titleInput, setTitleInput] = useState('');
   const [reuseTab, setReuseTab] = useState<ReuseTab>(null);
   const [flashedKey, setFlashedKey] = useState<string | null>(null);
-  const [moreOpen, setMoreOpen] = useState(false);
 
   // Strict SpaceType components for the active room
   const spaceGroups = useMemo(
@@ -300,10 +299,10 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
   }));
   orderedFindings.sort((a, b) => Number(a.wide) - Number(b.wide) || a.idx - b.idx);
 
-  const guideGrid = (list: GuideNote[]) => {
-    const wide = (f: LibraryFindingItem) => list.length <= 3 || findingLabel(f).length > SHORT_LABEL_MAX;
-    // «صدأ» alone does not say of what, where a stop holds more than one item
-    const mixed = new Set([...guideStep!.notes, ...guideStep!.more].map((n) => n.component)).size > 1;
+  const guideGrid = (list: GuideNote[], named: boolean) => {
+    const wide = (f: LibraryFindingItem) => findingLabel(f).length > SHORT_LABEL_MAX;
+    // A full stop keeps to one screen with slightly lower buttons
+    const full = guideStep!.groups.reduce((n, g) => n + g.notes.length, 0) > 11;
     return (
       <div className="grid grid-cols-2 grid-flow-row-dense gap-2">
         {list.map(({ component, finding }) => {
@@ -325,7 +324,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
                   ? undefined
                   : { backgroundColor: SECTION_COLORS[normalizeSection(finding.section)].soft }
               }
-              className={`min-h-[60px] px-3.5 py-2 rounded-xl border text-right text-base font-bold leading-snug transition-all active:scale-[0.97] flex items-center gap-2 ${
+              className={`${full ? 'min-h-[50px] py-1' : 'min-h-[60px] py-2'} px-3.5 rounded-xl border text-right text-base font-bold leading-snug transition-all active:scale-[0.97] flex items-center gap-2 ${
                 wide(finding) ? 'col-span-2' : ''
               } ${
                 isFlashed
@@ -337,7 +336,8 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
             >
               {finding.fromProject && <ProjectNoteDot />}
               <span className="flex-1">
-                {mixed && (
+                {/* «صدأ» alone does not say of what, unless its group is named after it */}
+                {!named && (
                   <span className="block text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8]">{component}</span>
                 )}
                 {findingLabel(finding)}
@@ -506,18 +506,14 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
 
         {guideStep && !showSuggestions && (
           <>
-            {guideGrid(guideStep.notes)}
-            {guideStep.more.length > 0 && !moreOpen && (
-              <button
-                type="button"
-                onClick={() => setMoreOpen(true)}
-                className="w-full min-h-[48px] rounded-xl border border-dashed border-[#94A3B8] text-sm font-bold text-[#475569] dark:text-[#CBD5E1] flex items-center justify-center gap-2"
-              >
-                <ChevronDown className="w-4 h-4" />
-                المزيد ({guideStep.more.length})
-              </button>
-            )}
-            {moreOpen && guideGrid(guideStep.more)}
+            {guideStep.groups.map((g) => (
+              <section key={g.name} className="space-y-1.5">
+                {guideStep.groups.length > 1 && (
+                  <h3 className="text-xs font-bold text-[#64748B] dark:text-[#94A3B8]">{g.name}</h3>
+                )}
+                {guideGrid(g.notes, !g.notes.some((n) => n.finding.fromProject))}
+              </section>
+            ))}
           </>
         )}
 
