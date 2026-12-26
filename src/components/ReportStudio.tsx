@@ -22,9 +22,9 @@ import {
   Images,
   Home,
   Image as ImageIcon,
-  Layers,
   Loader2,
   Lock,
+  Merge,
   PenTool,
   Plus,
   RotateCcw,
@@ -67,7 +67,6 @@ import {
   ACTION_TYPE_META,
   FINDING_TYPES,
   SECTIONS,
-  SECTION_META,
   SPACE_TYPES,
   actionTypeToLegacySeverity,
   buildFloorRoomTree,
@@ -85,7 +84,6 @@ import {
   normalizeActionType,
   normalizeFindingType,
   normalizeSection,
-  normalizeArabicSearch,
 } from '../data/notesLibraryV5';
 import { useShowAllLibrary } from '../lib/customization';
 import {
@@ -116,6 +114,8 @@ import {
 import { AiCopyPasteModal, AiFillScope } from './AiCopyPasteModal';
 import { AnnotatedImage } from './AnnotatedImage';
 import { BatchPhotoTaggerModal } from './BatchPhotoTaggerModal';
+import { NO_FILTERS, NoteFilters, NotesFilterPanel, filterChips, passesFilters } from './office/NotesFilterPanel';
+import { TitleField } from './office/TitleField';
 import { OfficePhotoCommand, OfficePhotosView, OfficeTools } from './office/OfficePhotosView';
 import {
   DesktopLibraryPickerModal,
@@ -130,9 +130,9 @@ import { CardAiBox } from './office/CardAiBox';
 import { AddPhotosTile, NotePhotoGrid, NotePhotoTile, PHOTO_SIZES, PhotoSize, readPhotoSize, savePhotoSize } from './report/NotePhotoGrid';
 import { ToolsMenu } from './report/ToolsMenu';
 import { BTN, BTN_ICON, BTN_MAIN, FIELD, FIELD_IDLE, LABEL, SEGMENT, segmentItem } from './report/ui';
-import { applyAiReply, isUnwritten, noteComponent, noteTitle, photoKey, PhotoKey } from '../lib/officeNotes';
+import { applyAiReply, isUnwritten, noteTitle, photoKey, PhotoKey, sameTitleGroups, suggestTitles } from '../lib/officeNotes';
 import { useOnlineStatus } from '../hooks/usePWA';
-import { defectLocationLabel, photoLocationLabel } from '../lib/defectLocations';
+import { defectLocations, defectLocationLabel, photoLocationLabel } from '../lib/defectLocations';
 
 interface AutoGrowTextareaProps {
   value: string;
@@ -193,10 +193,6 @@ interface ReportStudioProps {
   onToast: (msg: string) => void;
 }
 
-const NO_CARD_FILTER = { status: '' as '' | 'write' | 'pending' | 'approved', item: '', q: '' };
-
-const cardFilterCls = (on: string) =>
-  on ? 'border-[#0F5C4D] bg-[#ECFDF5] text-[#0F5C4D]' : 'border-[#CBD5E1] bg-white text-[#334155]';
 
 export const ReportStudio: React.FC<ReportStudioProps> = ({
   workspace,
@@ -220,9 +216,9 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     isApartmentPropertyType(report.propertyType) ? 'الشقة' : 'الدور الأرضي'
   );
   const [selectedRoom, setSelectedRoom] = useState<string>('ALL');
-  const [selectedSection, setSelectedSection] = useState<SectionName | 'ALL' | 'CUSTOM'>('ALL');
-  const [defectSectionFilter, setDefectSectionFilter] = useState<SectionName | 'ALL' | 'CUSTOM'>('ALL');
-  const [cardFilter, setCardFilter] = useState(NO_CARD_FILTER);
+  const [noteFilter, setNoteFilter] = useState<NoteFilters>(NO_FILTERS);
+  // Beside the notes: the filters, or the rooms to browse and manage
+  const [sideTab, setSideTab] = useState<'filters' | 'rooms'>('filters');
   const [activeDefectId, setActiveDefectId] = useState<string | null>(null);
   const [allApprovedNotice, setAllApprovedNotice] = useState(false);
   const [showBatchPhotoTagger, setShowBatchPhotoTagger] = useState(false);
@@ -446,9 +442,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     const inCurrentVisible = visibleDefects.some((d) => d.id === firstUnapproved.id);
     if (!inCurrentVisible) {
       setSelectedRoom('ALL');
-      setSelectedSection('ALL');
-      setDefectSectionFilter('ALL');
-      setCardFilter(NO_CARD_FILTER);
+      setNoteFilter(NO_FILTERS);
     }
     openAndScrollDefect(firstUnapproved.id);
   };
@@ -483,9 +477,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
             openAndScrollDefect(remainingUnapprovedVisible.id);
           } else if (remainingUnapprovedAll) {
             setSelectedRoom('ALL');
-            setSelectedSection('ALL');
-            setDefectSectionFilter('ALL');
-            setCardFilter(NO_CARD_FILTER);
+            setNoteFilter(NO_FILTERS);
             openAndScrollDefect(remainingUnapprovedAll.id);
           } else {
             setActiveDefectId(null);
@@ -697,62 +689,26 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     [report.inspectedCleanRooms]
   );
 
-  // Base scope before applying the top section filter bar
-  const baseScopeDefects = useMemo(() => {
-    if (groupingMode === 'room') {
-      if (selectedRoom === 'ALL') return defects;
-      return defects.filter((d) => d.floor === selectedFloor && d.room === selectedRoom);
-    }
-    return defects;
-  }, [defects, groupingMode, selectedFloor, selectedRoom]);
-
-  const activeSectionFilter: SectionName | 'ALL' | 'CUSTOM' =
-    groupingMode === 'category' ? selectedSection : defectSectionFilter;
-
-  const handleSelectTopSectionFilter = (next: SectionName | 'ALL' | 'CUSTOM') => {
-    if (groupingMode === 'category') {
-      setSelectedSection(next);
-    } else {
-      setDefectSectionFilter(next);
-    }
-  };
-
-  const sectionFilterCounts = useMemo(() => {
-    const counts: Record<string, number> = { ALL: baseScopeDefects.length, CUSTOM: 0 };
-    for (const sec of SECTIONS) counts[sec] = 0;
-    for (const d of baseScopeDefects) {
-      const sec = getDefectSection(d);
-      counts[sec] = (counts[sec] || 0) + 1;
-      if (d.isCustom === true) counts.CUSTOM += 1;
-    }
-    return counts;
-  }, [baseScopeDefects]);
-
-  const sectionDefects = useMemo(() => {
-    if (activeSectionFilter === 'ALL') return baseScopeDefects;
-    if (activeSectionFilter === 'CUSTOM') {
-      return baseScopeDefects.filter((d) => d.isCustom === true);
-    }
-    return baseScopeDefects.filter((d) => getDefectSection(d) === activeSectionFilter);
-  }, [baseScopeDefects, activeSectionFilter]);
-  const itemChoices = useMemo(
-    () => [...new Set(defects.map(noteComponent).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar')),
-    [defects]
+  // The room picked in the rooms list, then the filters
+  const baseScopeDefects = useMemo(
+    () =>
+      selectedRoom === 'ALL'
+        ? defects
+        : defects.filter((d) => defectLocations(d).some((l) => l.floor === selectedFloor && l.room === selectedRoom)),
+    [defects, selectedFloor, selectedRoom]
   );
-  const visibleDefects = useMemo(() => {
-    const { status, item } = cardFilter;
-    const text = normalizeArabicSearch(cardFilter.q);
-    return sectionDefects.filter((d) => {
-      if (status === 'write' && !isUnwritten(d)) return false;
-      if (status === 'pending' && (isUnwritten(d) || d.approved)) return false;
-      if (status === 'approved' && !d.approved) return false;
-      if (item && noteComponent(d) !== item) return false;
-      return (
-        !text ||
-        normalizeArabicSearch(`${noteTitle(d)} ${noteComponent(d)} ${d.description || ''} ${defectLocationLabel(d)}`).includes(text)
-      );
-    });
-  }, [sectionDefects, cardFilter]);
+  const visibleDefects = useMemo(() => baseScopeDefects.filter((d) => passesFilters(d, noteFilter)), [baseScopeDefects, noteFilter]);
+  const sameNameCount = useMemo(() => sameTitleGroups(defects).length, [defects]);
+  const changeFilter = (patch: Partial<NoteFilters>) => {
+    if (patch.status === 'trash') {
+      setShowPhotosPage('trash');
+      return;
+    }
+    setCenterMode('defects');
+    if (patch.floor) setSelectedRoom('ALL');
+    setNoteFilter((f) => ({ ...f, ...patch }));
+    mainScrollRef.current?.scrollTo({ top: 0 });
+  };
 
   const activeDefect = useMemo(
     () => defects.find((d) => d.id === activeDefectId) || null,
@@ -820,11 +776,11 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   const defaultFloorEntry =
     floorRoomTree.find((g) => g.floor === 'الدور الأرضي') || floorRoomTree[0];
   const contextFloor =
-    groupingMode === 'room' && selectedRoom !== 'ALL'
+    selectedRoom !== 'ALL'
       ? selectedFloor
       : activeDefect?.floor || defaultFloorEntry?.floor || 'الدور الأرضي';
   const contextRoom =
-    groupingMode === 'room' && selectedRoom !== 'ALL'
+    selectedRoom !== 'ALL'
       ? selectedRoom
       : activeDefect?.room || defaultFloorEntry?.rooms[0] || contextFloor;
   const contextSpaceType = getRoomSpaceType(contextFloor, contextRoom);
@@ -903,7 +859,6 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
 
   const handleToggleGrouping = async (next: GroupingMode) => {
     setGroupingMode(next);
-    setCenterMode('defects');
     await updateReportFields(workspace.id, report.id, { groupingMode: next });
   };
 
@@ -1132,7 +1087,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     const defaultComp = getComponentsForSpaceType(notesLibrary, roomSpace)[0] || '';
     const section: SectionName =
       payload?.section ||
-      (selectedSection !== 'ALL' && selectedSection !== 'CUSTOM' ? selectedSection : 'تشطيبات');
+      (noteFilter.tab && noteFilter.tab !== 'أخرى' ? noteFilter.tab : 'تشطيبات');
     const actionType: ActionType = payload?.actionType || 'لازم';
     const findingType: FindingType = payload?.findingType || 'عيب';
 
@@ -1703,41 +1658,45 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
       {/* 2-Pane Studio Workspace */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
         {/* RIGHT PANE: Dual Grouping Structure (Floor/Room vs 4 Sections) */}
-        <aside className="w-[272px] bg-white border-l border-[#E2E8F0] flex flex-col shrink-0">
-          {/* Dual Grouping Switcher */}
+        <aside className="w-[304px] bg-white border-l border-[#E2E8F0] flex flex-col shrink-0">
           <div className="p-3 border-b border-[#E2E8F0]">
-            <div className="grid grid-cols-2 gap-1 p-1 bg-[#F1F4F6] rounded-xl">
+            <div className={`${SEGMENT} w-full`} role="group" aria-label="القائمة الجانبية">
               <button
                 type="button"
-                onClick={() => handleToggleGrouping('room')}
-                className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-                  groupingMode === 'room'
-                    ? 'bg-white text-[#0F172A] shadow-xs'
-                    : 'text-[#475569] hover:text-[#0F172A]'
-                }`}
+                aria-pressed={sideTab === 'filters'}
+                onClick={() => setSideTab('filters')}
+                className={`flex-1 ${segmentItem(sideTab === 'filters')}`}
               >
-                <Home className="w-3.5 h-3.5" />
-                <span>الدور والغرفة</span>
+                بحث وتصفية
               </button>
               <button
                 type="button"
-                onClick={() => handleToggleGrouping('category')}
-                className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
-                  groupingMode === 'category'
-                    ? 'bg-white text-[#0F172A] shadow-xs'
-                    : 'text-[#475569] hover:text-[#0F172A]'
-                }`}
+                aria-pressed={sideTab === 'rooms'}
+                onClick={() => setSideTab('rooms')}
+                className={`flex-1 ${segmentItem(sideTab === 'rooms')}`}
               >
-                <Layers className="w-3.5 h-3.5" />
-                <span>الأقسام الأربعة</span>
+                الأدوار والغرف
               </button>
             </div>
           </div>
 
           {/* Structure Tree */}
+          {sideTab === 'filters' ? (
+            <div className="flex-1 min-h-0 overflow-y-auto">
+              <div className="office embed">
+                <div className="sd">
+                  <NotesFilterPanel
+                    notes={baseScopeDefects}
+                    library={notesLibrary}
+                    value={noteFilter}
+                    onChange={changeFilter}
+                    trashCount={(report.photoTrash || []).length}
+                  />
+                </div>
+              </div>
+            </div>
+          ) : (
           <div className="flex-1 overflow-y-auto p-3 space-y-3">
-            {groupingMode === 'room' ? (
-              <>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
@@ -1958,57 +1917,8 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                     </div>
                   );
                 })}
-              </>
-            ) : (
-              <div className="space-y-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedSection('ALL');
-                    setCenterMode('defects');
-                  }}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium transition-colors ${
-                    centerMode === 'defects' && selectedSection === 'ALL'
-                      ? 'bg-[#0F5C4D]/10 text-[#0F5C4D]'
-                      : 'text-[#334155] hover:bg-[#F1F4F6]'
-                  }`}
-                >
-                  <span>جميع الأقسام الأربعة</span>
-                  <span className="font-mono tabular-nums">{defects.length}</span>
-                </button>
-
-                {SECTIONS.map((sec) => {
-                  const secDefects = defects.filter((d) => getDefectSection(d) === sec);
-                  const crit = secDefects.filter((d) => getDefectActionType(d) === 'طارئ').length;
-                  const isActive = centerMode === 'defects' && selectedSection === sec;
-                  return (
-                    <button
-                      key={sec}
-                      type="button"
-                      onClick={() => {
-                        setSelectedSection(sec);
-                        setCenterMode('defects');
-                      }}
-                      className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs transition-colors ${
-                        isActive
-                          ? 'bg-[#0F5C4D]/10 text-[#0F5C4D] font-medium'
-                          : 'text-[#334155] hover:bg-[#F8F9FA]'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-mono text-[10px] text-[#94A3B8]">{SECTION_META[sec].shortcut}</span>
-                        <span className="truncate">{sec}</span>
-                      </div>
-                      <span className="font-mono tabular-nums text-[11px] flex items-center gap-1.5 shrink-0">
-                        {crit > 0 && <span className="text-[#DC2626]">{crit}!</span>}
-                        <span className="text-[#64748B]">{secDefects.length}</span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
+          )}
 
           {/* Bottom Structure Navigation */}
           <div className="p-3 border-t border-[#E2E8F0] space-y-1">
@@ -2315,9 +2225,22 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                     </button>
                   )}
 
-                  <span className="text-xs text-[#64748B]">
-                    الترتيب في التقرير وملف PDF: <strong>{groupingMode === 'room' ? 'حسب الدور والفراغ' : 'حسب الأقسام الأربعة'}</strong>
-                  </span>
+                  <div className="flex items-center gap-2 text-xs text-[#64748B]">
+                    <span>ترتيب التقرير وملف PDF</span>
+                    <div className={SEGMENT} role="group" aria-label="ترتيب التقرير">
+                      {(['room', 'category'] as GroupingMode[]).map((g) => (
+                        <button
+                          key={g}
+                          type="button"
+                          aria-pressed={groupingMode === g}
+                          onClick={() => handleToggleGrouping(g)}
+                          className={segmentItem(groupingMode === g)}
+                        >
+                          {g === 'room' ? 'حسب الدور والفراغ' : 'حسب الأقسام'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -2444,17 +2367,9 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                 <div>
                   <div className="flex flex-wrap items-center gap-2.5">
                     <h2 className="text-base font-display font-bold text-[#0F172A]">
-                      {groupingMode === 'room'
-                        ? selectedRoom === 'ALL'
-                          ? 'جميع الملاحظات الميدانية'
-                          : `${selectedFloor} · ${selectedRoom}`
-                        : selectedSection === 'ALL'
-                        ? 'جميع الأقسام الأربعة'
-                        : selectedSection === 'CUSTOM'
-                        ? 'الملاحظات الجديدة من الميدان'
-                        : selectedSection}
+                      {selectedRoom === 'ALL' ? 'ملاحظات التقرير' : `${selectedFloor} · ${selectedRoom}`}
                     </h2>
-                    {groupingMode === 'room' && selectedRoom !== 'ALL' && (
+                    {selectedRoom !== 'ALL' && (
                       <select
                         value={getRoomSpaceType(selectedFloor, selectedRoom)}
                         onChange={(e) =>
@@ -2755,24 +2670,39 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                 className="sticky z-[15] -mx-2 px-2 pt-1 pb-1.5 space-y-1.5 bg-[#F8F9FA]"
                 style={{ top: progressBarHeight }}
               >
-              {/* Sections and photo size, then selection and filters */}
-              <div className="bg-white border border-[#E2E8F0] rounded-xl p-2 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className={`${SEGMENT} max-w-full overflow-x-auto no-scrollbar`} role="group" aria-label="القسم">
-                    {([['ALL', 'الكل'], ...SECTIONS.map((x) => [x, x]), ['CUSTOM', 'جديدة']] as [SectionName | 'ALL' | 'CUSTOM', string][]).map(
-                      ([id, label]) => (
-                        <button
-                          key={id}
-                          type="button"
-                          aria-pressed={activeSectionFilter === id}
-                          onClick={() => handleSelectTopSectionFilter(id)}
-                          className={segmentItem(activeSectionFilter === id)}
-                        >
-                          {label} <span className="font-normal tabular-nums">{sectionFilterCounts[id] || 0}</span>
-                        </button>
-                      )
-                    )}
-                  </div>
+              <div className="bg-white border border-[#E2E8F0] rounded-xl p-2 flex flex-wrap items-center gap-2">
+                <label className={`${BTN} cursor-pointer select-none`}>
+                  <input
+                    type="checkbox"
+                    disabled={visibleDefects.length === 0}
+                    checked={visibleDefects.length > 0 && visibleDefects.every((d) => selectedForAiIds.has(d.id))}
+                    onChange={(e) => photoTools.current?.selectNotes(visibleDefects.map((d) => d.id), e.target.checked)}
+                    className="w-4 h-4 accent-[#0F5C4D]"
+                  />
+                  <span>تحديد الكل ({visibleDefects.length})</span>
+                </label>
+                {[
+                  ...(selectedRoom === 'ALL' ? [] : [[selectedRoom, null] as const]),
+                  ...filterChips(noteFilter),
+                ].map(([label, off]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    title="إزالة التصفية"
+                    onClick={() => (off ? changeFilter(off) : setSelectedRoom('ALL'))}
+                    className="h-9 px-3 rounded-lg inline-flex items-center gap-1.5 text-xs font-semibold bg-[#ECFDF5] text-[#0F5C4D] hover:bg-[#D1FAE5]"
+                  >
+                    <span className="max-w-[160px] truncate">{label}</span>
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                ))}
+                <div className="flex items-center gap-2 ms-auto">
+                  {sameNameCount > 0 && (
+                    <button type="button" onClick={() => photoTools.current?.duplicates()} className={BTN}>
+                      <Merge className="w-4 h-4" />
+                      <span>متكررة ({sameNameCount})</span>
+                    </button>
+                  )}
                   <div className={SEGMENT} role="group" aria-label="حجم الصور">
                     <ImageIcon className="w-4 h-4 mx-2 text-[#64748B]" aria-hidden="true" />
                     {(Object.keys(PHOTO_SIZES) as PhotoSize[]).map((v) => (
@@ -2790,48 +2720,6 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                       </button>
                     ))}
                   </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className={`${BTN} cursor-pointer select-none`}>
-                    <input
-                      type="checkbox"
-                      disabled={visibleDefects.length === 0}
-                      checked={visibleDefects.length > 0 && visibleDefects.every((d) => selectedForAiIds.has(d.id))}
-                      onChange={(e) => photoTools.current?.selectNotes(visibleDefects.map((d) => d.id), e.target.checked)}
-                      className="w-4 h-4 accent-[#0F5C4D]"
-                    />
-                    <span>تحديد الكل ({visibleDefects.length})</span>
-                  </label>
-                  <input
-                    type="search"
-                    value={cardFilter.q}
-                    onChange={(e) => setCardFilter((c) => ({ ...c, q: e.target.value }))}
-                    placeholder="بحث في الملاحظات"
-                    aria-label="بحث في الملاحظات"
-                    className={`${FIELD} flex-1 min-w-[160px] ${cardFilterCls(cardFilter.q)}`}
-                  />
-                  <select
-                    value={cardFilter.status}
-                    onChange={(e) => setCardFilter((c) => ({ ...c, status: e.target.value as typeof c.status }))}
-                    aria-label="حالة الملاحظة"
-                    className={`${FIELD} max-w-[150px] ${cardFilterCls(cardFilter.status)}`}
-                  >
-                    <option value="">كل الحالات</option>
-                    <option value="write">تحتاج كتابة</option>
-                    <option value="pending">بانتظار الاعتماد</option>
-                    <option value="approved">معتمدة</option>
-                  </select>
-                  <select
-                    value={cardFilter.item}
-                    onChange={(e) => setCardFilter((c) => ({ ...c, item: e.target.value }))}
-                    aria-label="البند"
-                    className={`${FIELD} max-w-[170px] ${cardFilterCls(cardFilter.item)}`}
-                  >
-                    <option value="">كل البنود</option>
-                    {itemChoices.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
                 </div>
               </div>
               </div>
@@ -2859,7 +2747,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                     >
                       فتح قاموس الملاحظات
                     </button>
-                    {groupingMode === 'room' && selectedRoom !== 'ALL' && (
+                    {selectedRoom !== 'ALL' && (
                       <button
                         type="button"
                         onClick={async () => {
@@ -3152,11 +3040,17 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                 <div className="grid grid-cols-4 gap-2">
                                   <div className="col-span-3">
                                     <label className={LABEL}>العنوان</label>
-                                    <input
-                                      type="text"
-                                      value={defect.title}
-                                      onChange={(e) => handleUpdateDefect(defect.id, { title: e.target.value })}
-                                      className={`${FIELD} font-semibold ${litInputCls('title')}`}
+                                    <TitleField
+                                      id={defect.id}
+                                      value={isUnwritten(defect) ? '' : defect.title}
+                                      placeholder={noteTitle(defect)}
+                                      suggest={(text) => suggestTitles(defects, notesLibrary, text, defect)}
+                                      onText={(title) => handleUpdateDefect(defect.id, { title })}
+                                      onHit={(h) => {
+                                        photoTools.current?.takeTitle(defect.id, h);
+                                        if (h.existing) openAndScrollDefect(h.existing);
+                                      }}
+                                      className={`${FIELD} h-auto min-h-9 py-2 leading-[19px] block font-semibold ${litInputCls('title')}`}
                                     />
                                   </div>
                                   <div>
@@ -3458,7 +3352,14 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                   selected={selectedPhotos.has(photoKey(defect.id, ph.id))}
                                   onOpen={() => photoTools.current?.open(defect.id, ph.id)}
                                   onSelect={() => photoTools.current?.toggle(photoKey(defect.id, ph.id))}
-                                  onDragStart={() => setDragPhoto({ sourceId: defect.id, photoId: ph.id })}
+                                  onDragStart={() => {
+                                    setDragPhoto({ sourceId: defect.id, photoId: ph.id });
+                                    const key = photoKey(defect.id, ph.id);
+                                    // The browser takes its drag picture first
+                                    window.setTimeout(() =>
+                                      photoTools.current?.dragging(selectedPhotos.has(key) ? [...selectedPhotos] : [key])
+                                    );
+                                  }}
                                   onDragEnd={() => {
                                     setDragPhoto(null);
                                     setPhotoDropTargetId(null);

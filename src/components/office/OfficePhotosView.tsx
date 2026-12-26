@@ -2,23 +2,19 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
-  Building,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleCheck,
-  CircleDashed,
   Copy,
   FileText,
   FolderInput,
   Images,
-  Layers,
   LucideIcon,
   Merge,
   PencilLine,
   Plus,
-  Search,
   SlidersHorizontal,
   Send,
   Sparkles,
@@ -81,6 +77,10 @@ import {
   splitKey,
   trashHome,
   undoState,
+  TitleHit,
+  mergeSameTitle,
+  sameTitleGroups,
+  suggestTitles,
 } from '../../lib/officeNotes';
 import {
   defectLocationLabel,
@@ -99,7 +99,9 @@ import {
 import { componentIcon } from '../field/componentIcons';
 import { VoiceNotePlayer } from '../VoiceNotePlayer';
 import { OfficeImage, copyOfficePhoto, knownRatio, releaseOfficePhotos } from './OfficePhoto';
+import { NO_FILTERS, NoteFilters, NotesFilterPanel, TAB_CLASS, filterChips, passesFilters } from './NotesFilterPanel';
 import { OfficeZoom } from './OfficeZoom';
+import { TitleField } from './TitleField';
 import { PhotoMarks } from '../AnnotatedImage';
 import './office.css';
 
@@ -145,18 +147,16 @@ export interface OfficeTools {
   remove: (keys: PhotoKey[]) => void;
   removeNotes: (ids: string[]) => void;
   copy: (photo: DefectPhoto) => void;
+  /** Photos dragged from a card: the list of notes opens beside to drop them on. */
+  dragging: (keys: PhotoKey[] | null) => void;
+  /** Opens the notes that carry one name, to merge them. */
+  duplicates: () => void;
+  takeTitle: (noteId: string, hit: TitleHit) => void;
   /** Null clears the selection. */
   selectNotes: (ids: string[] | null, on?: boolean) => void;
 }
 
-type Status = '' | 'write' | 'pending' | 'approved' | 'trash';
-interface Filters {
-  q: string;
-  status: Status;
-  tab: PickerTab | '';
-  comp: string;
-  floor: string;
-}
+type Filters = NoteFilters;
 /** The opened photo, with its note beside it. */
 interface Viewing {
   noteId: string; // starts with TRASH for a deleted photo
@@ -175,7 +175,6 @@ interface MergeDraft extends MergeFinal {
   main: string;
 }
 
-const TAB_CLASS: Record<PickerTab, string> = { تشطيبات: 'c-m', كهرباء: 'c-k', سباكة: 'c-s', أخرى: 'c-o' };
 const ACTION_COLOR: Record<ActionType, string> = { طارئ: '#c81e1e', لازم: '#b45309', تكميلي: '#2563eb' };
 const SIZES: [number, string][] = [
   [0, 'مطوي'],
@@ -183,7 +182,6 @@ const SIZES: [number, string][] = [
   [270, 'وسط'],
   [420, 'كبير'],
 ];
-const NO_FILTERS: Filters = { q: '', status: '', tab: '', comp: '', floor: '' };
 const isPhone = () => window.matchMedia('(max-width:720px)').matches;
 const isTouch = () => window.matchMedia('(hover:none)').matches;
 const nPhotos = (k: number) => (k === 1 ? 'صورة' : k === 2 ? 'صورتين' : `${k} ${k < 11 ? 'صور' : 'صورة'}`);
@@ -424,6 +422,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   const [lit, setLit] = useState(false);
   const [pick, setPick] = useState<{ keys: PhotoKey[]; copy: boolean; q: string } | null>(null);
   const [mg, setMg] = useState<MergeDraft | null>(null);
+  const [dups, setDups] = useState(false);
   const [drag, setDrag] = useState<PhotoKey[] | null>(null);
   const [drop, setDrop] = useState('');
   const [sheet, setSheet] = useState<'' | 'note' | 'filters'>('');
@@ -522,41 +521,13 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   };
 
   // ---------- Filters ----------
-  const passes = useCallback(
-    (n: DefectItem, x: Filters, skip?: 'status' | 'place' | 'floor') => {
-      const temp = isUnwritten(n);
-      if (skip !== 'status') {
-        if (x.status === 'write' && !temp) return false;
-        if (x.status === 'pending' && (temp || n.approved)) return false;
-        if (x.status === 'approved' && !n.approved) return false;
-      }
-      if (skip !== 'place') {
-        // An item shows all its notes, even one saved under another section
-        if (x.comp ? noteComponent(n) !== x.comp : x.tab && noteTab(n) !== x.tab) return false;
-      }
-      if (skip !== 'floor' && x.floor && !defectLocations(n).some((l) => l.floor === x.floor)) return false;
-      if (x.q) {
-        const q = normalizeArabicSearch(x.q);
-        const text = normalizeArabicSearch(
-          `${noteTitle(n)} ${noteComponent(n)} ${n.description || ''} ${defectLocationLabel(n)}`
-        );
-        if (!text.includes(q)) return false;
-      }
-      return true;
-    },
-    []
-  );
+  const passes = passesFilters;
   const visible = useMemo(() => notes.filter((n) => passes(n, f)), [notes, f, passes]);
   const nums = useMemo(() => new Map(notes.map((n, i) => [n.id, i + 1])), [notes]);
   const sharedBadges = useMemo(() => {
     const where = new Map<string, number[]>();
     notes.forEach((n, i) => getDefectPhotos(n).forEach((p) => where.set(p.id, [...(where.get(p.id) || []), i + 1])));
     return where;
-  }, [notes]);
-  const floors = useMemo(() => {
-    const seen: string[] = [];
-    notes.forEach((n) => defectLocations(n).forEach((l) => l.floor && !seen.includes(l.floor) && seen.push(l.floor)));
-    return seen;
   }, [notes]);
   const trashCount = trash.reduce((a, t) => a + (t.photos.length || 1), 0);
   const inTrash = f.status === 'trash' && trash.length > 0;
@@ -972,25 +943,51 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     if (t) say(`أصبحت الصورة في ${numOf(t.id)}. ${noteTitle(t)}`, true);
     openAfter(was, true);
   };
-  const suggestions = useMemo(() => {
-    const q = normalizeArabicSearch(wText);
-    if (!w || !q) return [] as { existing?: string; finding?: LibraryFindingItem; component?: string; label: string; hint: string }[];
-    const mine = notes
-      .filter(
-        (n) =>
-          !isUnwritten(n) &&
-          !getDefectPhotos(n).some((p) => p.id === w.photoId) &&
-          normalizeArabicSearch(n.title).includes(q)
-      )
-      .slice(0, 3)
-      .map((n) => ({ existing: n.id, label: n.title, hint: `موجودة برقم ${nums.get(n.id)}` }));
-    const ready = lib.components
-      .flatMap((c) => c.findings.map((x) => ({ finding: x, component: c.component, label: x.title, hint: c.component })))
-      .filter((x) => normalizeArabicSearch(`${x.finding.shortTitle || ''} ${x.label} ${x.component}`).includes(q))
-      .filter((x) => !mine.some((m) => m.label === x.label))
-      .slice(0, 7);
-    return [...mine, ...ready];
-  }, [wText, w, notes, nums, lib]);
+  const suggestions = useMemo<TitleHit[]>(() => {
+    if (!w || !wText.trim()) return [];
+    const held = notes.filter((n) => !getDefectPhotos(n).some((p) => p.id === w.photoId));
+    // Numbers come from the whole list, so the note's own place in it is kept
+    return suggestTitles(notes, lib, wText, notes.find((n) => n.id === w.noteId)).filter(
+      (h) => !h.existing || held.some((n) => n.id === h.existing)
+    );
+  }, [wText, w, notes, lib]);
+
+  /** A title chosen while typing: the library's fills the note, the report's joins this note to that one. */
+  const takeTitle = (n: DefectItem, h: TitleHit) => {
+    if (h.finding) {
+      if (editNote(n.id, (x) => applyFinding(x, h.component || '', h.finding!))) say('تمت تعبئة الملاحظة من المكتبة', true);
+      return;
+    }
+    if (!h.existing) return;
+    const keys = getDefectPhotos(n).map((p) => photoKey(n.id, p.id));
+    if (!keys.length) {
+      say('لا توجد صور في هذه الملاحظة لضمها');
+      return;
+    }
+    if (!send(h.existing, keys, false)) return;
+    if (w) look(h.existing, w.photoId, { back: w.back });
+    else activate(h.existing, false);
+  };
+  /** Photos become a new note that is named at once. */
+  const sendNamed = (keys: PhotoKey[], copy: boolean, name: (x: DefectItem) => DefectItem) => {
+    const was = w ? here() : null;
+    const r = keys.some(isTrashKey) ? sendFromTrash(live.current, keys, 'new') : sendPhotos(live.current, keys, 'new', copy);
+    setPick(null);
+    setPhotosSel(new Set());
+    if (!r) return;
+    commit({ ...r.state, notes: r.state.notes.map((x) => (x.id === r.targetId ? name(x) : x)) });
+    const t = byId(r.targetId);
+    if (t) say(`تم إنشاء ${numOf(t.id)}. ${noteTitle(t)}`, true);
+    if (was && !copy) openAfter(was, false);
+  };
+  const mergeGroups = (list: DefectItem[][]) => {
+    let next = live.current;
+    for (const g of list) next = mergeSameTitle(next, g.map((n) => n.id), lib);
+    commit(next);
+    setNotesSel(new Set());
+    if (list.length === groups.length) setDups(false);
+    say(`تم دمج ${nNotes(list.reduce((a, g) => a + g.length, 0))} في ${nNotes(list.length)}`, true);
+  };
 
   // ---------- Pointer: taps, long press, drag ----------
   const press = useRef<{ t: number; y: number; done: boolean }>({ t: 0, y: 0, done: false });
@@ -1098,8 +1095,8 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   };
   const onDragOver = (e: React.DragEvent) => {
     if (!drag) return;
-    const box = stream.current?.getBoundingClientRect();
     const side = (e.target as HTMLElement).closest?.('.pb') as HTMLElement | null;
+    const box = (stream.current || side)?.getBoundingClientRect();
     const el = side || stream.current;
     if (box && el) {
       const up = e.clientY - box.top;
@@ -1152,7 +1149,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     const t = e.target as HTMLElement;
     const typing = /INPUT|TEXTAREA|SELECT/.test(t.tagName) && (t as HTMLInputElement).type !== 'checkbox';
     const text = typing ? (t as HTMLInputElement).value : '';
-    if (solo && !w && !mg && !pick) {
+    if (solo && !w && !mg && !pick && !dups) {
       // The report has its own keys and fields: only what is asked of the photos is taken
       if (typing || quiet || !(photosSel.size || notesSel.size || (historySize && e.code === 'KeyZ'))) return;
       if (!e.ctrlKey && !e.metaKey && e.key !== 'Escape' && e.key !== 'Delete') return;
@@ -1170,8 +1167,9 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
         return;
       }
     }
-    if (mg || pick) {
+    if (mg || pick || dups) {
       if (e.key === 'Escape') {
+        setDups(false);
         setMg(null);
         setPick(null);
       }
@@ -1283,6 +1281,12 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
         say(`تم حذف ${nNotes(ids.length)}`, true);
       },
       copy: copyPhoto,
+      dragging: (keys) => setDrag(keys),
+      duplicates: () => setDups(true),
+      takeTitle: (id, h) => {
+        const n = byId(id);
+        if (n) takeTitle(n, h);
+      },
       selectNotes: (ids, on = true) => {
         if (ids && on) setPhotosSel(new Set());
         setNotesSel((x) => {
@@ -1353,42 +1357,11 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   };
 
   // ---------- Sidebar ----------
-  const statusRow = (s: Status, label: string, count: number, Icon: typeof Layers) => (
-    <button type="button" className="f" aria-pressed={f.status === s} onClick={() => filter({ status: s })}>
-      <Icon className="i" aria-hidden="true" />
-      {label}
-      <span>{count}</span>
-    </button>
-  );
-  const count = (fn: (n: DefectItem) => boolean, skip: 'status' | 'floor') =>
-    notes.filter((n) => fn(n) && passes(n, f, skip)).length;
-  const comps = useMemo(() => {
-    const m = new Map<string, { tab: PickerTab; n: number }>();
-    notes.forEach((n) => {
-      const c = noteComponent(n);
-      if (!c) return;
-      const cur = m.get(c);
-      if (cur) cur.n += 1;
-      else m.set(c, { tab: noteTab(n), n: 1 });
-    });
-    const order = getAllLibraryComponentNames(lib);
-    const rank = (c: string) => (order.indexOf(c) < 0 ? 999 : order.indexOf(c));
-    return [...m.entries()].sort((a, b) => rank(a[0]) - rank(b[0]));
-  }, [notes, lib]);
   const filterCount = [f.status, f.tab, f.floor, f.q].filter(Boolean).length;
 
   const sidebar = (
     <aside className={`sd${sheet === 'filters' ? ' op' : ''}`}>
-      <div className="sr">
-        <Search className="i" aria-hidden="true" />
-        <input
-          type="search"
-          value={f.q}
-          placeholder="ابحث في الملاحظات"
-          aria-label="بحث في الملاحظات"
-          onChange={(e) => filter({ q: e.target.value })}
-        />
-      </div>
+      <NotesFilterPanel notes={notes} library={lib} value={f} onChange={filter} trashCount={trash.length ? trashCount : 0}>
       <div className="pz">
         <h2>حجم الصور</h2>
         <div className="sg">
@@ -1399,45 +1372,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
           ))}
         </div>
       </div>
-      <h2>الحالة</h2>
-      {statusRow('', 'الكل', count(() => true, 'status'), Layers)}
-      {statusRow('write', 'تحتاج كتابة', count(isUnwritten, 'status'), PencilLine)}
-      {statusRow('pending', 'بانتظار الاعتماد', count((n) => !isUnwritten(n) && !n.approved, 'status'), CircleDashed)}
-      {statusRow('approved', 'معتمدة', count((n) => Boolean(n.approved), 'status'), CircleCheck)}
-      {trash.length > 0 && statusRow('trash', 'المحذوفة', trashCount, Trash2)}
-      <h2>القسم والبند</h2>
-      {tabsRow(f.tab, (t) => filter({ tab: f.tab === t ? '' : t, comp: '' }))}
-      <div className="tl">
-        {comps
-          .filter(([, v]) => !f.tab || v.tab === f.tab)
-          .map(([c, v]) => (
-            <button
-              key={c}
-              type="button"
-              className={TAB_CLASS[v.tab]}
-              aria-pressed={f.comp === c}
-              onClick={() => filter(f.comp === c ? { comp: '' } : { tab: v.tab, comp: c })}
-            >
-              <CompIcon name={c} />
-              <span>{c}</span>
-              <em>{v.n}</em>
-            </button>
-          ))}
-      </div>
-      <h2>الدور</h2>
-      {floors.map((fl) => (
-        <button
-          key={fl}
-          type="button"
-          className="f"
-          aria-pressed={f.floor === fl}
-          onClick={() => filter({ floor: f.floor === fl ? '' : fl })}
-        >
-          <Building className="i" aria-hidden="true" />
-          {fl}
-          <span>{count((n) => defectLocations(n).some((l) => l.floor === fl), 'floor')}</span>
-        </button>
-      ))}
+      </NotesFilterPanel>
       <button type="button" className="go o-fd" onClick={() => setSheet('')}>
         {inTrash ? 'عرض المحذوفة' : `عرض ${nNotes(visible.length)}`}
       </button>
@@ -1445,13 +1380,8 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   );
 
   // ---------- Stream ----------
-  const chips: [string, Partial<Filters>][] = [];
-  if (f.status === 'write') chips.push(['تحتاج كتابة', { status: '' }]);
-  if (f.status === 'pending') chips.push(['بانتظار الاعتماد', { status: '' }]);
-  if (f.status === 'approved') chips.push(['معتمدة', { status: '' }]);
-  if (f.tab) chips.push([f.comp || PICKER_TAB_META[f.tab].label, { tab: '', comp: '' }]);
-  if (f.floor) chips.push([f.floor, { floor: '' }]);
-  if (f.q) chips.push([`«${f.q}»`, { q: '' }]);
+  const chips = filterChips(f);
+  const groups = useMemo(() => sameTitleGroups(notes), [notes]);
   const allChecked = visible.length > 0 && visible.every((n) => notesSel.has(n.id));
   const firstTemp = visible.find((n) => isUnwritten(n) && getDefectPhotos(n).length > 0);
   const selByNote = useMemo(() => {
@@ -1662,6 +1592,12 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
                 <X className="i" aria-hidden="true" />
               </button>
             ))}
+            {groups.length > 0 && (
+              <button type="button" className="dq" onClick={() => setDups(true)}>
+                <Merge className="i" aria-hidden="true" />
+                متكررة ({groups.length})
+              </button>
+            )}
             {firstTemp && (
               <button type="button" className="go" onClick={() => look(firstTemp.id, undefined, { write: true })}>
                 <PencilLine className="i" aria-hidden="true" />
@@ -1750,14 +1686,14 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
         {open ? (
           chooser('ابحث أو اكتب العنوان')
         ) : (
-          <NoteField
+          <TitleField
             id={n.id}
             className="o-pf"
-            rows={1}
-            label="العنوان"
             placeholder={noteTitle(n)}
             value={isUnwritten(n) ? '' : n.title}
-            onSave={(v) => v && editNote(n.id, (x) => applyTitle(x, v, lib))}
+            suggest={(text) => suggestTitles(notes, lib, text, n)}
+            onText={(v) => editNote(n.id, (x) => applyTitle(x, v, lib))}
+            onHit={(h) => takeTitle(n, h)}
           />
         )}
         {open && matches}
@@ -1891,6 +1827,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
           <div key={n.id} data-dn={n.id} className={`${TAB_CLASS[noteTab(n)]}${drop === n.id ? ' dz' : ''}`}>
             <b>{nums.get(n.id)}</b>
             {noteTitle(n)}
+            <small className="mu">{defectLocationLabel(n)}</small>
           </div>
         ))}
       </div>
@@ -2381,10 +2318,73 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
                 onClick={() => moveTo(n.id, pick.keys, pick.copy)}
               >
                 <b>{nums.get(n.id)}</b>
-                <span>{noteTitle(n)}</span>
-                <small className="mu">{defectLocationLabel(n)}</small>
+                <span className="pt">
+                  {noteTitle(n)}
+                  <small className="mu">{defectLocationLabel(n)}</small>
+                </span>
+                {getDefectPhotos(n)[0] && (
+                  <span className="ph pi">
+                    <OfficeImage photo={getDefectPhotos(n)[0]} workspaceId={workspace.id} reportId={report.id} />
+                  </span>
+                )}
               </button>
             ))}
+          {pick.q.trim() && (
+            <>
+              {suggestTitles([], lib, pick.q).map((h) => (
+                <button
+                  key={`${h.component}${h.label}`}
+                  type="button"
+                  onClick={() => sendNamed(pick.keys, pick.copy, (x) => applyFinding(x, h.component || '', h.finding!))}
+                >
+                  <Plus className="i" aria-hidden="true" />
+                  <span className="pt">
+                    {h.label}
+                    <small className="mu">ملاحظة جديدة من {h.hint}</small>
+                  </span>
+                </button>
+              ))}
+              <button type="button" onClick={() => sendNamed(pick.keys, pick.copy, (x) => applyTitle({ ...x, component: '' }, pick.q, lib))}>
+                <Plus className="i" aria-hidden="true" />
+                <span className="pt">
+                  {pick.q.trim()}
+                  <small className="mu">ملاحظة جديدة بهذا العنوان</small>
+                </span>
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  const dupDialog = dups && groups.length > 0 && (
+    <div className="back" onClick={(e) => e.target === e.currentTarget && setDups(false)}>
+      <div className="dlg o-pk" role="dialog" aria-modal="true">
+        <h2>ملاحظات متكررة الاسم</h2>
+        <p className="mu">كل موقع سُجّل ملاحظة مستقلة. بعد الدمج تصبح ملاحظة واحدة تضم الصور والمواقع كلها.</p>
+        <div className="pl">
+          {groups.map((g) => (
+            <div key={g[0].id} className={`dr1 ${TAB_CLASS[noteTab(g[0])]}`}>
+              <b>{g.length}</b>
+              <span className="pt">
+                {noteTitle(g[0])}
+                <small className="mu">{[...new Set(g.map(defectLocationLabel))].join('، ')}</small>
+              </span>
+              <button type="button" onClick={() => mergeGroups([g])}>
+                دمج
+              </button>
+            </div>
+          ))}
+        </div>
+        <div className="dr2">
+          <button type="button" onClick={() => setDups(false)}>
+            إغلاق
+          </button>
+          <button type="button" className="go" onClick={() => mergeGroups(groups)}>
+            <Merge className="i" aria-hidden="true" />
+            دمج الكل ({groups.length})
+          </button>
         </div>
       </div>
     </div>
@@ -2584,12 +2584,14 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
           </div>
         </>
       )}
+      {solo && drag && <aside className="pn">{details}</aside>}
       {bar}
       {viewer}
       {pickDialog}
       {mergeDialog}
+      {dupDialog}
       {toast && (
-        <div key={toast.at} className="o-tst" role="status">
+        <div key={toast.at} className={`o-tst${w ? ' in' : ''}`} role="status">
           <span>{toast.text}</span>
           {toast.undo && historySize > 0 && (
             <button type="button" onClick={() => undoLast()}>

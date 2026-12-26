@@ -26,7 +26,7 @@ import {
   sectionForTab,
 } from '../data/notesLibraryV5';
 import { parseSingleDefectSmartText } from './aiCopyPasteHelper';
-import { locationKey, photoLocation, uniqueLocations } from './defectLocations';
+import { defectLocationLabel, locationKey, photoLocation, uniqueLocations } from './defectLocations';
 import { MAX_DEFECT_PHOTOS, getDefectPhotos, makeId } from './mudawwinService';
 
 /**
@@ -396,6 +396,80 @@ export function mergeNotes(s: OfficeState, ids: string[], mainId: string, f: Mer
   const moved = (t: PhotoTrashEntry) => drop.has(t.note.id) || Boolean(t.mergedInto && drop.has(t.mergedInto));
   const trash = s.trash.some(moved) ? s.trash.map((t) => (moved(t) ? { ...t, mergedInto: mainId } : t)) : s.trash;
   return { trash, notes: replace(s.notes, [merged]).filter((n) => !drop.has(n.id)) };
+}
+
+/** A title offered while typing: one already in this report, or a ready one from the library. */
+export interface TitleHit {
+  existing?: string;
+  finding?: LibraryFindingItem;
+  component?: string;
+  label: string;
+  hint: string;
+}
+
+const titleKey = (n: DefectItem) => normalizeArabicSearch(noteTitle(n));
+
+export function suggestTitles(notes: DefectItem[], lib: NotesLibraryData, text: string, self?: DefectItem): TitleHit[] {
+  const q = normalizeArabicSearch(text);
+  if (!q) return [];
+  // Notes with one name are offered once: the one in the same room first
+  const byTitle = new Map<string, DefectItem[]>();
+  for (const n of notes) {
+    if (n.id === self?.id || isUnwritten(n) || !titleKey(n).includes(q)) continue;
+    byTitle.set(titleKey(n), [...(byTitle.get(titleKey(n)) || []), n]);
+  }
+  const here = self && defectLocationLabel(self);
+  const mine = [...byTitle.values()].slice(0, 4).map((list) => {
+    const n = list.find((x) => defectLocationLabel(x) === here) || list[0];
+    return {
+      existing: n.id,
+      label: noteTitle(n),
+      hint: `في التقرير، رقم ${notes.indexOf(n) + 1} · ${defectLocationLabel(n)}`,
+    };
+  });
+  const ready = lib.components
+    .flatMap((c) => c.findings.map((x) => ({ finding: x, component: c.component, label: x.title, hint: `المكتبة · ${c.component}` })))
+    .filter((x) => normalizeArabicSearch(`${x.finding.shortTitle || ''} ${x.label} ${x.component}`).includes(q))
+    .slice(0, 7);
+  return [...mine, ...ready];
+}
+
+/** Written notes that carry one name, two or more of each. Every place was recorded as a note of its own. */
+export function sameTitleGroups(notes: DefectItem[]): DefectItem[][] {
+  const by = new Map<string, DefectItem[]>();
+  for (const n of notes) {
+    if (isUnwritten(n) || !getDefectPhotos(n).length) continue;
+    by.set(titleKey(n), [...(by.get(titleKey(n)) || []), n]);
+  }
+  return [...by.values()].filter(
+    (g) => g.length > 1 && new Set(g.flatMap((n) => getDefectPhotos(n).map((p) => p.id))).size <= MAX_DEFECT_PHOTOS
+  );
+}
+
+/** One note for all of them, with every place, photo and different text kept. */
+export function mergeSameTitle(s: OfficeState, ids: string[], lib: NotesLibraryData): OfficeState {
+  const list = s.notes.filter((n) => ids.includes(n.id));
+  if (list.length < 2) return s;
+  const texts = (k: 'description' | 'recommendation') =>
+    [...new Set(list.map((n) => (n[k] || '').trim()).filter(Boolean))].join('\n').slice(0, k === 'description' ? 2000 : 1500);
+  const main = list[0];
+  const actions = list.map((n) => normalizeActionType(n.actionType, n.severity));
+  return mergeNotes(
+    s,
+    ids,
+    main.id,
+    {
+      title: main.title,
+      component: noteComponent(main),
+      findingType: normalizeFindingType(main.findingType),
+      actionType: (['طارئ', 'لازم', 'تكميلي'] as ActionType[]).find((a) => actions.includes(a)) || actions[0],
+      description: texts('description'),
+      recommendation: texts('recommendation'),
+      hidden: list.flatMap((n) => n.hiddenLocations || []),
+      approve: list.every((n) => n.approved),
+    },
+    lib
+  );
 }
 
 /** Real section of a component: its library notes decide, else what the note already had. */

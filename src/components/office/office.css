@@ -400,18 +400,48 @@
 /* Opened photo: moving to another note is announced before and after */
 .office .im .to{width:auto;min-width:64px;height:68px;flex-direction:column;gap:2px;padding:0 10px;background:var(--c);border-color:#fff}
 .office .im .to small{font-size:13px;font-weight:700;white-space:nowrap}
-.office .cr{position:absolute;inset-inline:0;top:32%;z-index:2;margin:auto;width:fit-content;max-width:86%;padding:14px 26px;border-radius:18px;background:var(--c);border:2px solid #fff;color:#fff;text-align:center;box-shadow:0 12px 40px #000a;pointer-events:none;animation:office-cross 2.4s forwards}
-.office .cr small{display:block;font-size:14px;font-weight:600}
-.office .cr b{display:block;font:700 22px/1.35 "Readex Pro","IBM Plex Sans Arabic",sans-serif}
+.office .cr{position:absolute;inset-inline:0;top:66px;z-index:2;margin:auto;width:fit-content;max-width:min(70%,560px);padding:7px 18px;border-radius:14px;background:var(--c);border:2px solid #fff;color:#fff;text-align:center;box-shadow:0 8px 24px #0008;pointer-events:none;animation:office-cross 1.3s forwards}
+.office .cr small{display:block;font-size:12px;font-weight:600}
+.office .cr b{display:block;font:700 17px/1.4 "Readex Pro","IBM Plex Sans Arabic",sans-serif}
 @keyframes office-cross{0%{opacity:0;transform:scale(.94)}8%,75%{opacity:1;transform:none}100%{opacity:0;visibility:hidden}}
 /* Without motion it still has to leave the photo */
-@media (prefers-reduced-motion:reduce){.office .cr{animation:office-cross 2.4s steps(1,end) forwards!important}}
+@media (prefers-reduced-motion:reduce){.office .cr{animation:office-cross 1.3s steps(1,end) forwards!important}}
 /* Selecting while the photo is open */
 .office .im .se{top:16px;inset-inline-end:16px;width:auto;height:44px;padding:0 14px;gap:7px}
 .office .im .se.on{background:var(--b);border-color:#fff}
 .office .ia b{align-self:center;color:#fff;padding-inline:8px;white-space:nowrap}
 .office .fl .ph.on::after{content:"";top:3px;inset-inline-start:3px;width:20px;height:20px;background-size:13px}
-@media(max-width:720px){.office .im .se{top:max(8px,env(safe-area-inset-top));inset-inline-end:8px}.office .im>span{top:max(60px,calc(env(safe-area-inset-top) + 52px))}.office .up .im .se{display:none}.office .cr{top:26%}.office .cr b{font-size:19px}}
+@media(max-width:720px){.office .im .se{top:max(8px,env(safe-area-inset-top));inset-inline-end:8px}.office .im>span{top:max(60px,calc(env(safe-area-inset-top) + 52px))}.office .up .im .se{display:none}.office .cr{top:100px}.office .cr b{font-size:16px}}
 .office .zi>.mk{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .office .im .ia button{padding-inline:14px}
 .office.solo .bar{inset-inline-start:50%}
+/* Title with suggestions */
+.tf{position:relative}
+.tf>textarea{resize:none;field-sizing:content;overflow:hidden}
+.tf .tf-list{position:absolute;inset-inline:0;top:calc(100% + 4px);z-index:25;max-height:320px;overflow:auto;padding:5px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;box-shadow:0 14px 36px #0f172a33}
+.dark .tf .tf-list{background:#131c24;border-color:#334155}
+.tf .tf-list button.tf-i{display:flex;width:100%;flex-direction:column;align-items:flex-start;gap:1px;min-height:44px;padding:6px 10px;border:0;border-radius:8px;background:none;text-align:start;font-size:14px;font-weight:600;line-height:1.35}
+.tf .tf-list button.tf-i:hover,.tf .tf-list button.tf-i[aria-selected=true]{background:#ecfdf5}
+.dark .tf .tf-list button.tf-i:hover,.dark .tf .tf-list button.tf-i[aria-selected=true]{background:#12302b}
+.tf .tf-list small{font-size:12px;font-weight:500;color:#64748b}
+.tf .tf-list small.ex{color:#0f5c4d;font-weight:600}
+.dark .tf .tf-list small.ex{color:#34d399}
+/* Choosing where photos go, and notes of one name */
+.office .pt{display:grid;text-align:start;flex:1;line-height:1.4}
+.office .pl .pt small{margin:0;font-size:13px}
+.office .pl .pi{width:40px;height:52px;aspect-ratio:auto;border-radius:8px;flex:none}
+.office .dr1{display:flex;align-items:center;gap:10px;padding:9px 11px;border:1px solid var(--ln);border-radius:12px;font-weight:600}
+.office .dr1 b{align-self:center}
+.office .dr1 button{flex:none}
+.office .dr2{display:flex;justify-content:space-between;gap:8px;margin-top:14px}
+.office .o-pk p{margin:4px 0 0;font-size:14px}
+.office .fb .dq{min-height:36px;font-size:14px;margin-inline-start:auto}
+.office .fb .dq~.go{margin-inline-start:0}
+.office.solo>.pn{position:fixed;inset:0 auto 0 0;width:372px;z-index:9;box-shadow:0 0 40px #0f172a33}
+/* The filter panel standing inside the report page */
+.office.embed{position:static;inset:auto;z-index:auto;height:100%;overflow:visible;background:none}
+.office.embed .sd{display:block;flex:1;min-height:0;border:0;padding:12px 14px 24px}
+.office .dl2 small{display:block;font-weight:500;font-size:13px}
+/* Over an opened photo the message stands under the notice of another note */
+.office .o-tst.in{top:134px}
+@media(max-width:720px){.office .o-tst.in{top:60px}.office .cr{top:114px}.office .fb .dq{margin-inline-start:0;min-height:40px;white-space:nowrap;padding-inline:10px}}
