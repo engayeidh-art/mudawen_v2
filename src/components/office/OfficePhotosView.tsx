@@ -62,7 +62,6 @@ import {
   diffStates,
   isTrashKey,
   isUnwritten,
-  mergeNotes,
   noteComponent,
   noteTab,
   noteTitle,
@@ -79,6 +78,8 @@ import {
   undoState,
   TitleHit,
   mergeSameTitle,
+  mergeScope,
+  mergeWithout,
   sameTitleGroups,
   sameTitleTexts,
   suggestTitles,
@@ -89,6 +90,7 @@ import {
   formatLocationLabel,
   locationKey,
   photoLocation,
+  photoLocationLabel,
   uniqueLocations,
 } from '../../lib/defectLocations';
 import {
@@ -104,6 +106,7 @@ import { NO_FILTERS, NoteFilters, NotesFilterPanel, TAB_CLASS, filterChips, pass
 import { OfficeZoom } from './OfficeZoom';
 import { TitleField } from './TitleField';
 import { PhotoMarks } from '../AnnotatedImage';
+import { PhotoLightboxModal } from '../PhotoLightboxModal';
 import './office.css';
 
 interface OfficePhotosViewProps {
@@ -174,6 +177,7 @@ interface Viewing {
 interface MergeDraft extends MergeFinal {
   ids: string[];
   main: string;
+  out: string[]; // photos that don't belong here: they leave to a new note when saved
 }
 
 const ACTION_COLOR: Record<ActionType, string> = { طارئ: '#c81e1e', لازم: '#b45309', تكميلي: '#2563eb' };
@@ -423,6 +427,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   const [lit, setLit] = useState(false);
   const [pick, setPick] = useState<{ keys: PhotoKey[]; copy: boolean; q: string } | null>(null);
   const [mg, setMg] = useState<MergeDraft | null>(null);
+  const [mgPhoto, setMgPhoto] = useState<number | null>(null); // the photo opened from the merge page
   const [dups, setDups] = useState(false);
   /** The repeated names still to go through, one merge page after another; `of` is how many there were. */
   const [queue, setQueue] = useState<{ ids: string[][]; of: number } | null>(null);
@@ -668,6 +673,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
       description: m.description || list.map((n) => n.description).find(Boolean) || '',
       recommendation: m.recommendation || list.map((n) => n.recommendation).find(Boolean) || '',
       hidden: mg?.hidden || [],
+      out: mg?.out || [],
       approve: false,
     });
   };
@@ -684,6 +690,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
       findingType: getDefectFindingType(list[0]),
       ...joined,
       hidden: list.flatMap((n) => n.hiddenLocations || []),
+      out: [],
       approve: false,
     });
   };
@@ -702,13 +709,15 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   };
   const saveMerge = (approveIt: boolean) => {
     if (!mg || !mg.title.trim()) return;
-    commit(mergeNotes(live.current, mg.ids, mg.main, { ...mg, approve: approveIt }, lib));
-    const n = byId(mg.main);
+    const { ids, main } = mergeScope(mergeList, mg.main, mg.out);
+    if (ids.length < 2) return;
+    commit(mergeWithout(live.current, mg.ids, mg.main, { ...mg, approve: approveIt }, mg.out, lib));
+    const n = byId(main);
     setNotesSel(new Set());
     if (queue) openQueue(queue.ids.slice(1), queue.of);
     else setMg(null);
     if (n) {
-      say(`تم دمج ${nNotes(mg.ids.length)} · ${defectLocationLabel(n)}`, true);
+      say(`تم دمج ${nNotes(ids.length)} · ${defectLocationLabel(n)}`, true);
       if (dups) return; // back to the list of repeated names, or on to the next one
       activate(n.id, false);
       scrollToNote(n.id);
@@ -1017,8 +1026,9 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   /** The rest of the queue without opening each one. */
   const mergeRest = () => {
     if (!queue) return;
-    let next = live.current;
-    for (const ids of queue.ids) next = mergeSameTitle(next, ids, lib);
+    // The open one is saved as it stands on the page, the others with all their texts
+    let next = mg ? mergeWithout(live.current, mg.ids, mg.main, mg, mg.out, lib) : live.current;
+    for (const ids of mg ? queue.ids.slice(1) : queue.ids) next = mergeSameTitle(next, ids, lib);
     commit(next);
     say(`تم دمج ${nNotes(queue.ids.flat().length)} في ${nNotes(queue.ids.length)}`, true);
     closeMerge();
@@ -1202,6 +1212,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
         return;
       }
     }
+    if (mgPhoto !== null) return; // the opened photo has its own keys
     if (mg || pick || dups) {
       if (e.key === 'Escape') {
         // The merge page closes first, back to the list it was opened from
@@ -2427,8 +2438,46 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   );
 
   const mergeList = mg ? mg.ids.map((id) => notes.find((n) => n.id === id)).filter((n): n is DefectItem => Boolean(n)) : [];
+  const scope = mergeScope(mergeList, mg?.main || '', mg?.out || []);
+  const mergePhotos = mergeList.flatMap((note) => getDefectPhotos(note).map((photo) => ({ note, photo })));
+  const mergeKept = mergeList.filter((n) => scope.ids.includes(n.id));
   const mergePlaces: DefectLocation[] = uniqueLocations(
-    mergeList.flatMap((n) => (getDefectPhotos(n).length ? getDefectPhotos(n).map((p) => photoLocation(n, p)) : defectLocations(n)))
+    mergeKept.flatMap((n) =>
+      getDefectPhotos(n).length
+        ? getDefectPhotos(n)
+            .filter((p) => !mg?.out.includes(p.id))
+            .map((p) => photoLocation(n, p))
+        : defectLocations(n)
+    )
+  );
+  const toggleOut = (id: string) =>
+    setMg((m) => m && { ...m, out: m.out.includes(id) ? m.out.filter((x) => x !== id) : [...m.out, id] });
+  const mergePhotoViewer = mg && mgPhoto !== null && mergePhotos[mgPhoto] && (
+    <PhotoLightboxModal
+      photos={mergePhotos.map(({ note, photo }) => ({
+        id: photo.id,
+        url: photo.url,
+        annotations: getDefectPhotos(note)[0].id === photo.id ? note.annotations : undefined,
+        caption: `${nums.get(note.id)}. ${noteTitle(note)} · ${photoLocationLabel(note, photo)}`,
+      }))}
+      initialIndex={mgPhoto}
+      workspaceId={workspace.id}
+      reportId={report.id}
+      onClose={() => setMgPhoto(null)}
+      renderAction={(i) => {
+        const id = mergePhotos[i]?.photo.id;
+        const off = mg.out.includes(id);
+        return (
+          <button
+            type="button"
+            onClick={() => toggleOut(id)}
+            className={`min-h-[44px] px-4 rounded-xl text-sm font-semibold ${off ? 'bg-white text-[#0F5C4D]' : 'bg-[#DC2626] text-white'}`}
+          >
+            {off ? 'إعادة إلى الدمج' : 'استبعاد من الدمج'}
+          </button>
+        );
+      }}
+    />
   );
   const mergeDialog = mg && mergeList.length > 1 && (
     <div className="back">
@@ -2442,27 +2491,42 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
               )}
             </h2>
             <b>اختر الرئيسية</b>
-            {mergeList.map((n) => (
-              <button key={n.id} type="button" className="mc" aria-pressed={mg.main === n.id} onClick={() => openMerge(n.id)}>
-                <span>
-                  <b>
-                    {nums.get(n.id)}. {noteTitle(n)}
-                  </b>
-                  <small>
-                    {defectLocationLabel(n)} · {nPhotos(getDefectPhotos(n).length)}
-                  </small>
-                </span>
-                <span className="g">
-                  {getDefectPhotos(n)
-                    .slice(0, 4)
-                    .map((p) => (
-                      <i key={p.id} style={{ aspectRatio: '3/4', position: 'relative' }}>
-                        <OfficeImage photo={p} workspaceId={workspace.id} reportId={report.id} eager />
-                      </i>
-                    ))}
-                </span>
-              </button>
-            ))}
+            <div className="ml">
+              {mergeList.map((n) => {
+                const photos = getDefectPhotos(n);
+                const left = photos.filter((p) => !mg.out.includes(p.id)).length;
+                const stays = !scope.ids.includes(n.id);
+                return (
+                  <div key={n.id} className="mc" data-main={scope.main === n.id || undefined}>
+                    <button type="button" aria-pressed={scope.main === n.id} disabled={stays} onClick={() => openMerge(n.id)}>
+                      <b>
+                        {nums.get(n.id)}. {noteTitle(n)}
+                      </b>
+                      <small>
+                        {defectLocationLabel(n)} · {stays ? 'لن تُدمج وتبقى كما هي' : nPhotos(left)}
+                      </small>
+                    </button>
+                    <div className="g">
+                      {photos.map((p) => {
+                        const off = mg.out.includes(p.id);
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            className={off ? 'off' : undefined}
+                            aria-label={off ? 'فتح الصورة المستبعدة' : 'فتح الصورة'}
+                            onClick={() => setMgPhoto(mergePhotos.findIndex((x) => x.photo.id === p.id))}
+                          >
+                            <OfficeImage photo={p} workspaceId={workspace.id} reportId={report.id} />
+                            {off && <span>مستبعدة</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
           <div>
             <b style={{ marginTop: 3 }}>الملاحظة النهائية</b>
@@ -2531,7 +2595,13 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
               })}
             </div>
             <span className="mu">
-              الصور بعد الدمج: {nPhotos(new Set(mergeList.flatMap((n) => getDefectPhotos(n).map((p) => p.id))).size)}
+              {scope.ids.length < 2
+                ? 'لم يبقَ ما يُدمج. أعد إحدى الصور المستبعدة.'
+                : `الصور بعد الدمج: ${nPhotos(
+                    new Set(mergeKept.flatMap((n) => getDefectPhotos(n).map((p) => p.id)).filter((id) => !mg.out.includes(id))).size
+                  )}`}
+              {mergeKept.some((n) => getDefectPhotos(n).some((p) => mg.out.includes(p.id))) &&
+                ' · تُنقل الصور المستبعدة إلى ملاحظة جديدة غير مكتوبة في موقعها'}
             </span>
           </div>
         </div>
@@ -2549,10 +2619,10 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
               </button>
             </>
           )}
-          <button type="button" className="go" disabled={!mg.title.trim()} onClick={() => saveMerge(false)}>
+          <button type="button" className="go" disabled={!mg.title.trim() || scope.ids.length < 2} onClick={() => saveMerge(false)}>
             حفظ
           </button>
-          <button type="button" disabled={!mg.title.trim()} onClick={() => saveMerge(true)}>
+          <button type="button" disabled={!mg.title.trim() || scope.ids.length < 2} onClick={() => saveMerge(true)}>
             <Check className="i" aria-hidden="true" />
             حفظ واعتماد
           </button>
@@ -2562,6 +2632,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   );
 
   return createPortal(
+    <>
     <div
       className={`office${solo ? ' solo' : ''}${drag ? ' dr' : ''}${sheet ? ' op1' : ''}`}
       onDragStart={onDragStart}
@@ -2651,7 +2722,9 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
           )}
         </div>
       )}
-    </div>,
+    </div>
+    {mergePhotoViewer}
+    </>,
     document.body
   );
 };

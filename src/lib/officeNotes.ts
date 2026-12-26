@@ -398,6 +398,42 @@ export function mergeNotes(s: OfficeState, ids: string[], mainId: string, f: Mer
   return { trash, notes: replace(s.notes, [merged]).filter((n) => !drop.has(n.id)) };
 }
 
+/**
+ * What a merge really covers once some photos are left out of it: a note whose photos are all out stays as it is,
+ * and the main note is the first one left when the chosen one is out.
+ */
+export function mergeScope(list: DefectItem[], mainId: string, out: string[]): { ids: string[]; main: string } {
+  const ids = list
+    .filter((n) => !getDefectPhotos(n).length || getDefectPhotos(n).some((p) => !out.includes(p.id)))
+    .map((n) => n.id);
+  return { ids, main: ids.includes(mainId) ? mainId : ids[0] || '' };
+}
+
+/** Merges, then moves the photos that don't belong to a new unwritten note in the place each was taken. */
+export function mergeWithout(
+  s: OfficeState,
+  ids: string[],
+  mainId: string,
+  f: MergeFinal,
+  out: string[],
+  lib: NotesLibraryData
+): OfficeState {
+  const list = ids.map((id) => s.notes.find((n) => n.id === id)).filter((n): n is DefectItem => Boolean(n));
+  const scope = mergeScope(list, mainId, out);
+  if (scope.ids.length < 2) return s;
+  let next = mergeNotes(s, scope.ids, scope.main, f, lib);
+  const merged = next.notes.find((n) => n.id === scope.main);
+  if (!merged || !out.length) return next;
+  const byPlace = new Map<string, PhotoKey[]>();
+  for (const p of getDefectPhotos(merged)) {
+    if (!out.includes(p.id)) continue;
+    const at = locationKey(photoLocation(merged, p));
+    byPlace.set(at, [...(byPlace.get(at) || []), photoKey(merged.id, p.id)]);
+  }
+  for (const keys of byPlace.values()) next = sendPhotos(next, keys, 'new', false)?.state || next;
+  return next;
+}
+
 /** A title offered while typing: one already in this report, or a ready one from the library. */
 export interface TitleHit {
   existing?: string;
