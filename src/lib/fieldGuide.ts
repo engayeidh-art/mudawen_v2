@@ -245,23 +245,30 @@ export function buildGuideSteps(
   return steps;
 }
 
-/** Kept on this phone: guide on/off, and how far each room of the report got ("floor::room" → stops done). */
-export interface GuideProgress {
-  on: boolean;
-  done: Record<string, number>;
+/** The first stop after `at` not finished yet, else the first one skipped earlier, else the end. */
+export function nextOpenStop(steps: GuideStep[], finished: string[], at: number): number {
+  const open = steps.map((_, i) => i).filter((i) => i !== at && !finished.includes(steps[i].label));
+  return open.find((i) => i > at) ?? open[0] ?? steps.length;
 }
 
-// v2: the stops changed order, so progress counted on the old ones no longer means the same
-const key = (reportId: string) => `mudawwin_guide3_${reportId}`;
+/** Kept on this phone, by room ("floor::room"): the stop it is at, and the stops finished with «تم». */
+export interface GuideProgress {
+  on: boolean;
+  at: Record<string, number>;
+  finished: Record<string, string[]>;
+}
+
+// The number changes with the stops, when progress counted on the old ones no longer means the same
+const key = (reportId: string) => `mudawwin_guide4_${reportId}`;
 
 export function readGuide(reportId: string): GuideProgress {
   try {
     const v = JSON.parse(localStorage.getItem(key(reportId)) || 'null');
-    if (v && typeof v === 'object') return { on: Boolean(v.on), done: v.done && typeof v.done === 'object' ? v.done : {} };
+    if (v && typeof v === 'object') return { on: Boolean(v.on), at: v.at || {}, finished: v.finished || {} };
   } catch {
     // unreadable: start fresh
   }
-  return { on: false, done: {} };
+  return { on: false, at: {}, finished: {} };
 }
 
 export function writeGuide(reportId: string, value: GuideProgress): void {

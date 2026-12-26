@@ -86,7 +86,7 @@ import {
 import { bindQueuedPhotoToDefect } from '../../lib/photoVault';
 import { withFieldNotes } from '../../data/fieldNotes';
 import { photoLocationLabel } from '../../lib/defectLocations';
-import { GuideProgress, buildGuideSteps, readGuide, writeGuide } from '../../lib/fieldGuide';
+import { GuideProgress, buildGuideSteps, nextOpenStop, readGuide, writeGuide } from '../../lib/fieldGuide';
 import { AnnotatedImage } from '../AnnotatedImage';
 import { LightboxPhotoItem, PhotoLightboxModal } from '../PhotoLightboxModal';
 import { CapturedFieldPhoto, ContinuousCameraView } from './ContinuousCameraView';
@@ -722,11 +722,21 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     () => buildGuideSteps(notesLibrary, activeRoomName, activeRoomSpaceType, Boolean(report.noRooms)),
     [notesLibrary, activeRoomName, activeRoomSpaceType, report.noRooms]
   );
-  const guideDone = Math.min(guideState.done[activeRoomKey] || 0, guideSteps.length);
-  const setGuideDone = (done: number) =>
-    updateGuide({ ...guideState, done: { ...guideState.done, [activeRoomKey]: Math.max(0, done) } });
+  const guideAt = Math.min(guideState.at[activeRoomKey] || 0, guideSteps.length);
+  const guideFinished = guideState.finished[activeRoomKey] || [];
+  const goToGuideStop = (at: number, finished = guideFinished) =>
+    updateGuide({
+      ...guideState,
+      at: { ...guideState.at, [activeRoomKey]: Math.max(0, at) },
+      finished: { ...guideState.finished, [activeRoomKey]: finished },
+    });
+  /** «تم»: on to the next stop still open, coming back to the skipped ones before the room is done. */
+  const finishGuideStop = () => {
+    const finished = [...new Set([...guideFinished, guideSteps[guideAt].label])];
+    goToGuideStop(nextOpenStop(guideSteps, finished, guideAt), finished);
+  };
   // Free and voice notes taken during a stop are filed under that stop's first item
-  const guideComponent = guideState.on ? guideSteps[guideDone]?.components[0] : undefined;
+  const guideComponent = guideState.on ? guideSteps[guideAt]?.components[0] : undefined;
   useEffect(() => {
     if (!guideComponent) return;
     const section = getFindingsForComponent(notesLibrary, guideComponent)[0]?.section;
@@ -2045,11 +2055,13 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
                   guide: {
                     on: guideState.on,
                     steps: guideSteps,
-                    done: guideDone,
+                    at: guideAt,
+                    finished: guideFinished,
                     room: activeRoomName,
                     nextRoom: nextRoomLabel,
                     onToggle: (on) => updateGuide({ ...guideState, on }),
-                    onStep: setGuideDone,
+                    onGo: (at) => goToGuideStop(at),
+                    onFinish: finishGuideStop,
                     onNextRoom: handleNextRoom,
                   },
                 }

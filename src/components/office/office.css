@@ -148,7 +148,6 @@
 .office .dl2 div{padding:9px 11px;border-radius:12px;border:1px solid var(--ln);background:color-mix(in srgb,var(--c,#888) 7%,var(--card));font-weight:600;font-size:14px}
 .office .dl2 b{background:var(--c);color:#fff;border-radius:7px;padding:1px 7px;margin-inline-end:8px}
 .office .dl2 .nw{border:2px dashed var(--gt);background:none;color:var(--gt);text-align:center;padding:16px}
-.office .o-rp{flex:1;overflow:auto;padding:28px;display:grid;justify-items:center;align-content:start;background:var(--sub)}
 .office .pg{background:#fff;color:#0f172a;width:min(100%,820px);padding:38px 42px;box-shadow:0 4px 24px #0f172a24;border-radius:4px;color-scheme:light}
 .office .pg .tp{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #0f5c4d;padding-bottom:14px}
 .office .pg h2{color:#0f5c4d;font-size:26px}
@@ -156,7 +155,7 @@
 .office .pg article{border:1px solid #e2e8f0;border-radius:12px;padding:15px 17px;margin-bottom:12px}
 .office .pg h3{font-size:17px}
 .office .pg p{margin:4px 0;color:#475569}
-.office .pg .ph{--h:136px!important;border-radius:8px;cursor:default}
+.office .pg .ph{--h:136px!important;border-radius:8px}
 .office .pg .ph>i{display:none}
 .office .o-wr{position:fixed;inset:0;z-index:20;background:#0b1117;display:grid;grid-template-columns:minmax(0,1fr) 452px}
 .office .im{position:relative;min-height:0;padding:16px;display:grid}
@@ -289,7 +288,6 @@
 .office .rw button{padding-inline:14px}
 .office .rw .go{min-width:0;flex:1}
 .office .mc .g{display:flex}
-.office .o-rp{padding:10px}
 .office .pg{padding:20px 14px}
 .office .pg h2{font-size:22px}
 .office .pg article{padding:13px}
@@ -387,3 +385,16 @@
 /* With a mouse, right click reaches the picture so the browser's own «copy image» shows */
 @media(hover:hover) and (pointer:fine){.office .ph>img,.office .zi>img{pointer-events:auto}}
 @media(max-width:720px){.office .ia button{flex:1 1 auto;gap:4px}}
+/* The notes as the report lays them out */
+.office .st.rp{background:var(--sub)}
+.office .st.rp .fb{background:var(--sub)}
+.office .rp .pg{margin:6px auto 0}
+.office .pg article{cursor:pointer}
+.office .pg article.a{border-color:var(--c);box-shadow:0 0 0 1px var(--c)}
+.office .pg .ah{display:flex;align-items:center;gap:10px}
+.office .pg .ah h3,.office .pg .ah input:not([type=checkbox]){flex:1}
+.office .pg .ok{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:600;color:#64748b;white-space:nowrap}
+.office .pg .ok .i{width:15px;height:15px;color:#16a34a}
+/* Over the report's cards: nothing of the page itself, and the cards stay clickable */
+.office.solo{background:none;pointer-events:none}
+.office.solo>*{pointer-events:auto}

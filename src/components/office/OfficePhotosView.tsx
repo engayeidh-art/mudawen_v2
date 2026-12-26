@@ -109,6 +109,25 @@ interface OfficePhotosViewProps {
   onClose: () => void;
   /** Desktop only: go to readiness check and issuance. */
   onOpenPublish?: () => void;
+  /** Opens on the deleted photos. */
+  startInTrash?: boolean;
+  /**
+   * Over the report's cards: only the opened photo, the dialogs, the selection bar and the undo message,
+   * so a photo in the report does all it does here. The cards drive it through `tools`.
+   */
+  solo?: boolean;
+  tools?: React.MutableRefObject<OfficeTools | null>;
+  onSelectPhotos?: (keys: Set<PhotoKey>) => void;
+}
+
+export interface OfficeTools {
+  open: (noteId: string, photoId: string) => void;
+  toggle: (key: PhotoKey) => void;
+  pick: (keys: PhotoKey[]) => void;
+  send: (target: string, keys: PhotoKey[], copy: boolean) => void;
+  remove: (keys: PhotoKey[]) => void;
+  removeNotes: (ids: string[]) => void;
+  copy: (photo: DefectPhoto) => void;
 }
 
 type Status = '' | 'write' | 'pending' | 'approved' | 'trash';
@@ -339,6 +358,10 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   notesLibrary: lib,
   onClose,
   onOpenPublish,
+  startInTrash = false,
+  solo = false,
+  tools,
+  onSelectPhotos,
 }) => {
   const touch = useMemo(isTouch, []);
   const [state, setStateRaw] = useState<OfficeState>(() => ({
@@ -355,7 +378,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   const lastWrite = useRef(0);
 
   const [view, setView] = useState<'photos' | 'report'>('photos');
-  const [f, setF] = useState<Filters>(NO_FILTERS);
+  const [f, setF] = useState<Filters>(startInTrash ? { ...NO_FILTERS, status: 'trash' } : NO_FILTERS);
   const [size, setSizeRaw] = useState<number>(() => {
     const v = Number(localStorage.getItem('mudawen.office.size') ?? 270);
     return SIZES.some(([s]) => s === v) ? v : 270;
@@ -411,13 +434,14 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     return subscribeServerSyncState(upd);
   }, []);
   useEffect(() => {
+    if (solo) return releaseOfficePhotos;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = prev;
       releaseOfficePhotos();
     };
-  }, []);
+  }, [solo]);
   useEffect(() => {
     if (!toast) return;
     const t = window.setTimeout(() => setToast(null), toast.undo ? 4600 : 2600);
@@ -609,8 +633,8 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
       say(`${copy ? 'انتسخت' : 'انتقلت'} ${nPhotos(r.count)} إلى ${numOf(t.id)}. ${noteTitle(t)}`, true);
     return r.targetId;
   };
-  const deletePhotos = () => {
-    const keys = [...photosSel].filter((k) => !isTrashKey(k));
+  const deletePhotos = (list: PhotoKey[] = [...photosSel]) => {
+    const keys = list.filter((k) => !isTrashKey(k));
     if (!keys.length) return;
     commit(removePhotos(live.current, keys));
     setPhotosSel(new Set());
@@ -1086,6 +1110,11 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     const t = e.target as HTMLElement;
     const typing = /INPUT|TEXTAREA|SELECT/.test(t.tagName) && (t as HTMLInputElement).type !== 'checkbox';
     const text = typing ? (t as HTMLInputElement).value : '';
+    if (solo && !w && !mg && !pick) {
+      // The report has its own keys and fields: only what is asked of the photos is taken
+      if (typing || !(photosSel.size || (historySize && e.code === 'KeyZ'))) return;
+      if (!e.ctrlKey && !e.metaKey && e.key !== 'Escape' && e.key !== 'Delete') return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !text) {
       e.preventDefault();
       undoLast();
@@ -1137,7 +1166,6 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
       if (e.key === 'Delete' && !typing) deleteOpen();
       return;
     }
-    if (view === 'report') return;
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && act) {
       e.preventDefault();
       (document.activeElement as HTMLElement | null)?.blur();
@@ -1195,6 +1223,29 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   }, [w, wPhoto]);
   // Phone: pull the panel up over the photo, or back down
   const pull = useRef<number | null>(null);
+
+  if (tools)
+    tools.current = {
+      open: (noteId, photoId) => look(noteId, photoId, { write: false }),
+      toggle: (key) => setPhotosSel((x) => toggleSet(x, key)),
+      pick: (keys) => setPick({ keys, copy: false, q: '' }),
+      send: moveTo,
+      remove: deletePhotos,
+      removeNotes: (ids) => {
+        commit(removeNotes(live.current, ids));
+        say(`انحذف: ${nNotes(ids.length)}`, true);
+      },
+      copy: copyPhoto,
+    };
+  useEffect(() => onSelectPhotos?.(photosSel), [photosSel, onSelectPhotos]);
+  useEffect(() => {
+    // Photos that left their note, from here or from the cards, are no longer selected
+    if (solo) setPhotosSel((x) => {
+      const left = [...x].filter((k) => photosOf(splitKey(k)[0]).some((p) => p.id === splitKey(k)[1]));
+      return left.length === x.size ? x : new Set(left);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [solo, notes]);
 
   // ---------- Shared pieces ----------
   const tabsRow = (cur: PickerTab | '', onPick: (t: PickerTab) => void) => (
@@ -1403,10 +1454,107 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     </section>
   );
 
+  // ---------- The notes as the report lays them out: same taps, selection, drag and panel ----------
+  const preview = view === 'report' && !inTrash && (() => {
+    const written = visible.filter((n) => !isUnwritten(n));
+    const groups = new Map<string, DefectItem[]>();
+    written.forEach((n) => {
+      const k = noteComponent(n) || PICKER_TAB_META[noteTab(n)].label;
+      groups.set(k, [...(groups.get(k) || []), n]);
+    });
+    const left = visible.length - written.length;
+    return (
+      <div className="pg">
+        <div className="tp">
+          <div>
+            <h2>{report.title}</h2>
+            <p>معاينة سريعة للملاحظات</p>
+          </div>
+          <p>
+            {nNotes(written.length)}
+            {left ? ` · باقي ${left} تحتاج كتابة` : ''}
+          </p>
+        </div>
+        {[...groups.entries()].map(([g, list]) => (
+          <React.Fragment key={g}>
+            <h2 className={`sc ${TAB_CLASS[noteTab(list[0])]}`}>{g}</h2>
+            {list.map((n) => (
+              <article
+                key={n.id}
+                data-n={n.id}
+                data-line={n.id}
+                className={act === n.id || drop === n.id ? `a ${TAB_CLASS[noteTab(n)]}` : ''}
+              >
+                <div className="ah">
+                  <input
+                    type="checkbox"
+                    checked={notesSel.has(n.id)}
+                    data-check={n.id}
+                    readOnly
+                    aria-label={`تحديد الملاحظة ${nums.get(n.id)}`}
+                  />
+                  {editing === n.id ? (
+                    <input
+                      autoFocus
+                      defaultValue={n.title}
+                      aria-label="عنوان الملاحظة"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') e.currentTarget.value = n.title;
+                        if (e.key === 'Escape' || e.key === 'Enter') e.currentTarget.blur();
+                        e.stopPropagation();
+                      }}
+                      onBlur={(e) => onEdit(n.id, e.currentTarget.value.trim())}
+                    />
+                  ) : (
+                    <h3>
+                      {nums.get(n.id)}. {n.title}
+                    </h3>
+                  )}
+                  {n.approved && (
+                    <span className="ok">
+                      <Check className="i" aria-hidden="true" />
+                      معتمدة
+                    </span>
+                  )}
+                </div>
+                <p>
+                  الموقع: {defectLocationLabel(n)} · {getDefectFindingType(n)} · {getDefectActionType(n)}
+                </p>
+                {n.description && <p>{n.description}</p>}
+                {n.recommendation && (
+                  <p>
+                    <b>التوصية:</b> {n.recommendation}
+                  </p>
+                )}
+                {n.sbcCode && <p>المرجع: {n.sbcCode}</p>}
+                <div className="g">
+                  {getDefectPhotos(n).map((p) => (
+                    <StreamPhoto
+                      key={p.id || p.url}
+                      photo={p}
+                      noteId={n.id}
+                      num={nums.get(n.id) || 0}
+                      size={136}
+                      on={photosSel.has(photoKey(n.id, p.id))}
+                      shared=""
+                      touch={touch}
+                      workspaceId={workspace.id}
+                      reportId={report.id}
+                    />
+                  ))}
+                </div>
+              </article>
+            ))}
+          </React.Fragment>
+        ))}
+      </div>
+    );
+  })();
+
   const main = (
     <main
       ref={stream}
-      className={`st s${px}${photosSel.size ? ' sl' : ''}${f.status === 'approved' ? ' okd' : ''}`}
+      className={`st s${px}${view === 'report' ? ' rp' : ''}${photosSel.size ? ' sl' : ''}${f.status === 'approved' ? ' okd' : ''}`}
       onClick={onStreamClick}
       onDoubleClick={onStreamDouble}
       onPointerDown={onStreamDown}
@@ -1467,7 +1615,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
               فلاتر{filterCount ? ` (${filterCount})` : ''}
             </button>
           </div>
-          {visible.map((n) => {
+          {view === 'report' ? preview : visible.map((n) => {
             const badge: Record<string, string> = {};
             getDefectPhotos(n).forEach((p) => {
               const at = sharedBadges.get(p.id) || [];
@@ -1735,7 +1883,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   // ---------- Selection bar ----------
   /** Selected notes that are all approved can only go back to waiting. */
   const allApproved = notesSel.size > 0 && notes.every((n) => !notesSel.has(n.id) || n.approved);
-  const bar = !w && !drag && view === 'photos' && (photosSel.size > 0 || notesSel.size > 0) && (
+  const bar = !w && !drag && (photosSel.size > 0 || notesSel.size > 0) && (
     <div className="bar">
       {photosSel.size > 0 ? (
         <>
@@ -1761,7 +1909,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
             </button>
           )}
           {!inTrash && (
-            <button type="button" className="d" onClick={deletePhotos}>
+            <button type="button" className="d" onClick={() => deletePhotos()}>
               <Trash2 className="i" aria-hidden="true" />
               حذف
             </button>
@@ -2198,136 +2346,79 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     </div>
   );
 
-  // ---------- Quick look at the report ----------
-  const preview = view === 'report' && (() => {
-    const written = notes.filter((n) => !isUnwritten(n));
-    const groups = new Map<string, DefectItem[]>();
-    written.forEach((n) => {
-      const k = noteComponent(n) || PICKER_TAB_META[noteTab(n)].label;
-      groups.set(k, [...(groups.get(k) || []), n]);
-    });
-    const left = notes.length - written.length;
-    let k = 0;
-    return (
-      <div className="o-rp">
-        <div className="pg">
-          <div className="tp">
-            <div>
-              <h2>{report.title}</h2>
-              <p>معاينة سريعة للملاحظات</p>
-            </div>
-            <p>
-              {nNotes(written.length)}
-              {left ? ` · باقي ${left} تحتاج كتابة` : ''}
-            </p>
-          </div>
-          {[...groups.entries()].map(([g, list]) => (
-            <React.Fragment key={g}>
-              <h2 className={`sc ${TAB_CLASS[noteTab(list[0])]}`}>{g}</h2>
-              {list.map((n) => (
-                <article key={n.id}>
-                  <h3>
-                    {(k += 1)}. {n.title}
-                  </h3>
-                  <p>
-                    الموقع: {defectLocationLabel(n)} · {getDefectFindingType(n)} · {getDefectActionType(n)}
-                  </p>
-                  {n.description && <p>{n.description}</p>}
-                  {n.recommendation && (
-                    <p>
-                      <b>التوصية:</b> {n.recommendation}
-                    </p>
-                  )}
-                  {n.sbcCode && <p>المرجع: {n.sbcCode}</p>}
-                  <div className="g">
-                    {getDefectPhotos(n).map((p) => (
-                      <div key={p.id} className="ph" style={{ '--r': knownRatio(p) } as React.CSSProperties}>
-                        <OfficeImage photo={p} workspaceId={workspace.id} reportId={report.id} />
-                      </div>
-                    ))}
-                  </div>
-                </article>
-              ))}
-            </React.Fragment>
-          ))}
-        </div>
-      </div>
-    );
-  })();
-
   return createPortal(
     <div
-      className={`office${drag ? ' dr' : ''}${sheet ? ' op1' : ''}`}
+      className={`office${solo ? ' solo' : ''}${drag ? ' dr' : ''}${sheet ? ' op1' : ''}`}
       onDragStart={onDragStart}
       onDragOver={onDragOver}
       onDrop={onDrop}
     >
-      <header>
-        <button type="button" className="rt" onClick={onClose} aria-label="رجوع">
-          <ArrowRight className="i" aria-hidden="true" />
-        </button>
-        <div className="me">
-          <svg viewBox="0 0 512 512" aria-hidden="true">
-            <rect width="512" height="512" rx="112" fill="#0F5C4D" />
-            <path d="M168 336V176h44l44 86 44-86h44v160h-34V238l-38 72h-32l-38-72v98h-34z" fill="#fff" />
-            <circle cx="348" cy="148" r="16" fill="#D1FAE5" />
-          </svg>
-          <div>
-            <h1>{report.title}</h1>
-            <small>
-              {saving ? 'جاري الحفظ' : 'محفوظ'} · {nNotes(notes.length)} · معتمدة {approvedCount}
-            </small>
-          </div>
-        </div>
-        {view === 'photos' && (
-          <div className="sg o-sz" role="group" aria-label="حجم الصور">
-            {SIZES.map(([s, l]) => (
-              <button key={s} type="button" aria-pressed={size === s} onClick={() => setSize(s)}>
-                {l}
+      {!solo && (
+        <>
+          <header>
+            <button type="button" className="rt" onClick={onClose} aria-label="رجوع">
+              <ArrowRight className="i" aria-hidden="true" />
+            </button>
+            <div className="me">
+              <svg viewBox="0 0 512 512" aria-hidden="true">
+                <rect width="512" height="512" rx="112" fill="#0F5C4D" />
+                <path d="M168 336V176h44l44 86 44-86h44v160h-34V238l-38 72h-32l-38-72v98h-34z" fill="#fff" />
+                <circle cx="348" cy="148" r="16" fill="#D1FAE5" />
+              </svg>
+              <div>
+                <h1>{report.title}</h1>
+                <small>
+                  {saving ? 'جاري الحفظ' : 'محفوظ'} · {nNotes(notes.length)} · معتمدة {approvedCount}
+                </small>
+              </div>
+            </div>
+            {view === 'photos' && (
+              <div className="sg o-sz" role="group" aria-label="حجم الصور">
+                {SIZES.map(([s, l]) => (
+                  <button key={s} type="button" aria-pressed={size === s} onClick={() => setSize(s)}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              className="o-un"
+              aria-label="تراجع"
+              disabled={!historySize}
+              style={{ opacity: historySize ? 1 : 0.4 }}
+              onClick={() => undoLast()}
+            >
+              <Undo2 className="i" aria-hidden="true" />
+              <span>تراجع</span>
+            </button>
+            <div className="sg o-vw">
+              <button type="button" aria-label="الصور" aria-pressed={view === 'photos'} onClick={() => setView('photos')}>
+                <Images className="i" aria-hidden="true" />
+                <span>الصور</span>
               </button>
-            ))}
+              <button type="button" aria-label="التقرير" aria-pressed={view === 'report'} onClick={() => setView('report')}>
+                <FileText className="i" aria-hidden="true" />
+                <span>التقرير</span>
+              </button>
+            </div>
+            {view === 'report' && onOpenPublish && (
+              <button type="button" className="go" onClick={onOpenPublish}>
+                <Send className="i" aria-hidden="true" />
+                فحص الجاهزية والإصدار
+              </button>
+            )}
+          </header>
+          <div className="o-pr">
+            <i style={{ width: `${(100 * approvedCount) / (notes.length || 1)}%` }} />
           </div>
-        )}
-        <button
-          type="button"
-          className="o-un"
-          aria-label="تراجع"
-          disabled={!historySize}
-          style={{ opacity: historySize ? 1 : 0.4 }}
-          onClick={() => undoLast()}
-        >
-          <Undo2 className="i" aria-hidden="true" />
-          <span>تراجع</span>
-        </button>
-        <div className="sg o-vw">
-          <button type="button" aria-label="الصور" aria-pressed={view === 'photos'} onClick={() => setView('photos')}>
-            <Images className="i" aria-hidden="true" />
-            <span>الصور</span>
-          </button>
-          <button type="button" aria-label="التقرير" aria-pressed={view === 'report'} onClick={() => setView('report')}>
-            <FileText className="i" aria-hidden="true" />
-            <span>التقرير</span>
-          </button>
-        </div>
-        {view === 'report' && onOpenPublish && (
-          <button type="button" className="go" onClick={onOpenPublish}>
-            <Send className="i" aria-hidden="true" />
-            فحص الجاهزية والإصدار
-          </button>
-        )}
-      </header>
-      <div className="o-pr">
-        <i style={{ width: `${(100 * approvedCount) / (notes.length || 1)}%` }} />
-      </div>
-      {view === 'photos' ? (
-        <div className="o-app">
-          {sidebar}
-          {main}
-          <aside className={`pn${sheet === 'note' ? ' op' : ''}${lit ? ' lit' : ''}`}>{details}</aside>
-          <div className="o-bk" onClick={() => setSheet('')} />
-        </div>
-      ) : (
-        preview
+          <div className="o-app">
+            {sidebar}
+            {main}
+            <aside className={`pn${sheet === 'note' ? ' op' : ''}${lit ? ' lit' : ''}`}>{details}</aside>
+            <div className="o-bk" onClick={() => setSheet('')} />
+          </div>
+        </>
       )}
       {bar}
       {viewer}

@@ -6,6 +6,7 @@ import {
   BrickWall,
   Building2,
   Cable,
+  Car,
   CircleDot,
   Cylinder,
   DoorOpen,
@@ -19,8 +20,12 @@ import {
   PanelTop,
   Plug,
   ShieldCheck,
+  Sprout,
   TrendingUp,
+  Umbrella,
+  Warehouse,
   Wifi,
+  Wind,
   LucideIcon,
   Tag,
 } from 'lucide-react';
@@ -48,6 +53,14 @@ const COMPONENT_ICONS: Record<string, LucideIcon> = {
   'التيار الخفيف': Wifi,
   التكييف: AirVent,
   الشفاط: Fan,
+  'العدادات والتأريض': Gauge,
+  'باب الكراج': Warehouse,
+  'موقف السيارة': Car,
+  'منطقة الزراعة': Sprout,
+  'البيارة وغرف التفتيش': CircleDot,
+  'سترة السطح': BrickWall,
+  'مواسير السطح والتهوية': Wind,
+  'مظلة السطح وسلمه': Umbrella,
 };
 
 /** Icon of a library component on the picker tiles. */
