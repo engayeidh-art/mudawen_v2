@@ -230,6 +230,33 @@ export function buildRecordedNotes(defects: DefectItem[], library: NotesLibraryD
   return Array.from(map.values());
 }
 
+/** Item names used before the current library, still found in files exported from older reports. */
+const OLD_ITEM_NAMES: Record<string, string | ((title: string) => string)> = {
+  'الأرضيات والوزرات': 'الأرضيات',
+  'البلاط (أرضيات وجدران)': (title) => (title.includes('ارضي') ? 'الأرضيات' : 'الجدران'),
+  'أرضيات الفناء': 'الأرضيات',
+  'أرضية السطح': 'الأرضيات',
+  'الجدران والدهانات': 'الجدران',
+  الأسوار: 'الواجهات',
+  'النوافذ والجلسات': 'النوافذ',
+  'البوابات وباب الكراج': 'الأبواب',
+  'باب السطح': 'الأبواب',
+  'المرحاض والشطاف': 'الأدوات الصحية',
+  'الدش وحوض الاستحمام': 'الأدوات الصحية',
+  'المغسلة وخلاطها': 'الأدوات الصحية',
+  'التغذية والمحابس': 'شبكة المياه والتغذية',
+  السخان: 'السخانات',
+  'الخزان الأرضي': 'الخزانات',
+  'الخزان العلوي': 'الخزانات',
+  'غرف التفتيش (المناهل)': 'الصفايات',
+  'الأفياش والمفاتيح': 'المفاتيح والأفياش',
+  'لوحة التوزيع والقواطع': 'لوحات التوزيع',
+  'التمديدات والتيار الخفيف': (title) =>
+    /تلفزيون|شبكه|انتركم|اتصال/.test(title) ? 'التيار الخفيف' : 'الأسلاك والتمديدات',
+  'دواليب المطبخ': 'الدواليب',
+  'رخام المطبخ': 'الدواليب',
+};
+
 /**
  * The library as the field engineer sees it while a client project is linked: the project's notes
  * sit under their own item among the ready notes, marked `fromProject`. A note whose title is already
@@ -241,6 +268,7 @@ export function mergeProjectNotes(
 ): { library: NotesLibraryData; rest: ReuseNote[] } {
   const past = buildPastNotes(project);
   if (past.length === 0) return { library, rest: [] };
+  const has = (c: string) => library.components.some((x) => x.component === c);
   const seen = new Set(library.components.flatMap((c) => c.findings.map((f) => normalizeArabicSearch(f.title))));
   const known = new Map(library.components.map((c) => [normalizeArabicSearch(c.component), c.component]));
   const added = new Map<string, LibraryFindingItem[]>();
@@ -249,7 +277,9 @@ export function mergeProjectNotes(
     const title = normalizeArabicSearch(note.finding.title);
     if (seen.has(title)) continue;
     seen.add(title);
-    const component = known.get(normalizeArabicSearch(note.component));
+    const old = OLD_ITEM_NAMES[note.component.trim()];
+    const current = typeof old === 'function' ? old(title) : old;
+    const component = known.get(normalizeArabicSearch(note.component)) || (current && has(current) ? current : undefined);
     if (!component) rest.push(note);
     else added.set(component, [...(added.get(component) || []), { ...note.finding, fromProject: true }]);
   }

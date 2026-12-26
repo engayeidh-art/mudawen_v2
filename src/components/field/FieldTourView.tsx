@@ -718,8 +718,8 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     writeGuide(report.id, next);
   };
   const guideSteps = useMemo(
-    () => buildGuideSteps(notesLibrary, activeRoomSpaceType, Boolean(report.noRooms)),
-    [notesLibrary, activeRoomSpaceType, report.noRooms]
+    () => buildGuideSteps(notesLibrary, activeRoomName, activeRoomSpaceType, Boolean(report.noRooms)),
+    [notesLibrary, activeRoomName, activeRoomSpaceType, report.noRooms]
   );
   const guideDone = Math.min(guideState.done[activeRoomKey] || 0, guideSteps.length);
   const setGuideDone = (done: number) =>

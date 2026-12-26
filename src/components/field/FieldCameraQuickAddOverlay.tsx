@@ -15,7 +15,6 @@ import {
   SHORT_LABEL_MAX,
   findingLabel,
   getFieldPickerGroups,
-  getFindingsForComponent,
   getTabFindings,
   sectionForTab,
   normalizeSection,
@@ -456,9 +455,10 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
 
         {guideStep && !showSuggestions &&
           guideStep.components.map((comp) => {
-            const items = getFindingsForComponent(notesLibrary, comp).map((finding, idx) => ({ finding, idx }));
-            const wide = (f: LibraryFindingItem) => items.length <= 3 || findingLabel(f).length > SHORT_LABEL_MAX;
-            items.sort((a, b) => Number(wide(a.finding)) - Number(wide(b.finding)) || a.idx - b.idx);
+            const all = guideStep.notes[comp] || [];
+            const wide = (f: LibraryFindingItem) => all.length <= 3 || findingLabel(f).length > SHORT_LABEL_MAX;
+            // Short ones pair up in two columns first; the stop's own order holds inside each group
+            const items = [...all].sort((a, b) => Number(wide(a.finding)) - Number(wide(b.finding)));
             return (
               <div key={comp} className="space-y-2">
                 {guideStep.components.length > 1 && (
