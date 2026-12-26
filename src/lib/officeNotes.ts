@@ -446,14 +446,23 @@ export function sameTitleGroups(notes: DefectItem[]): DefectItem[][] {
   );
 }
 
+/** What the merged note starts with: every different text once, and the highest action. */
+export function sameTitleTexts(list: DefectItem[]): { description: string; recommendation: string; actionType: ActionType } {
+  const texts = (k: 'description' | 'recommendation') =>
+    [...new Set(list.map((n) => (n[k] || '').trim()).filter(Boolean))].join('\n').slice(0, k === 'description' ? 2000 : 1500);
+  const actions = list.map((n) => normalizeActionType(n.actionType, n.severity));
+  return {
+    description: texts('description'),
+    recommendation: texts('recommendation'),
+    actionType: (['طارئ', 'لازم', 'تكميلي'] as ActionType[]).find((a) => actions.includes(a)) || actions[0],
+  };
+}
+
 /** One note for all of them, with every place, photo and different text kept. */
 export function mergeSameTitle(s: OfficeState, ids: string[], lib: NotesLibraryData): OfficeState {
   const list = s.notes.filter((n) => ids.includes(n.id));
   if (list.length < 2) return s;
-  const texts = (k: 'description' | 'recommendation') =>
-    [...new Set(list.map((n) => (n[k] || '').trim()).filter(Boolean))].join('\n').slice(0, k === 'description' ? 2000 : 1500);
   const main = list[0];
-  const actions = list.map((n) => normalizeActionType(n.actionType, n.severity));
   return mergeNotes(
     s,
     ids,
@@ -462,9 +471,7 @@ export function mergeSameTitle(s: OfficeState, ids: string[], lib: NotesLibraryD
       title: main.title,
       component: noteComponent(main),
       findingType: normalizeFindingType(main.findingType),
-      actionType: (['طارئ', 'لازم', 'تكميلي'] as ActionType[]).find((a) => actions.includes(a)) || actions[0],
-      description: texts('description'),
-      recommendation: texts('recommendation'),
+      ...sameTitleTexts(list),
       hidden: list.flatMap((n) => n.hiddenLocations || []),
       approve: list.every((n) => n.approved),
     },

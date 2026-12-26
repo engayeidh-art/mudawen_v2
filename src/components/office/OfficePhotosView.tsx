@@ -80,6 +80,7 @@ import {
   TitleHit,
   mergeSameTitle,
   sameTitleGroups,
+  sameTitleTexts,
   suggestTitles,
 } from '../../lib/officeNotes';
 import {
@@ -423,6 +424,8 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   const [pick, setPick] = useState<{ keys: PhotoKey[]; copy: boolean; q: string } | null>(null);
   const [mg, setMg] = useState<MergeDraft | null>(null);
   const [dups, setDups] = useState(false);
+  /** The repeated names still to go through, one merge page after another; `of` is how many there were. */
+  const [queue, setQueue] = useState<{ ids: string[][]; of: number } | null>(null);
   const [drag, setDrag] = useState<PhotoKey[] | null>(null);
   const [drop, setDrop] = useState('');
   const [sheet, setSheet] = useState<'' | 'note' | 'filters'>('');
@@ -668,14 +671,45 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
       approve: false,
     });
   };
+  /** The merge page of one repeated name, starting with every different text and the highest action. */
+  const openGroup = (ids: string[]) => {
+    const list = ids.map((id) => byId(id)!).filter(Boolean);
+    if (list.length < 2) return;
+    const joined = sameTitleTexts(list);
+    setMg({
+      ids: list.map((n) => n.id),
+      main: list[0].id,
+      title: list[0].title,
+      component: noteComponent(list[0]),
+      findingType: getDefectFindingType(list[0]),
+      ...joined,
+      hidden: list.flatMap((n) => n.hiddenLocations || []),
+      approve: false,
+    });
+  };
+  const openQueue = (ids: string[][], of = ids.length) => {
+    if (!ids.length) {
+      setQueue(null);
+      setMg(null);
+      return;
+    }
+    setQueue({ ids, of });
+    openGroup(ids[0]);
+  };
+  const closeMerge = () => {
+    setMg(null);
+    setQueue(null);
+  };
   const saveMerge = (approveIt: boolean) => {
     if (!mg || !mg.title.trim()) return;
     commit(mergeNotes(live.current, mg.ids, mg.main, { ...mg, approve: approveIt }, lib));
     const n = byId(mg.main);
-    setMg(null);
     setNotesSel(new Set());
+    if (queue) openQueue(queue.ids.slice(1), queue.of);
+    else setMg(null);
     if (n) {
       say(`تم دمج ${nNotes(mg.ids.length)} · ${defectLocationLabel(n)}`, true);
+      if (dups) return; // back to the list of repeated names, or on to the next one
       activate(n.id, false);
       scrollToNote(n.id);
     }
@@ -980,13 +1014,14 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     if (t) say(`تم إنشاء ${numOf(t.id)}. ${noteTitle(t)}`, true);
     if (was && !copy) openAfter(was, false);
   };
-  const mergeGroups = (list: DefectItem[][]) => {
+  /** The rest of the queue without opening each one. */
+  const mergeRest = () => {
+    if (!queue) return;
     let next = live.current;
-    for (const g of list) next = mergeSameTitle(next, g.map((n) => n.id), lib);
+    for (const ids of queue.ids) next = mergeSameTitle(next, ids, lib);
     commit(next);
-    setNotesSel(new Set());
-    if (list.length === groups.length) setDups(false);
-    say(`تم دمج ${nNotes(list.reduce((a, g) => a + g.length, 0))} في ${nNotes(list.length)}`, true);
+    say(`تم دمج ${nNotes(queue.ids.flat().length)} في ${nNotes(queue.ids.length)}`, true);
+    closeMerge();
   };
 
   // ---------- Pointer: taps, long press, drag ----------
@@ -1169,8 +1204,9 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     }
     if (mg || pick || dups) {
       if (e.key === 'Escape') {
-        setDups(false);
-        setMg(null);
+        // The merge page closes first, back to the list it was opened from
+        if (mg) closeMerge();
+        else setDups(false);
         setPick(null);
       }
       return;
@@ -2358,7 +2394,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     </div>
   );
 
-  const dupDialog = dups && groups.length > 0 && (
+  const dupDialog = dups && !mg && groups.length > 0 && (
     <div className="back" onClick={(e) => e.target === e.currentTarget && setDups(false)}>
       <div className="dlg o-pk" role="dialog" aria-modal="true">
         <h2>ملاحظات متكررة الاسم</h2>
@@ -2371,7 +2407,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
                 {noteTitle(g[0])}
                 <small className="mu">{[...new Set(g.map(defectLocationLabel))].join('، ')}</small>
               </span>
-              <button type="button" onClick={() => mergeGroups([g])}>
+              <button type="button" onClick={() => openGroup(g.map((n) => n.id))}>
                 دمج
               </button>
             </div>
@@ -2381,7 +2417,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
           <button type="button" onClick={() => setDups(false)}>
             إغلاق
           </button>
-          <button type="button" className="go" onClick={() => mergeGroups(groups)}>
+          <button type="button" className="go" onClick={() => openQueue(groups.map((g) => g.map((n) => n.id)))}>
             <Merge className="i" aria-hidden="true" />
             دمج الكل ({groups.length})
           </button>
@@ -2399,7 +2435,12 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
       <div className="dlg o-ad" role="dialog" aria-modal="true">
         <div className="mw">
           <div>
-            <h2>دمج {nNotes(mergeList.length)}</h2>
+            <h2>
+              دمج {nNotes(mergeList.length)}
+              {queue && queue.of > 1 && (
+                <small className="mu"> · {queue.of - queue.ids.length + 1} من {queue.of}</small>
+              )}
+            </h2>
             <b>اختر الرئيسية</b>
             {mergeList.map((n) => (
               <button key={n.id} type="button" className="mc" aria-pressed={mg.main === n.id} onClick={() => openMerge(n.id)}>
@@ -2495,9 +2536,19 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
           </div>
         </div>
         <div className="rw">
-          <button type="button" onClick={() => setMg(null)}>
-            إلغاء
+          <button type="button" onClick={closeMerge}>
+            {dups ? 'رجوع إلى القائمة' : 'إلغاء'}
           </button>
+          {queue && queue.ids.length > 1 && (
+            <>
+              <button type="button" onClick={() => openQueue(queue.ids.slice(1), queue.of)}>
+                تخطي
+              </button>
+              <button type="button" onClick={mergeRest}>
+                دمج الباقي مباشرة ({queue.ids.length})
+              </button>
+            </>
+          )}
           <button type="button" className="go" disabled={!mg.title.trim()} onClick={() => saveMerge(false)}>
             حفظ
           </button>

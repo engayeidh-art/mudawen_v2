@@ -10,6 +10,7 @@ export const PHOTO_SIZES: Record<PhotoSize, { label: string; min: number; rows: 
 };
 const GAP = 8;
 const BOX = 400; // the note's fields need this much width
+const BOX_H = 400; // and this much height
 const KEY = 'mudawen.card.photo';
 export const readPhotoSize = (): PhotoSize => {
   try {
@@ -28,41 +29,34 @@ export const savePhotoSize = (v: PhotoSize) => {
 
 /**
  * The open card: one grid of equal photo cells, and the note's fields as a box over several of them.
- * Photos fill the rest of the box's rows, then go on below it, so no part of the card stays empty.
+ * The box has one size in every card, whatever its text or number of photos; more photos go on below it.
  */
 export const NotePhotoGrid: React.FC<{
   size: PhotoSize;
-  /** Cells to place, photos and «إضافة صور». */
-  count: number;
   note: React.ReactNode;
   children: React.ReactNode;
-}> = ({ size, count, note, children }) => {
+}> = ({ size, note, children }) => {
   const root = useRef<HTMLDivElement | null>(null);
-  const box = useRef<HTMLDivElement | null>(null);
-  const [dim, setDim] = useState({ w: 0, h: 0 });
+  const [w, setW] = useState(0);
 
   useLayoutEffect(() => {
-    const read = () => {
-      const w = root.current?.clientWidth || 0;
-      const h = box.current?.offsetHeight || 0;
-      setDim((d) => (d.w === w && d.h === h ? d : { w, h }));
-    };
+    const el = root.current;
+    if (!el) return;
+    const read = () => setW(el.clientWidth);
     read();
     const ro = new ResizeObserver(read);
-    if (root.current) ro.observe(root.current);
-    if (box.current) ro.observe(box.current);
+    ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
   const { min, rows } = PHOTO_SIZES[size];
-  const cols = Math.max(1, Math.floor((dim.w + GAP) / (min + GAP)));
-  const colW = (dim.w - (cols - 1) * GAP) / cols;
+  const cols = Math.max(1, Math.floor((w + GAP) / (min + GAP)));
+  const colW = (w - (cols - 1) * GAP) / cols;
   const rowH = Math.round(colW * 1.2);
-  const need = Math.min(cols, Math.ceil((BOX + GAP) / (colW + GAP)));
-  // Few photos leave the box more width instead of leaving holes beside it
-  const beside = Math.min(cols - need, Math.ceil(count / rows));
-  const span = Math.max(1, cols - beside);
-  const tall = Math.max(1, Math.ceil((dim.h + GAP) / (rowH + GAP)));
+  const need = Math.ceil((BOX + GAP) / (colW + GAP));
+  const span = need < cols ? Math.max(need, Math.ceil(cols / 2)) : cols;
+  const beside = span < cols;
+  const tall = Math.max(rows, Math.ceil((BOX_H + GAP) / (rowH + GAP)));
 
   return (
     <div
@@ -71,18 +65,16 @@ export const NotePhotoGrid: React.FC<{
       style={{
         gap: GAP,
         gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-        gridAutoRows: beside > 0 ? rowH : undefined,
+        gridAutoRows: beside ? rowH : undefined,
       }}
     >
       <div
-        className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]"
-        style={{ gridColumn: `1 / span ${span}`, gridRow: beside > 0 ? `span ${tall}` : undefined }}
+        className="p-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] overflow-y-auto"
+        style={{ gridColumn: `1 / span ${span}`, gridRow: beside ? `span ${tall}` : undefined, minHeight: beside ? undefined : BOX_H }}
       >
-        <div ref={box} className="@container p-3">
-          {note}
-        </div>
+        {note}
       </div>
-      {React.Children.map(children, (c) => c && <div style={beside > 0 ? undefined : { height: rowH }}>{c}</div>)}
+      {React.Children.map(children, (c) => c && <div style={beside ? undefined : { height: rowH }}>{c}</div>)}
     </div>
   );
 };
