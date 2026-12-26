@@ -1406,7 +1406,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   const main = (
     <main
       ref={stream}
-      className={`st s${px}${photosSel.size ? ' sl' : ''}`}
+      className={`st s${px}${photosSel.size ? ' sl' : ''}${f.status === 'approved' ? ' okd' : ''}`}
       onClick={onStreamClick}
       onDoubleClick={onStreamDouble}
       onPointerDown={onStreamDown}
@@ -1733,6 +1733,8 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   );
 
   // ---------- Selection bar ----------
+  /** Selected notes that are all approved can only go back to waiting. */
+  const allApproved = notesSel.size > 0 && notes.every((n) => !notesSel.has(n.id) || n.approved);
   const bar = !w && !drag && view === 'photos' && (photosSel.size > 0 || notesSel.size > 0) && (
     <div className="bar">
       {photosSel.size > 0 ? (
@@ -1774,24 +1776,43 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
               دمج في وحدة
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => {
-              const cur = live.current;
-              const ok = cur.notes.filter((n) => notesSel.has(n.id) && !isUnwritten(n));
-              const skipped = notesSel.size - ok.length;
-              const at = new Date().toISOString();
-              commit({
-                ...cur,
-                notes: cur.notes.map((n) => (ok.includes(n) && !n.approved ? { ...n, approved: true, approvedAt: at } : n)),
-              });
-              setNotesSel(new Set());
-              say(`اعتمدت ${ok.length}${skipped ? `، و${skipped} تحتاج كتابة أول` : ''}`, ok.length > 0);
-            }}
-          >
-            <Check className="i" aria-hidden="true" />
-            اعتماد
-          </button>
+          {allApproved ? (
+            <button
+              type="button"
+              onClick={() => {
+                const cur = live.current;
+                const ids = new Set(notesSel);
+                commit({
+                  ...cur,
+                  notes: cur.notes.map((n) => (ids.has(n.id) && n.approved ? { ...n, approved: false, approvedAt: '' } : n)),
+                });
+                setNotesSel(new Set());
+                say(`رجعت للانتظار: ${nNotes(ids.size)}`, true);
+              }}
+            >
+              <Undo2 className="i" aria-hidden="true" />
+              إلغاء الاعتماد
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                const cur = live.current;
+                const ok = cur.notes.filter((n) => notesSel.has(n.id) && !isUnwritten(n));
+                const skipped = notesSel.size - ok.length;
+                const at = new Date().toISOString();
+                commit({
+                  ...cur,
+                  notes: cur.notes.map((n) => (ok.includes(n) && !n.approved ? { ...n, approved: true, approvedAt: at } : n)),
+                });
+                setNotesSel(new Set());
+                say(`اعتمدت ${ok.length}${skipped ? `، و${skipped} تحتاج كتابة أول` : ''}`, ok.length > 0);
+              }}
+            >
+              <Check className="i" aria-hidden="true" />
+              اعتماد
+            </button>
+          )}
           <button
             type="button"
             className="d"
