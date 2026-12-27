@@ -5,6 +5,7 @@ import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { RESOLUTION_META } from '../data/sbcCatalog';
 import { defectLocations } from './defectLocations';
+import { getReportFontCss, loadReportFonts } from './reportFonts';
 import { BuiltReportDocument, sanitizeZipSegment } from './reportDocumentBuilder';
 
 async function waitForImagesInContainer(container: HTMLElement): Promise<void> {
@@ -44,6 +45,7 @@ export async function exportReportPagesToPdf(
   fileName: string,
   onProgress?: (currentPage: number, totalPages: number) => void
 ): Promise<void> {
+  const [fontEmbedCSS] = await Promise.all([getReportFontCss(), loadReportFonts()]);
   await waitForImagesInContainer(containerEl);
 
   const pageNodes = Array.from(containerEl.querySelectorAll<HTMLElement>('[data-pdf-page="true"]'));
@@ -59,24 +61,29 @@ export async function exportReportPagesToPdf(
   });
 
   const total = pageNodes.length;
+  const isSafari = /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent) || /iP(hone|ad|od)/.test(navigator.userAgent);
   for (let i = 0; i < total; i += 1) {
     if (onProgress) onProgress(i + 1, total);
     const node = pageNodes[i];
 
     // Temporarily ensure crisp rendering without scale transforms or drop shadows
-    const imgData = await toJpeg(node, {
+    const options = {
       width: 794,
       height: 1123,
       pixelRatio: 2,
       quality: 0.9,
       backgroundColor: '#FFFFFF',
       cacheBust: false,
+      fontEmbedCSS,
       style: {
         transform: 'none',
         boxShadow: 'none',
         margin: '0',
       },
-    });
+    };
+    // Safari draws the first copy before its fonts and photos are ready; the second one is complete
+    if (isSafari) await toJpeg(node, options);
+    const imgData = await toJpeg(node, options);
 
     if (i > 0) {
       pdf.addPage('a4', 'portrait');

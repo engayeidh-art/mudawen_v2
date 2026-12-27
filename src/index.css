@@ -1,10 +1,11 @@
 @import "tailwindcss";
+@import "./fonts.css";
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-display: "Readex Pro", "IBM Plex Sans Arabic", system-ui, sans-serif;
   --font-sans: "IBM Plex Sans Arabic", system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --font-mono: "IBM Plex Mono", "IBM Plex Sans Arabic", ui-monospace, monospace;
   --color-atelier-bg: #F8F9FA;
   --color-atelier-surface: #FFFFFF;
   --color-atelier-subtle: #F1F4F6;

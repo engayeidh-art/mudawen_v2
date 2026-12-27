@@ -140,10 +140,10 @@ const PageFrame: React.FC<{
     >
       {!isCover && (
         <header className="h-[52px] px-[40px] border-b border-[#E2E8F0] flex items-center justify-between gap-3 shrink-0 bg-[#FFFFFF]">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1 whitespace-nowrap">
             <span className="text-[11px] font-bold tracking-wide text-[#0F5C4D] shrink-0">مدوّن</span>
             <span className="text-[#CBD5E1] shrink-0">|</span>
-            <span className={`font-semibold text-[#334155] break-words ${headerSizeClass}`}>
+            <span className={`min-w-0 flex-1 truncate pb-[3px] -mb-[3px] font-semibold text-[#334155] ${headerSizeClass}`}>
               {resolvedHeaderText}
             </span>
           </div>
@@ -279,7 +279,7 @@ const FindingCard: React.FC<{
                 </>
               )}
               <div className="mt-[6px] pt-[5px] border-t border-[#E2E8F0] flex items-center justify-between gap-2 text-[10px] font-semibold text-[#334155]">
-                <span className="shrink-0">
+                <span className="shrink-0 whitespace-nowrap">
                   القسم: <span className="text-[#0F172A]">{sectionLabel(item.section)}</span>
                 </span>
                 <span className="min-w-0 truncate text-[#475569]">
@@ -663,7 +663,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
 
             {/* Bottom Property & Verification QR Strip (Engineer details live in Page 2 & Final Page) */}
             <div className="pt-[22px] mt-[12px] border-t border-[#CBD5E1] flex items-end justify-between gap-6">
-              <div className="space-y-[5px] text-[12px]">
+              <div className="space-y-[5px] text-[12px] min-w-0 flex-1">
                 <div className="text-[10.5px] font-semibold text-[#0F5C4D]">بيانات العقار</div>
                 <div className="text-[14px] font-bold text-[#0F172A]">{propertySummaryLine || meta.propertyType || 'مبنى سكني'}</div>
                 {addressSummaryLine && <div className="text-[#475569]">{addressSummaryLine}</div>}
@@ -1212,7 +1212,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
 
             {/* Sign-off Card */}
             <div className="mt-[28px] p-[20px] rounded-[10px] border border-[#CBD5E1] bg-[#FFFFFF] flex items-center justify-between gap-6">
-              <div className="space-y-[6px] text-[12px]">
+              <div className="space-y-[6px] text-[12px] min-w-0 flex-1">
                 <div className="text-[11px] text-[#64748B]">المهندس الفاحص</div>
                 <div className="text-[16px] font-bold text-[#0F172A]">م. {meta.engineerName}</div>
                 <div className="text-[#475569]">
@@ -1240,8 +1240,8 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
             {/* End of Report Marker */}
             <div className="mt-auto pt-[32px] pb-[12px] flex flex-col items-center justify-center gap-[10px]">
               <div className="w-[120px] h-[2px] bg-[#0F5C4D]" />
-              <div className="text-[14px] font-bold text-[#0F172A] tracking-wide">نهاية التقرير</div>
-              <div className="text-[10.5px] text-[#64748B]">
+              <div className="w-full text-center text-[14px] font-bold text-[#0F172A]">نهاية التقرير</div>
+              <div className="w-full text-center text-[10.5px] text-[#64748B]">
                 صدر عبر مدوّن، والمحتوى الفني مسؤولية المهندس الفاحص
               </div>
             </div>
