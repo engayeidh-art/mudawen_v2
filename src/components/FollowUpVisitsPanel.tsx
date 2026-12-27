@@ -1,3 +1,4 @@
+import { sectionLabel } from '../data/notesLibraryV5';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Camera,
@@ -457,7 +458,7 @@ export const FollowUpVisitsPanel: React.FC<FollowUpVisitsPanelProps> = ({
                           {defectLocationLabel(defect)}
                         </span>
                         <span className="text-[#94A3B8]">·</span>
-                        <span className="text-[#64748B]">{sec}</span>
+                        <span className="text-[#64748B]">{sectionLabel(sec)}</span>
                       </div>
                       <h4 className="text-sm font-bold text-[#0F172A] mt-1">{defect.title}</h4>
                     </div>

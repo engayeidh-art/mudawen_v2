@@ -1,3 +1,4 @@
+import { sectionLabel } from '../data/notesLibraryV5';
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { formatLocationLabel } from '../lib/defectLocations';
@@ -313,7 +314,7 @@ const FixedDefectCard: React.FC<{
                       ? 'تم التحقق ميدانياً من اكتمال المعالجة.'
                       : 'الملاحظة لا تزال قائمة وتحتاج استكمال المعالجة.')}
               </div>
-              <span className="text-[#475569] shrink-0">القسم: <strong>{item.section}</strong></span>
+              <span className="text-[#475569] shrink-0">القسم: <strong>{sectionLabel(item.section)}</strong></span>
             </div>
           </div>
         </div>
@@ -337,7 +338,7 @@ const FixedDefectCard: React.FC<{
                 </p>
                 <div className="mt-[7px] pt-[6px] border-t border-[#E2E8F0] flex items-center justify-between gap-2 text-[10px]">
                   <span className="text-[#334155] font-semibold">
-                    القسم: <span className="text-[#0F172A]">{item.section}</span>
+                    القسم: <span className="text-[#0F172A]">{sectionLabel(item.section)}</span>
                   </span>
                   <span className="text-[#475569] font-mono">
                     المرجع: <span className="text-[#0F5C4D] font-semibold">{item.reference || '—'}</span>
@@ -892,7 +893,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
                         <td className="px-[10px] py-[8px]">
                           <div className="font-bold text-[#0F172A]">{item.defect.title}</div>
                           <div className="text-[10px] text-[#64748B]">
-                            {item.locationLabel} · {item.section}
+                            {item.locationLabel} · {sectionLabel(item.section)}
                           </div>
                         </td>
                         <td className="text-center px-[8px] py-[8px]">

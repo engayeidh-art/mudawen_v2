@@ -1,3 +1,4 @@
+import { sectionLabel } from '../../data/notesLibraryV5';
 import React, { useEffect, useMemo, useState } from 'react';
 import { BookOpen, Check } from 'lucide-react';
 import { LibraryFindingItem, NotesLibraryData, SpaceType } from '../../types/mudawwin';
@@ -178,7 +179,7 @@ export const FieldDetailedEntryPanel: React.FC<FieldDetailedEntryPanelProps> = (
                               {finding.title}
                             </div>
                             <div className="text-[10px] text-[#64748B] dark:text-[#94A3B8] mt-0.5">
-                              {sec} · {finding.findingType}
+                              {sectionLabel(sec)} · {finding.findingType}
                             </div>
                           </div>
                           {isJustSaved ? (

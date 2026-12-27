@@ -1,3 +1,4 @@
+import { sectionLabel } from '../../data/notesLibraryV5';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, db, onSnapshot, orderBy, query } from '../../lib/db';
 import {
@@ -1756,7 +1757,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
                           <span className="text-[#CBD5E1]" aria-hidden="true">
                             ·
                           </span>
-                          <span className="text-[#64748B] dark:text-[#94A3B8]">{sec}</span>
+                          <span className="text-[#64748B] dark:text-[#94A3B8]">{sectionLabel(sec)}</span>
                         </div>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <h3 className="text-sm font-semibold text-[#0F172A] dark:text-[#F1F5F9] leading-snug">

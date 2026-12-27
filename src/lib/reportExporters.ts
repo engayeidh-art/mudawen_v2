@@ -1,3 +1,4 @@
+import { sectionLabel } from '../data/notesLibraryV5';
 import { toJpeg } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
@@ -185,7 +186,7 @@ export async function exportPlatformZipBundle(
       الدور: [...new Set(defectLocations(item.defect).map((l) => l.floor))].join('، ') || item.floor,
       الفراغ: [...new Set(defectLocations(item.defect).map((l) => l.room))].join('، ') || item.room,
       المكوّن: item.component || '',
-      القسم: item.section,
+      القسم: sectionLabel(item.section),
       'نوع الإجراء': item.actionType,
       'نوع الملاحظة': item.findingType,
       العنوان: item.defect.title,

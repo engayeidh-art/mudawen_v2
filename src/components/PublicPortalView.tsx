@@ -1,3 +1,4 @@
+import { sectionLabel } from '../data/notesLibraryV5';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
@@ -576,7 +577,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
                                 <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
                                 <span className="text-[#334155] font-medium">{fType}</span>
                                 <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
-                                <span className="text-[#475569]">{sec}</span>
+                                <span className="text-[#475569]">{sectionLabel(sec)}</span>
                                 {d.component && (
                                   <>
                                     <span aria-hidden="true" className="text-[#CBD5E1]">·</span>

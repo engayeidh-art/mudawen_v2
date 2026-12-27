@@ -1,3 +1,4 @@
+import { sectionLabel } from '../data/notesLibraryV5';
 import {
   ActionType,
   DefectItem,
@@ -332,7 +333,7 @@ export function buildReportDocument(
         orderedDefects.push({
           defect: d,
           groupKey: sec,
-          groupLabel: sec,
+          groupLabel: sectionLabel(sec),
         });
       }
     }
@@ -460,7 +461,7 @@ export function buildReportDocument(
 
       contentsRows.push({
         key: sec,
-        label: sec,
+        label: sectionLabel(sec),
         urgentCount,
         requiredCount,
         complementaryCount,

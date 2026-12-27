@@ -32,8 +32,8 @@ export interface SectionDescriptor {
 
 // The 4 canonical engineering sections
 export const INSPECTION_CATEGORIES: SectionDescriptor[] = [
-  { id: 'إنشاء', code: 'STR', name: 'إنشاء', shortName: 'إنشاء', shortcut: '1' },
-  { id: 'تشطيبات', code: 'ARC', name: 'تشطيبات', shortName: 'تشطيبات', shortcut: '2' },
+  { id: 'إنشاء', code: 'STR', name: 'إنشائي', shortName: 'إنشائي', shortcut: '1' },
+  { id: 'تشطيبات', code: 'ARC', name: 'معماري', shortName: 'معماري', shortcut: '2' },
   { id: 'كهرباء', code: 'ELC', name: 'كهرباء', shortName: 'كهرباء', shortcut: '3' },
   { id: 'سباكة', code: 'MEP', name: 'سباكة', shortName: 'سباكة', shortcut: '4' },
 ];

@@ -1,3 +1,4 @@
+import { sectionLabel } from '../../data/notesLibraryV5';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Camera, Check, ChevronDown, Mic, Plus, X } from 'lucide-react';
 import {
@@ -278,9 +279,9 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
     if (saving) return;
     const clean = titleInput.trim();
     const placeholder = withVoice
-      ? `ملاحظة صوتية — ${activeComponent === OTHER_COMPONENT ? freeNoteSection : activeComponent}`
+      ? `ملاحظة صوتية — ${activeComponent === OTHER_COMPONENT ? sectionLabel(freeNoteSection) : activeComponent}`
       : activeComponent === OTHER_COMPONENT
-      ? `أخرى — ${freeNoteSection}`
+      ? `أخرى — ${sectionLabel(freeNoteSection)}`
       : `أخرى — ${activeComponent}`;
     await onSaveCustom(clean || placeholder, freeNoteSection, activeComponent, {
       withVoice,

@@ -1,3 +1,4 @@
+import { sectionLabel } from '../data/notesLibraryV5';
 import {
   ActionType,
   DefectItem,
@@ -130,7 +131,7 @@ export function buildAiFillPrompt(
     'أنت مهندس فحص مباني سكنية في السعودية. أعد صياغة كل ملاحظة صياغة هندسية مختصرة، واكتب لكل ملاحظة الحقول التالية بنفس الأسماء والترتيب:',
     '',
     'القيم المسموحة (التزم بها حرفياً):',
-    `- القسم: ${SECTIONS.join(' / ')}`,
+    `- القسم: ${SECTIONS.map(sectionLabel).join(' / ')}`,
     `- نوع الإجراء: ${ACTION_TYPES.join(' / ')}`,
     `- نوع الملاحظة: ${FINDING_TYPES.join(' / ')}`,
     `- المكوّن (اختر الأقرب من هذه القائمة): ${validComponents.join('، ')}`,
@@ -741,13 +742,13 @@ export function parseAiFillResponse(
         if (matchedSec) {
           updates.section = matchedSec;
           updates.category = matchedSec;
-          pushDiff('section', getDefectSection(defect), matchedSec);
+          pushDiff('section', sectionLabel(getDefectSection(defect)), sectionLabel(matchedSec));
         } else {
           unmatchedFields.push({
             field: 'section',
             label: AI_FIELD_LABELS.section,
             rawValue: rawSec,
-            reason: `لم يطابق الأقسام الأربعة (${SECTIONS.join(' / ')}) — لم يُطبّق`,
+            reason: `لم يطابق الأقسام الأربعة (${SECTIONS.map(sectionLabel).join(' / ')}) — لم يُطبّق`,
           });
         }
       }
@@ -907,7 +908,7 @@ export function buildSingleDefectSmartPrompt(
     'المرجع: ...',
     '',
     'القيم المسموحة:',
-    `- القسم: ${SECTIONS.join(' / ')}`,
+    `- القسم: ${SECTIONS.map(sectionLabel).join(' / ')}`,
     `- نوع الإجراء: ${ACTION_TYPES.join(' / ')}`,
     `- نوع الملاحظة: ${FINDING_TYPES.join(' / ')}`,
     `- المكوّن (اختر الأقرب): ${validComponents.join('، ')}`,

@@ -34,15 +34,15 @@ export const SECTION_META: Record<
 > = {
   إنشاء: {
     id: 'إنشاء',
-    name: 'إنشاء',
-    shortName: 'إنشاء',
+    name: 'إنشائي',
+    shortName: 'إنشائي',
     shortcut: '1',
     colorClass: 'text-[#0F5C4D]',
   },
   تشطيبات: {
     id: 'تشطيبات',
-    name: 'تشطيبات',
-    shortName: 'تشطيبات',
+    name: 'معماري',
+    shortName: 'معماري',
     shortcut: '2',
     colorClass: 'text-[#334155]',
   },
@@ -61,6 +61,11 @@ export const SECTION_META: Record<
     colorClass: 'text-[#1D4ED8]',
   },
 };
+
+/** The section name people read («إنشائي», «معماري»). Saved notes keep the original key. */
+export function sectionLabel(section?: string): string {
+  return SECTION_META[section as SectionName]?.name || section || '';
+}
 
 /** Field picker colour per section (one colour = one section, so the eye finds it fast). */
 export const SECTION_COLORS: Record<SectionName, { hex: string; soft: string; darkText: string }> = {

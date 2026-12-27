@@ -1,3 +1,4 @@
+import { sectionLabel } from '../data/notesLibraryV5';
 import { VoiceNotePlayer } from './VoiceNotePlayer';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, db, onSnapshot, orderBy, query } from '../lib/db';
@@ -2509,7 +2510,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                           <div>
                             <div className="flex items-center justify-between gap-2 text-[11px] text-[#64748B] mb-1">
                               <span className="truncate">
-                                {component} · {item.section} · {item.findingType}
+                                {component} · {sectionLabel(item.section)} · {item.findingType}
                               </span>
                               <span className={`font-semibold shrink-0 ${actMeta.textClass}`}>
                                 {actMeta.label}
@@ -2863,7 +2864,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                               <span aria-hidden="true">·</span>
                               <span className={`font-semibold ${actMeta.textClass}`}>{actMeta.label}</span>
                               <span aria-hidden="true">·</span>
-                              <span>{sec}</span>
+                              <span>{sectionLabel(sec)}</span>
                               {defect.component && (
                                 <>
                                   <span aria-hidden="true">·</span>
@@ -3046,7 +3047,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                                       className={`${FIELD} ${litInputCls('section')}`}
                                     >
                                       {SECTIONS.map((s) => (
-                                        <option key={s} value={s}>{s}</option>
+                                        <option key={s} value={s}>{sectionLabel(s)}</option>
                                       ))}
                                     </select>
                                   </div>
@@ -3345,7 +3346,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                     >
                       {bulkAssignField === 'section' &&
                         SECTIONS.map((s) => (
-                          <option key={s} value={s}>{s}</option>
+                          <option key={s} value={s}>{sectionLabel(s)}</option>
                         ))}
                       {bulkAssignField === 'actionType' &&
                         ACTION_TYPES.map((a) => (
