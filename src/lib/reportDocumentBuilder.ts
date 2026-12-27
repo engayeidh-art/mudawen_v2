@@ -81,7 +81,7 @@ export interface NumberedDefect {
   reference: string;
   allPhotos: NumberedPhoto[];
   mainPhoto: NumberedPhoto | null;
-  inlineRowPhotos: NumberedPhoto[]; // up to 4 photos in a single row below text
+  inlineRowPhotos: NumberedPhoto[]; // up to 3 photos in a single row below text
   overflowPhotos: NumberedPhoto[]; // remaining photos sent to Photo Appendix
   followUpStatus?: FollowUpItemStatus;
   followUpStatusLabel?: string;
@@ -345,8 +345,8 @@ export function buildReportDocument(
     const d = entry.defect;
     const allPhotos = collectDefectAllPhotos(d, defectNumber);
     const mainPhoto = allPhotos[0] || null;
-    const inlineRowPhotos = allPhotos.slice(1, 5); // up to 4 photos in one row below
-    const overflowPhotos = allPhotos.slice(5); // overflow -> Photo Appendix without duplication
+    const inlineRowPhotos = allPhotos.slice(1, 4); // up to 3 photos in one row beside the main one
+    const overflowPhotos = allPhotos.slice(4); // overflow -> Photo Appendix without duplication
 
     const findingType = getDefectFindingType(d);
     let followUpStatus: FollowUpItemStatus | undefined;

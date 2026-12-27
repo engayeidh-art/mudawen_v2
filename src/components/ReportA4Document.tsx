@@ -8,6 +8,7 @@ import {
   BuiltReportDocument,
   ContentsRow,
   NumberedDefect,
+  NumberedPhoto,
   PhotoAppendixItem,
 } from '../lib/reportDocumentBuilder';
 
@@ -174,6 +175,167 @@ const FOLLOWUP_BADGE_COLORS: Record<FollowUpItemStatus, { bg: string; border: st
   not_done: { bg: '#FEE2E2', border: '#DC2626', text: '#B91C1C' },
 };
 
+/** A photo that fills its frame. Landscape and marked-up photos are shown whole so nothing is cut off. */
+const FramedPhoto: React.FC<{
+  photo: NumberedPhoto;
+  src: string;
+  label: string;
+  className: string;
+  small?: boolean;
+}> = ({ photo, src, label, className, small }) => {
+  const [whole, setWhole] = useState(false);
+  const marked = Boolean(photo.annotations?.length);
+  return (
+    <div className={`relative rounded-[8px] overflow-hidden border border-[#CBD5E1] bg-[#F1F3F5] ${className}`}>
+      <img
+        src={src}
+        alt={`صورة ${photo.code}`}
+        onLoad={(e) => setWhole(e.currentTarget.naturalWidth > e.currentTarget.naturalHeight)}
+        className={`w-full h-full block ${whole || marked ? 'object-contain' : 'object-cover'}`}
+      />
+      <div className="absolute bottom-0 inset-x-0 px-[7px] py-[3px] bg-[#0F172A]/85 text-[#FFFFFF] flex items-center justify-between gap-[6px]">
+        <span className={`min-w-0 font-semibold leading-[1.35] ${small ? 'text-[8.5px] line-clamp-2' : 'text-[9.5px]'}`}>
+          {label}
+        </span>
+        <span dir="ltr" className={`shrink-0 font-mono font-bold ${small ? 'text-[9px]' : 'text-[10px]'}`}>
+          {photo.code}
+        </span>
+      </div>
+    </div>
+  );
+};
+
+/** Finding card of the first report: one-line header, text with no gap, a large photo and up to three beside it. */
+const FindingCard: React.FC<{
+  item: NumberedDefect;
+  photoDataMap: Map<string, string>;
+  appendixPages?: [number, number];
+}> = ({ item, photoDataMap, appendixPages }) => {
+  const colors = ACTION_COLORS[item.actionType];
+  const mainSrc = item.mainPhoto ? photoDataMap.get(item.mainPhoto.id) || '' : '';
+  const others = item.inlineRowPhotos
+    .map((ph) => ({ ph, src: photoDataMap.get(ph.id) || '' }))
+    .filter((p) => Boolean(p.src));
+  const rest = item.overflowPhotos;
+  const description = item.defect.description || 'تم رصد الملاحظة ميدانياً وتوثيقها بالصور المرفقة.';
+  const recommendation =
+    item.defect.recommendation || 'معالجة الملاحظة وفق الأصول الفنية والمواصفات الهندسية المعتمدة.';
+  const long = description.length + recommendation.length > 380;
+
+  return (
+    <article className="h-[480px] border border-[#CBD5E1] rounded-[10px] bg-[#FFFFFF] px-[16px] py-[14px] flex flex-col overflow-hidden">
+      <div className="flex items-center gap-[10px] pb-[9px] border-b border-[#E2E8F0] shrink-0">
+        <div
+          className="w-[30px] h-[30px] rounded-[7px] flex items-center justify-center font-mono font-bold text-[13px] tabular-nums shrink-0"
+          style={{ border: `2px solid ${colors.border}`, color: colors.text, backgroundColor: colors.softBg }}
+        >
+          {item.defectNumber}
+        </div>
+        <h3
+          className={`flex-1 min-w-0 font-bold text-[#0F172A] leading-[1.45] line-clamp-2 pb-[5px] -mb-[5px] ${
+            item.defect.title.length > 48 ? 'text-[12px]' : 'text-[14px]'
+          }`}
+        >
+          {item.defect.title}
+        </h3>
+        <span className="text-[11px] text-[#475569] truncate max-w-[270px] shrink-0">
+          {item.locationLabel}
+          {item.component ? ` › ${item.component}` : ''}
+        </span>
+        <span
+          className="text-[11px] font-bold px-[8px] py-[2px] rounded-[4px] shrink-0"
+          style={{ color: colors.text, backgroundColor: colors.softBg, border: `1px solid ${colors.border}` }}
+        >
+          {colors.label}
+        </span>
+      </div>
+
+      <div className="flex-1 min-h-0 pt-[11px] flex gap-[14px]">
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+          <div className="shrink-0">
+            <div className="text-[10px] font-bold text-[#64748B] mb-[2px]">الوصف الفني</div>
+            <p
+              className={`text-[#1E293B] whitespace-pre-line ${
+                long ? 'text-[10.5px] leading-[1.55] line-clamp-6' : 'text-[12px] leading-[1.65] line-clamp-5'
+              }`}
+            >
+              {description}
+            </p>
+            <div className="mt-[8px] rounded-[7px] bg-[#F8FAFC] border border-[#E2E8F0] px-[11px] py-[8px]">
+              <div className="text-[10px] font-bold text-[#0F5C4D] mb-[2px]">التوصية والمعالجة</div>
+              <p
+                className={`text-[#334155] ${
+                  long ? 'text-[10.5px] leading-[1.5] line-clamp-5' : 'text-[11.5px] leading-[1.6] line-clamp-5'
+                }`}
+              >
+                {recommendation}
+              </p>
+              <div className="mt-[6px] pt-[5px] border-t border-[#E2E8F0] flex items-center justify-between gap-2 text-[10px] font-semibold text-[#334155]">
+                <span className="shrink-0">
+                  القسم: <span className="text-[#0F172A]">{sectionLabel(item.section)}</span>
+                </span>
+                <span className="min-w-0 truncate text-[#475569]">
+                  المرجع: <span className="text-[#0F5C4D]">{item.reference || '—'}</span>
+                </span>
+              </div>
+            </div>
+            {rest.length > 0 && (
+              <div className="mt-[6px] text-[10.5px] font-semibold text-[#0F5C4D]">
+                {rest.length > 1 ? (
+                  <>
+                    بقية الصور ({rest.length}): من <bdi className="font-bold">{rest[0].code}</bdi> إلى{' '}
+                    <bdi className="font-bold">{rest[rest.length - 1].code}</bdi>
+                  </>
+                ) : (
+                  <>
+                    بقية الصور: صورة <bdi className="font-bold">{rest[0].code}</bdi>
+                  </>
+                )}{' '}
+                — راجع ملحق الصور
+                {appendixPages
+                  ? appendixPages[0] === appendixPages[1]
+                    ? `، صفحة ${appendixPages[0]}`
+                    : `، الصفحات ${appendixPages[0]} إلى ${appendixPages[1]}`
+                  : ''}
+              </div>
+            )}
+          </div>
+
+          {others.length > 0 && (
+            <div className="flex-1 min-h-0 mt-[9px] flex items-end">
+              <div
+                className={`w-full h-full grid gap-[8px] ${
+                  others.length > 2 ? 'max-h-[186px] grid-cols-3' : 'max-h-[250px] grid-cols-2'
+                }`}
+              >
+                {others.map(({ ph, src }) => (
+                  <FramedPhoto
+                    key={ph.id}
+                    photo={ph}
+                    src={src}
+                    label={ph.room || ph.floor}
+                    className="h-full min-h-0"
+                    small
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {item.mainPhoto && mainSrc && (
+          <FramedPhoto
+            photo={item.mainPhoto}
+            src={mainSrc}
+            label={formatLocationLabel(item.mainPhoto.floor, item.mainPhoto.room)}
+            className={`shrink-0 h-full ${others.length > 0 ? 'w-[248px]' : 'w-[292px]'}`}
+          />
+        )}
+      </div>
+    </article>
+  );
+};
+
 const FixedDefectCard: React.FC<{
   item: NumberedDefect;
   photoDataMap: Map<string, string>;
@@ -184,10 +346,6 @@ const FixedDefectCard: React.FC<{
   const mainSrc = item.mainPhoto ? photoDataMap.get(item.mainPhoto.id) || '' : '';
   const hasMainPhoto = Boolean(item.mainPhoto && mainSrc);
   const afterSrc = item.followUpAfterPhoto ? photoDataMap.get(item.followUpAfterPhoto.id) || '' : '';
-  const inlinePhotos = item.inlineRowPhotos
-    .map((ph) => ({ ph, src: photoDataMap.get(ph.id) || '' }))
-    .filter((p) => Boolean(p.src));
-  const overflowCount = item.overflowPhotos.length;
   const fuStatus = item.followUpStatus || 'not_done';
   const fuBadge = FOLLOWUP_BADGE_COLORS[fuStatus];
 
@@ -318,94 +476,7 @@ const FixedDefectCard: React.FC<{
             </div>
           </div>
         </div>
-      ) : (
-        <>
-          {/* Middle Area: Text beside Fixed 3:4 Portrait Photo Frame (or Full-Width Text if No Photo) */}
-          <div className="flex-1 min-h-0 py-[10px] flex items-stretch gap-[14px]">
-            <div className="flex-1 min-w-0 flex flex-col justify-between min-h-0 gap-[8px]">
-              <div className="min-h-0 overflow-hidden">
-                <div className="text-[10px] font-bold text-[#64748B] mb-[3px]">الوصف الفني</div>
-                <p className="text-[11.5px] leading-[1.6] text-[#1E293B] line-clamp-5 whitespace-pre-line">
-                  {item.defect.description || 'تم رصد الملاحظة ميدانياً وتوثيقها بالصور المرفقة.'}
-                </p>
-              </div>
-
-              {/* Recommendation Box with Section (Right) & Reference (Left) on the SAME line */}
-              <div className="rounded-[7px] bg-[#F8FAFC] border border-[#E2E8F0] p-[10px] shrink-0">
-                <div className="text-[10px] font-bold text-[#0F5C4D] mb-[3px]">التوصية والمعالجة</div>
-                <p className="text-[11px] leading-[1.5] text-[#334155] line-clamp-3">
-                  {item.defect.recommendation || 'معالجة الملاحظة وفق الأصول الفنية والمواصفات الهندسية المعتمدة.'}
-                </p>
-                <div className="mt-[7px] pt-[6px] border-t border-[#E2E8F0] flex items-center justify-between gap-2 text-[10px]">
-                  <span className="text-[#334155] font-semibold">
-                    القسم: <span className="text-[#0F172A]">{sectionLabel(item.section)}</span>
-                  </span>
-                  <span className="text-[#475569]">
-                    المرجع: <span className="text-[#0F5C4D] font-semibold">{item.reference || '—'}</span>
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {hasMainPhoto && item.mainPhoto && (
-              <div className="shrink-0 flex items-center justify-center">
-                <div className="relative w-[180px] h-[240px] rounded-[8px] overflow-hidden border border-[#CBD5E1] bg-[#F1F3F5] flex items-center justify-center">
-                  <img
-                    src={mainSrc}
-                    alt={`صورة ${item.mainPhoto.code}`}
-                    className="w-full h-full object-contain block"
-                  />
-                  <div className="absolute bottom-0 inset-x-0 px-[7px] py-[4px] bg-[#0F172A]/85 text-[#FFFFFF] flex items-center justify-between gap-[6px]">
-                    <span className="min-w-0 text-[9.5px] font-semibold leading-[1.35]">
-                      {formatLocationLabel(item.mainPhoto.floor, item.mainPhoto.room)}
-                    </span>
-                    <span dir="ltr" className="shrink-0 text-[10px] font-mono font-bold">
-                      {item.mainPhoto.code}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Bottom Row: Up to 4 Fixed 3:4 Portrait Inline Photos in ONE single row + Overflow line */}
-          {(inlinePhotos.length > 0 || overflowCount > 0) && (
-            <div className="pt-[8px] border-t border-[#E2E8F0] shrink-0 space-y-[5px]">
-              {inlinePhotos.length > 0 && (
-                <div className="flex items-start gap-[14px]">
-                  {inlinePhotos.map(({ ph, src }) => (
-                    <div key={ph.id} className="w-[84px] shrink-0 flex flex-col items-center gap-[3px]">
-                      <div className="relative w-[60px] h-[80px] rounded-[6px] overflow-hidden border border-[#CBD5E1] bg-[#F1F3F5] flex items-center justify-center">
-                        <img src={src} alt={`صورة ${ph.code}`} className="w-full h-full object-contain block" />
-                        <span
-                          dir="ltr"
-                          className="absolute bottom-[3px] left-[3px] px-[4px] py-[1px] rounded-[3px] bg-[#0F172A]/85 text-[#FFFFFF] text-[9px] font-mono font-bold"
-                        >
-                          {ph.code}
-                        </span>
-                      </div>
-                      <div className="w-full text-center text-[9px] leading-[1.35] text-[#334155]">
-                        <div className="font-bold truncate">{ph.room || ph.floor}</div>
-                        {ph.room && <div className="text-[#64748B] truncate">{ph.floor}</div>}
-                      </div>
-                    </div>
-                  ))}
-                  {overflowCount > 0 && (
-                    <div className="mr-auto self-center text-[10.5px] font-semibold text-[#0F5C4D] text-left">
-                      +{overflowCount} — راجع ملحق الصور
-                    </div>
-                  )}
-                </div>
-              )}
-              {inlinePhotos.length === 0 && overflowCount > 0 && (
-                <div className="text-[10.5px] font-semibold text-[#0F5C4D] text-left">
-                  +{overflowCount} — راجع ملحق الصور
-                </div>
-              )}
-            </div>
-          )}
-        </>
-      )}
+      ) : null}
     </article>
   );
 };
@@ -473,6 +544,19 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
     (hasCleanRoomsPage ? 1 : 0) + // Clean Rooms
     appendixPages.length + // Photo Appendix
     1; // Terms & End of Report
+
+  // First and last photo-appendix pages that hold a finding's remaining photos
+  const appendixPagesOf = (item: NumberedDefect): [number, number] | undefined => {
+    const first = item.overflowPhotos[0];
+    const at = first
+      ? docModel.appendixItems.findIndex(
+          (ap) => ap.defectNumber === item.defectNumber && ap.photo.code === first.code
+        )
+      : -1;
+    if (at < 0 || appendixPages.length === 0) return undefined;
+    const start = totalPages - appendixPages.length;
+    return [start + Math.floor(at / 6), start + Math.floor((at + item.overflowPhotos.length - 1) / 6)];
+  };
 
   let currentPageNo = 0;
   const nextPage = () => {
@@ -941,16 +1025,25 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
             reportTitle={meta.title}
             verifyCode={meta.verifyCode}
           >
-            <div className="flex-1 flex flex-col gap-[16px]">
-              {pair.map((item) => (
-                <FixedDefectCard
-                  key={item.defect.id}
-                  item={item}
-                  photoDataMap={photoDataMap}
-                  isFollowUp={isFollowUp}
-                  followUpReason={docModel.followUpVisit?.records?.[item.defect.id]?.reason}
-                />
-              ))}
+            <div className={`flex-1 flex flex-col ${isFollowUp ? 'gap-[16px]' : 'gap-[14px]'}`}>
+              {pair.map((item) =>
+                isFollowUp ? (
+                  <FixedDefectCard
+                    key={item.defect.id}
+                    item={item}
+                    photoDataMap={photoDataMap}
+                    isFollowUp
+                    followUpReason={docModel.followUpVisit?.records?.[item.defect.id]?.reason}
+                  />
+                ) : (
+                  <FindingCard
+                    key={item.defect.id}
+                    item={item}
+                    photoDataMap={photoDataMap}
+                    appendixPages={appendixPagesOf(item)}
+                  />
+                )
+              )}
             </div>
           </PageFrame>
         );
