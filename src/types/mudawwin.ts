@@ -356,6 +356,7 @@ export interface DefectItem {
   approved?: boolean;
   approvedAt?: string;
   isCustom?: boolean;
+  fromTour?: boolean; // Saved during the tour under a ready name: joins the others of that name by itself
   orderIndex: number;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;

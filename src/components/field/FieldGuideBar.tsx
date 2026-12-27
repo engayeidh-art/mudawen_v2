@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowRight, Check, LayoutGrid, X } from 'lucide-react';
-import { GuideStep, nextOpenStop } from '../../lib/fieldGuide';
+import { GuideStep } from '../../lib/fieldGuide';
 import { componentIcon } from './componentIcons';
 
 export interface FieldGuide {
@@ -103,7 +103,7 @@ const StopsSheet: React.FC<{ guide: FieldGuide; onClose: () => void }> = ({ guid
   );
 };
 
-/** Sits above the shutter: says what to shoot now, «تم» moves on, and the list jumps anywhere. */
+/** Sits above the shutter: says only what to shoot now, «تم» moves on, and the list jumps anywhere. */
 export const FieldGuideBar: React.FC<{ guide: FieldGuide; pendingShots: number; onPickNote: () => void }> = ({
   guide,
   pendingShots,
@@ -112,7 +112,6 @@ export const FieldGuideBar: React.FC<{ guide: FieldGuide; pendingShots: number; 
   const { steps, at, finished, room, nextRoom, onGo, onFinish, onNextRoom } = guide;
   const [listOpen, setListOpen] = useState(false);
   const step = steps[at];
-  const after = step ? steps[nextOpenStop(steps, finished, at)] : undefined;
   const skipped = step ? 0 : steps.filter((s) => !finished.includes(s.label)).length;
 
   return (
@@ -128,7 +127,7 @@ export const FieldGuideBar: React.FC<{ guide: FieldGuide; pendingShots: number; 
         ))}
       </div>
       <div className="text-center" aria-live="polite">
-        <span className="text-lg font-display font-bold leading-tight">{step ? step.label : `اكتملت: ${room}`}</span>
+        <span className="text-2xl font-display font-bold leading-tight">{step ? step.label : `اكتملت: ${room}`}</span>
         <span className="ms-2 text-xs text-white/75">
           {step ? `${at + 1} من ${steps.length}` : skipped ? `متبقٍ ${skipped} لم تكتمل` : ''}
         </span>
@@ -156,15 +155,11 @@ export const FieldGuideBar: React.FC<{ guide: FieldGuide; pendingShots: number; 
             {pendingShots > 0 ? (
               <span className="text-base">اختر ملاحظة الصورة</span>
             ) : (
-              <>
-                <span className="text-lg inline-flex items-center gap-1.5">
-                  <Check className="w-5 h-5 shrink-0" />
-                  تم
-                </span>
-                <span className="max-w-full text-[13px] font-semibold text-white/85 truncate">
-                  {after ? `التالي: ${after.label}` : 'آخر عنصر في الغرفة'}
-                </span>
-              </>
+              // The next stop is not named here: read in a hurry, it gets shot under this one
+              <span className="text-xl inline-flex items-center gap-1.5">
+                <Check className="w-6 h-6 shrink-0" />
+                تم
+              </span>
             )}
           </button>
         ) : (

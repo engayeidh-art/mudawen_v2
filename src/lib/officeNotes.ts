@@ -515,6 +515,31 @@ export function mergeSameTitle(s: OfficeState, ids: string[], lib: NotesLibraryD
   );
 }
 
+const JOIN_AFTER_MS = 60_000;
+const millis = (t: DefectItem['updatedAt']) => t?.toMillis?.() ?? Date.now();
+
+/**
+ * Notes the tour saved under one name become one note by themselves. Only what is settled is touched:
+ * every photo uploaded and nothing written to the note for a minute, so a phone still at work on it
+ * never loses anything. A note split off in the office isn't from the tour, so it stays apart.
+ */
+export function joinTourNotes(s: OfficeState, lib: NotesLibraryData, now = Date.now()): OfficeState {
+  const settled = (n: DefectItem) =>
+    n.fromTour &&
+    !n.approved &&
+    !n.voiceNote &&
+    !n.annotations?.length &&
+    now - millis(n.updatedAt) > JOIN_AFTER_MS &&
+    getDefectPhotos(n).every((p) => p.syncState === 'synced' || p.syncState === 'fallback_synced');
+  let next = s;
+  for (const sameTitle of sameTitleGroups(s.notes.filter(settled))) {
+    const byItem = new Map<string, string[]>();
+    for (const n of sameTitle) byItem.set(noteComponent(n), [...(byItem.get(noteComponent(n)) || []), n.id]);
+    for (const ids of byItem.values()) next = mergeSameTitle(next, ids, lib);
+  }
+  return next;
+}
+
 /** Real section of a component: its library notes decide, else what the note already had. */
 export function componentSection(lib: NotesLibraryData, component: string, fallback: SectionName): SectionName {
   const entry = lib.components.find((c) => c.component === component);

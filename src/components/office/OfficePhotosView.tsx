@@ -78,6 +78,7 @@ import {
   undoState,
   TitleHit,
   mergeSameTitle,
+  joinTourNotes,
   mergeScope,
   mergeWithout,
   sameTitleGroups,
@@ -399,7 +400,7 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     live.current = s;
     setStateRaw(s);
   };
-  const history = useRef<{ before: OfficeState; after: OfficeState; seq: number }[]>([]);
+  const history = useRef<{ before: OfficeState; after: OfficeState; seq: number; joined?: boolean }[]>([]);
   const seq = useRef(0);
   const lastWrite = useRef(0);
 
@@ -495,11 +496,11 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
   };
 
   /** Every change goes through here: screen at once, one atomic save, one undo step. */
-  const commit = (to: OfficeState): boolean => {
+  const commit = (to: OfficeState, joined = false): boolean => {
     const from = live.current;
     const d = diffStates(from, to);
     if (!d.set.length && !d.update.length && !d.remove.length && !d.trashChanged) return false;
-    history.current = [...history.current, { before: from, after: to, seq: (seq.current += 1) }].slice(-60);
+    history.current = [...history.current, { before: from, after: to, seq: (seq.current += 1), joined }].slice(-60);
     setHistorySize(history.current.length);
     setState(to);
     save(from, to);
@@ -510,7 +511,13 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     setHistorySize(history.current.length);
     if (!h) return;
     const from = live.current;
-    const to = undoState(from, h.before, h.after);
+    let to = undoState(from, h.before, h.after);
+    if (h.joined) {
+      // Separated by hand: they stay separate
+      const kept = new Set(h.after.notes);
+      const apart = new Set(h.before.notes.filter((n) => !kept.has(n)).map((n) => n.id));
+      to = { ...to, notes: to.notes.map((n) => (apart.has(n.id) ? { ...n, fromTour: false } : n)) };
+    }
     setState(to);
     save(from, to);
     setPhotosSel(new Set());
@@ -1187,6 +1194,27 @@ export const OfficePhotosView: React.FC<OfficePhotosViewProps> = ({
     const [n, p] = splitKey([...photosSel][0]);
     return photosOf(n).find((x) => x.id === p);
   };
+
+  // The tour's notes of one name join by themselves, only while nothing is open or being written
+  const joinRef = useRef<() => void>(() => {});
+  joinRef.current = () => {
+    const busy = w || mg || pick || dups || editing || drag || quiet || photosSel.size || notesSel.size;
+    const writing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '');
+    if (busy || writing || report.creditConsumed || report.status === 'published') return;
+    if (!navigator.onLine || getInFlightServerWritesCount() > 0 || Date.now() - lastWrite.current < 5000) return;
+    const before = live.current.notes.length;
+    const next = joinTourNotes(live.current, lib);
+    if (next === live.current || !commit(next, true)) return;
+    say(`جُمعت الملاحظات المتطابقة: من ${before} إلى ${next.notes.length}`, true);
+  };
+  useEffect(() => {
+    const first = window.setTimeout(() => joinRef.current(), 1500);
+    const every = window.setInterval(() => joinRef.current(), 10_000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(every);
+    };
+  }, []);
 
   // ---------- Keyboard ----------
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});

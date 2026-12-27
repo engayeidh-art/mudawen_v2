@@ -85,7 +85,7 @@ import {
 } from '../../lib/mudawwinService';
 import { bindQueuedPhotoToDefect } from '../../lib/photoVault';
 import { withFieldNotes } from '../../data/fieldNotes';
-import { photoLocationLabel } from '../../lib/defectLocations';
+import { defectLocations, photoLocationLabel } from '../../lib/defectLocations';
 import { GuideProgress, buildGuideSteps, nextOpenStop, readGuide, writeGuide } from '../../lib/fieldGuide';
 import { AnnotatedImage } from '../AnnotatedImage';
 import { LightboxPhotoItem, PhotoLightboxModal } from '../PhotoLightboxModal';
@@ -131,6 +131,10 @@ function readLastPlace(reportId: string): { floor: string; room: string } | null
     return null;
   }
 }
+
+/** A joined note counts in every place it was found. */
+const isIn = (d: DefectItem, floor: string, room: string) =>
+  defectLocations(d).some((l) => l.floor === floor && l.room === room);
 
 interface QuickSavedUndoState {
   defectId: string;
@@ -564,14 +568,14 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   };
 
   const activeRoomDefects = useMemo(
-    () => defects.filter((d) => d.floor === selectedFloor && d.room === activeRoomName),
+    () => defects.filter((d) => isIn(d, selectedFloor, activeRoomName)),
     [defects, selectedFloor, activeRoomName]
   );
 
   const floorDefectCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const d of defects) {
-      if (d.floor) counts[d.floor] = (counts[d.floor] || 0) + 1;
+      for (const f of new Set(defectLocations(d).map((l) => l.floor))) if (f) counts[f] = (counts[f] || 0) + 1;
     }
     return counts;
   }, [defects]);
@@ -579,8 +583,9 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   const roomDefectCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const d of defects) {
-      if (d.floor && d.room) {
-        const key = `${d.floor}::${d.room}`;
+      for (const l of defectLocations(d)) {
+        if (!l.floor || !l.room) continue;
+        const key = `${l.floor}::${l.room}`;
         counts[key] = (counts[key] || 0) + 1;
       }
     }
@@ -595,7 +600,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   };
 
   const handleToggleRoomClean = async (floor: string, room: string) => {
-    const roomDefectsCount = defects.filter((d) => d.floor === floor && d.room === room).length;
+    const roomDefectsCount = defects.filter((d) => isIn(d, floor, room)).length;
     if (roomDefectsCount > 0) {
       onToast('هذه الغرفة تحتوي على ملاحظات مسجلة بالفعل');
       return;
@@ -632,7 +637,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   };
 
   const handleDeleteFloor = async (floor: string) => {
-    const floorDefectCount = defects.filter((d) => d.floor === floor).length;
+    const floorDefectCount = floorDefectCounts[floor] || 0;
     if (floorDefectCount > 0) {
       onToast(`لا يمكن حذف «${floor}» لوجود ${floorDefectCount} ملاحظة مسجلة فيه`);
       return;
@@ -677,7 +682,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   };
 
   const handleDeleteRoom = async (floor: string, room: string) => {
-    const roomDefectCount = defects.filter((d) => d.floor === floor && d.room === room).length;
+    const roomDefectCount = defects.filter((d) => isIn(d, floor, room)).length;
     if (roomDefectCount > 0) {
       onToast(`لا يمكن حذف «${room}» لوجود ${roomDefectCount} ملاحظة مسجلة فيها`);
       return;
@@ -937,6 +942,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       afterPhotoSyncState: 'synced',
       annotations: [],
       orderIndex: defects.length,
+      fromTour: true,
     });
 
     await Promise.all(
@@ -1014,6 +1020,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       afterPhotoSyncState: 'synced',
       annotations: [],
       orderIndex: defects.length,
+      fromTour: true,
       ...(template.isCustom ? { isCustom: true } : {}),
     });
 
@@ -1092,6 +1099,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       afterPhotoSyncState: 'synced',
       annotations: [],
       orderIndex: defects.length,
+      ...(opts?.placeholderTitle ? {} : { fromTour: true }),
       isCustom: true,
     });
 
@@ -1342,7 +1350,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
         <div className="border-t border-[#F1F4F6] dark:border-[#1E293B]">
           <div className="max-w-3xl mx-auto px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {floorRoomTree.map((group) => {
-              const floorDefects = defects.filter((d) => d.floor === group.floor).length;
+              const floorDefects = floorDefectCounts[group.floor] || 0;
               // Progress: a space is done once it has a note or is marked clean (سليم)
               const spaces = group.rooms.length > 0 ? group.rooms : [group.floor];
               const doneSpaces = spaces.filter(
@@ -1422,7 +1430,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
             <div className="max-w-3xl mx-auto px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               {activeFloorObj.rooms.map((rm) => {
                 const isAct = rm === activeRoomName;
-                const cnt = defects.filter((d) => d.floor === selectedFloor && d.room === rm).length;
+                const cnt = defects.filter((d) => isIn(d, selectedFloor, rm)).length;
                 const isClean = cleanRoomSet.has(`${selectedFloor}::${rm}`);
                 return (
                   <button

@@ -1,3 +1,4 @@
+import { defectLocations } from './defectLocations';
 import {
   DefectItem,
   NotesLibraryData,
@@ -72,7 +73,7 @@ export function buildCoverage(
   noRooms: boolean
 ): CoverageSpace[] {
   const noted = new Set(
-    defects.filter((d) => d.component).map((d) => `${d.floor}::${d.component}`)
+    defects.filter((d) => d.component).flatMap((d) => defectLocations(d).map((l) => `${l.floor}::${d.component}`))
   );
   // Any mark on this floor for the item (also older per-room marks)
   const floorMark = (floor: string, component: string): SoundComponentMark | undefined => {
