@@ -531,7 +531,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
               {groupedSections.map(([sectionTitle, sectionDefects]) => (
                 <section key={sectionTitle} className="space-y-3">
                   <div className="flex items-center justify-between border-b border-[#CBD5E1] pb-2">
-                    <h2 className="text-base font-display font-bold text-[#0F172A]">{sectionTitle}</h2>
+                    <h2 className="text-base font-display font-bold text-[#0F172A]">{sectionLabel(sectionTitle)}</h2>
                     <span className="text-xs font-mono text-[#64748B]">{sectionDefects.length} ملاحظة</span>
                   </div>
 
