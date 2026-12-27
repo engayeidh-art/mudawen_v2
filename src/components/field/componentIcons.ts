@@ -61,6 +61,18 @@ const COMPONENT_ICONS: Record<string, LucideIcon> = {
   'سترة السطح': BrickWall,
   'مواسير السطح والتهوية': Wind,
   'مظلة السطح وسلمه': Umbrella,
+  'الفناء والسور': Sprout,
+  'البوابة والكراج': Warehouse,
+  السطح: Umbrella,
+  'الأفياش والأسلاك': Plug,
+  'لوحة الكهرباء': LayoutGrid,
+  المغسلة: Droplets,
+  'المرحاض والشطاف': Bath,
+  الدش: Bath,
+  'الصفايات والتهوية': CircleDot,
+  'المياه والسخان': Flame,
+  'الخزانات والمضخات': Cylinder,
+  'غرف التفتيش والبيارة': CircleDot,
 };
 
 /** Icon of a library component on the picker tiles. */

@@ -25,6 +25,7 @@ import {
   normalizeSection,
   sectionForTab,
 } from '../data/notesLibraryV5';
+import { currentItem } from '../data/approvedLists';
 import { parseSingleDefectSmartText } from './aiCopyPasteHelper';
 import { defectLocationLabel, locationKey, photoLocation, uniqueLocations } from './defectLocations';
 import { MAX_DEFECT_PHOTOS, getDefectPhotos, makeId } from './mudawwinService';
@@ -564,7 +565,8 @@ const GUESS: [RegExp, string][] = [
 function guessComponent(title: string, lib: NotesLibraryData): string {
   const q = normalizeArabicSearch(title);
   const hit = GUESS.find(([re]) => re.test(q))?.[1];
-  return hit && lib.components.some((c) => c.component === hit) ? hit : '';
+  const now = hit && currentItem(hit, title);
+  return now && lib.components.some((c) => c.component === now) ? now : '';
 }
 
 const APPROVAL_OFF = { approved: false, approvedAt: '' };

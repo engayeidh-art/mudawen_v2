@@ -53,6 +53,7 @@ import {
 } from '../data/sbcCatalog';
 import {
   DEFAULT_NOTES_LIBRARY_V5,
+  startingRooms,
   LIBRARY_UPDATE_IDS,
   actionTypeToLegacySeverity,
   getDefectActionType,
@@ -436,7 +437,7 @@ export async function createInspectionReport(
         }
       : {}),
     customFloors: [],
-    customRooms: [],
+    ...(initial.noRooms || initial.withSampleDefects ? { customRooms: [] } : startingRooms(initial.propertyType)),
     roomSpaceTypes: {},
     inspectedCleanRooms: [],
     summaryNote: '',

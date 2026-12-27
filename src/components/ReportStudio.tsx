@@ -74,6 +74,7 @@ import {
   getComponentsForSpaceType,
   getPickerSpaceGroups,
   getDefaultFloorsForPropertyType,
+  startingRooms,
   getDefectActionType,
   getDefectFindingType,
   getDefectSection,
@@ -87,6 +88,7 @@ import {
 } from '../data/notesLibraryV5';
 import { withFieldNotes } from '../data/fieldNotes';
 import { withTourNotes } from '../data/tourNotes';
+import { withApprovedLists } from '../data/approvedLists';
 import { useShowAllLibrary } from '../lib/customization';
 import {
   MAX_DEFECT_PHOTOS,
@@ -161,7 +163,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   onToast,
 }) => {
   // The same titles and texts the tour offers; the stored library itself is only edited in its own page
-  const notesLibrary = useMemo(() => withTourNotes(withFieldNotes(storedLibrary)), [storedLibrary]);
+  const notesLibrary = useMemo(() => withApprovedLists(withTourNotes(withFieldNotes(storedLibrary))), [storedLibrary]);
   const isOnline = useOnlineStatus();
   const [defects, setDefects] = useState<DefectItem[]>([]);
   const [groupingMode, setGroupingMode] = useState<GroupingMode>(report.groupingMode || 'room');
@@ -969,7 +971,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
         customFloors: keptCustomFloors,
         customRooms: keptCustomRooms,
         hiddenFloors: [],
-        hiddenRooms: [],
+        ...(report.noRooms ? { hiddenRooms: [] } : startingRooms(nextType, keptCustomRooms)),
       });
       setSelectedFloor(nextTemplate[0]?.floor || 'الدور الأرضي');
       setSelectedRoom('ALL');

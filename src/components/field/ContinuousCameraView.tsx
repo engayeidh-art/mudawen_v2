@@ -52,6 +52,7 @@ export interface CameraQuickAddConfig {
   /** Show the whole library grouped by space type (projects without rooms / account switch). */
   showAllSpaces?: boolean;
   notesLibrary: NotesLibraryData;
+  searchLibrary?: NotesLibraryData;
   customPhrasebook: PhrasebookTemplate[];
   selectedSection: PickerTab;
   selectedComponent: string;
@@ -61,6 +62,8 @@ export interface CameraQuickAddConfig {
   undoToast: { defectId: string; title: string } | null;
   onSelectFloor: (floor: string) => void;
   onSelectRoom: (room: string) => void;
+  /** Opens the room sheet over the camera. */
+  onAddRoom?: () => void;
   onChangeSection: (section: PickerTab) => void;
   onChangeComponent: (component: string) => void;
   onSavePreset: (
@@ -1091,6 +1094,17 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
         {/* Rooms of the floor: always here too */}
         {isCameraFirst && quickAdd && activeFloorObj && !activeFloorObj.isSingleSpace && (
           <div className="px-3 pb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="الغرفة">
+            {quickAdd.onAddRoom && (
+              <button
+                type="button"
+                // Shots without a note yet belong to the current room: their note comes first
+                disabled={photos.length > 0}
+                onClick={quickAdd.onAddRoom}
+                className="sticky right-0 z-10 h-10 px-3.5 rounded-xl border border-dashed border-[#4ADE80]/70 bg-[#0B1117] text-[#4ADE80] text-sm font-bold whitespace-nowrap shrink-0 disabled:opacity-40"
+              >
+                + غرفة
+              </button>
+            )}
             {activeFloorObj.rooms.map((rm) => {
               const isActive = rm === room;
               const cnt = quickAdd.roomDefectCounts[`${floor}::${rm}`] || 0;
@@ -1350,7 +1364,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
             <div className="max-w-lg mx-auto grid grid-cols-4 gap-2 mb-3">
               {(
                 [
-                  { label: 'مدني', section: 'تشطيبات' },
+                  { label: 'معماري', section: 'تشطيبات' },
                   { label: 'كهرباء', section: 'كهرباء' },
                   { label: 'سباكة', section: 'سباكة' },
                   { label: 'أخرى', section: 'أخرى' },
@@ -1583,6 +1597,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
           topBar={topBarHeight}
           guideStep={quickAdd.guide?.on ? quickAdd.guide.steps[quickAdd.guide.at] : undefined}
           notesLibrary={quickAdd.notesLibrary}
+          searchLibrary={quickAdd.searchLibrary}
           customPhrasebook={quickAdd.customPhrasebook}
           photos={photos}
           selectedSection={quickAdd.selectedSection}

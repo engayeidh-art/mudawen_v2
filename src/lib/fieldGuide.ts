@@ -1,4 +1,5 @@
-import { LibraryFindingItem, NotesLibraryData, SpaceType } from '../types/mudawwin';
+import { LibraryFindingItem, NotesLibraryData, RoomOptions, SpaceType } from '../types/mudawwin';
+import { currentItem, isApprovedTitle } from '../data/approvedLists';
 import {
   getAllLibraryComponentNames,
   getComponentsForSpaceType,
@@ -58,12 +59,12 @@ type Stop = [label: string, groups: Group[]];
 
 const WALL_MAIN = [
   'تشققات في الجدران',
-  'بقع واتساخات على الجدران',
+  'وجود بقع واتساخات على الجدران',
   'تموجات وعدم استواء الجدران',
-  'خدوش وثقوب في الجدران',
-  'اختلاف لون دهان الجدران',
-  'تقشر أو نقص دهان الجدران',
-  'رطوبة في الجدران',
+  'وجود ثقوب وأضرار في الجدران',
+  'اختلاف ألوان الدهانات',
+  'تقشر وانتفاخ الدهانات', 'عدم اكتمال أعمال الدهانات',
+  'آثار رطوبة وتسربات بالجدران',
 ];
 const WALL_MORE = ['شرخ عميق في الجدار', 'تطبيل في لياسة الجدران'];
 const PAINT: Group = ['دهان الجدران', 'الجدران', WALL_MAIN, WALL_MORE];
@@ -79,30 +80,30 @@ const TILES: Group = [
   ],
   [],
 ];
-const CEILING_RARE = ['اختلاف أو نقص دهان الأسقف', 'كسر في ألواح السقف الجبسية', 'بقع واتساخات على الأسقف'];
+const CEILING_RARE = ['اختلاف ألوان دهانات الأسقف', 'عدم اكتمال أعمال دهانات الأسقف', 'وجود كسور وأضرار في الجبس بورد', 'وجود اتساخات وآثار أعمال التنفيذ على الأسقف'];
 const CEILING: Group = [
   'السقف',
   'الأسقف',
-  ['تشققات في الأسقف', 'رطوبة في الأسقف', 'عيوب في زوايا الظل', 'عيب في غطاء فتحة الصيانة', 'عدم تركيب فتحات الصيانة'],
+  ['تشققات في الأسقف', 'آثار رطوبة وتسربات بالأسقف', 'عدم استقامة زوايا الظل', 'عدم اكتمال تشطيب زوايا الظل', 'عيب في غطاء فتحة الصيانة', 'عدم تركيب فتحات الصيانة'],
   CEILING_RARE,
 ];
 /** Under a crowded stop: the shadow line and the missing hatch are one tap away. */
 const SHORT_CEILING: Group = [
   'السقف',
   'الأسقف',
-  ['تشققات في الأسقف', 'رطوبة في الأسقف', 'عيب في غطاء فتحة الصيانة', 'عدم تركيب فتحات الصيانة'],
-  ['عيوب في زوايا الظل', ...CEILING_RARE],
+  ['تشققات في الأسقف', 'آثار رطوبة وتسربات بالأسقف', 'عيب في غطاء فتحة الصيانة', 'عدم تركيب فتحات الصيانة'],
+  ['عدم استقامة زوايا الظل', 'عدم اكتمال تشطيب زوايا الظل', ...CEILING_RARE],
 ];
 
 const SKEWED = 'صعوبة فتح وإغلاق الأبواب';
-const LOCK = 'خلل في قفل الباب أو مقبضه';
+const LOCK = 'خلل في قفل الباب';
 const LOOSE = 'خلخلة في الباب وهو مغلق';
 const STOPPER = 'عدم تركيب مصدات الأبواب';
-const FRAME = 'فراغ حول إطار الباب';
+const FRAME = 'وجود فراغات بين إطار الباب والجدار';
 const RUST = 'صدأ في مسامير الباب أو إكسسواراته';
-const DOOR_DIRT = 'بقع واتساخات على الأبواب';
+const DOOR_DIRT = 'وجود بقع واتساخات وآثار أعمال التنفيذ على الأبواب';
 const DUST = 'عدم تركيب مانع الأتربة أسفل الأبواب';
-const DOOR_RARE = ['نقص أو تلف إكسسوارات الأبواب', 'عدم اتزان الأبواب', 'خدوش وأضرار في الأبواب', 'صوت عند حركة الباب'];
+const DOOR_RARE = ['عدم إحكام تثبيت مقبض الباب', 'عدم اتزان الأبواب وإغلاقها تلقائيًا', 'وجود خدوش وأضرار في الأبواب', 'صوت عند حركة الباب'];
 const door = (...extra: string[]): Group => [
   'الباب',
   'الأبواب',
@@ -116,20 +117,33 @@ const WINDOW: Group = [
     'صعوبة فتح وإغلاق النوافذ',
     'خلل في قفل النافذة',
     'عدم تركيب أو تلف شبك الحشرات',
-    'نقص السيليكون أو فراغ حول النافذة',
+    'وجود فراغات بين إطار النافذة والجدار',
     'عدم ثبات إطار النافذة أو زجاجها',
   ],
   [
     'عدم إحكام إغلاق النوافذ',
-    'نقص أو تلف جلدة النافذة',
-    'بقع واتساخات على النوافذ',
-    'خدوش وأضرار في إطارات النوافذ',
+    'نقص أو تلف الجلدة بين الزجاج والألمنيوم',
+    'وجود اتساخات وآثار أعمال التنفيذ على النوافذ',
+    'وجود خدوش وأضرار في إطارات النوافذ', 'وجود انثناء في قطاعات الألمنيوم',
     'كسر في زجاج النافذة',
-    'عيوب في فتحات تصريف النافذة',
+    'عدم وجود أو انسداد فتحات تصريف المياه',
     'فراغات في جلسة النافذة',
   ],
 ];
 const DOOR_WINDOW: Stop = ['الباب والنافذة', [door(), WINDOW]];
+/** The outside doors are here, and the sand comes in under them. */
+const ENTRANCE: Stop = [
+  'الأبواب الخارجية والنافذة',
+  [
+    [
+      'الأبواب الخارجية',
+      'الأبواب',
+      [SKEWED, LOCK, DUST, LOOSE, STOPPER, FRAME, RUST, DOOR_DIRT],
+      DOOR_RARE,
+    ],
+    WINDOW,
+  ],
+];
 const BATH_DOOR: Stop = ['الباب والنافذة', [door('عدم عزل الجزء السفلي لأبواب دورات المياه'), WINDOW]];
 
 const EXPOSED = 'أسلاك كهربائية مكشوفة';
@@ -154,6 +168,8 @@ const OUTDOOR_PLUGS: Group = [
   [EXPOSED, NOT_WATERPROOF, EMPTY_BOX, 'مواسير كهربائية مفتوحة'],
   [BROKEN, DEAD, ...PLUG_RARE],
 ];
+/** Said once in a room, under the plugs, not again at every pump, tank and garden bed. */
+const WIRES = [EXPOSED, 'مواسير كهربائية مفتوحة'];
 const LIGHT: Group = [
   'الإنارة',
   'الإنارة',
@@ -181,7 +197,7 @@ const PANEL_NOTES = [
   'عدم وجود قاطع تسرب أرضي',
 ];
 const LOADS = 'سعات قواطع غير مناسبة للأحمال';
-const PANEL: Stop = ['لوحة التوزيع', [['لوحة التوزيع', 'لوحات التوزيع', PANEL_NOTES, [LOADS]]]];
+const PANEL: Stop = ['لوحة الكهرباء', [['لوحة الكهرباء', 'لوحات التوزيع', PANEL_NOTES, [LOADS]]]];
 const FAN: Group = [
   'الشفاط',
   'الشفاط',
@@ -192,13 +208,13 @@ const FAN: Group = [
 const FLOOR_MAIN = [
   'تطبيل في بلاط الأرضيات',
   'كسر في بلاط الأرضيات',
-  'نقص الترويب في بلاط الأرضيات',
-  'بقع واتساخات على بلاط الأرضيات',
+  'نقص ترويبة بلاط الأرضيات',
+  'وجود بقع واتساخات على البلاط',
 ];
 const SKIRTING = 'نقص الوزرة أو انفصالها';
-const SLOPE = 'ميول عكسية في الأرضيات';
+const SLOPE = 'وجود ميول عكسية في الأرضيات';
 const FLOOR_MORE = ['اختلاف ألوان البلاط', 'تفاوت مناسيب البلاط'];
-const FLOOR: Group = ['الأرضية', 'الأرضيات', [...FLOOR_MAIN, SKIRTING], [...FLOOR_MORE, 'هبوط في الأرضيات']];
+const FLOOR: Group = ['الأرضية', 'الأرضيات', [...FLOOR_MAIN, SKIRTING], [...FLOOR_MORE, 'هبوط في الأرضيات', 'فراغات البلاط']];
 const WET_FLOOR: Group = ['الأرضية', 'الأرضيات', [SLOPE, ...FLOOR_MAIN], FLOOR_MORE];
 const KITCHEN_FLOOR: Group = ['الأرضية', 'الأرضيات', [SLOPE, ...FLOOR_MAIN, SKIRTING], FLOOR_MORE];
 const NO_TRAP = 'عدم وجود مانع للروائح في الصفايات';
@@ -235,10 +251,10 @@ const SINK_MAIN = [
   'تسرب مياه أسفل المغسلة',
   'عدم ثبات المغسلة أو خلاطها',
 ];
-const SINK_MORE = ['ضعف تصريف المغسلة', 'عدم وصول المياه إلى خلاط المغسلة', NOT_INSTALLED, DIRTY_WARE];
+const SINK_MORE = ['ضعف تصريف المغسلة', 'عدم وصول المياه إلى خلاط المغسلة'];
 const OVERFLOW = 'خلل في فتحة الفائض بالمغسلة';
 const SINK: Group = ['المغسلة', SANITARY, [...SINK_MAIN, SINK_MORE[0], OVERFLOW], SINK_MORE.slice(1)];
-const KITCHEN_SINK: Group = ['المغسلة', SANITARY, SINK_MAIN, SINK_MORE];
+const KITCHEN_SINK: Group = ['المغسلة', SANITARY, SINK_MAIN, [...SINK_MORE, NOT_INSTALLED, DIRTY_WARE]];
 const HEATER_MORE = ['عدم ثبات السخان أو توصيلاته', 'صمام أمان السخان غير موصول بخط التصريف', 'عدم استكمال تركيب السخان'];
 const PIPES_MORE = [
   'انعكاس خطي المياه الحارة والباردة',
@@ -270,12 +286,15 @@ const SHOWER: Group = [
   'الدش',
   SANITARY,
   ['تسرب مياه من الدش', 'خلل في محوّل الدش', 'عيب في زجاج الدش', 'ضعف تصريف الدش', 'خلل في رأس الدش', 'خلل في سدادة حوض الاستحمام'],
-  ['عدم ثبات عمود الدش', 'نقص السيليكون حول خلاط الدش', 'عدم وصول المياه إلى الدش', NOT_INSTALLED],
+  ['عدم ثبات عمود الدش', 'نقص السيليكون حول خلاط الدش', 'عدم وصول المياه إلى الدش'],
 ];
 const SINK_STOP: Stop = ['المغسلة والسخان', [SINK, WATER]];
 const TOILET_STOP: Stop = ['المرحاض والدش', [TOILET, SHOWER]];
 const WET_CEILING: Stop = ['السقف والكهرباء', [FAN, SHORT_CEILING, WET_PLUGS, LIGHT]];
 const WET_WALLS: Stop = ['الجدران', [TILES, PAINT]];
+/** Always the last stop: open the doors once everything around is done. */
+const CABINETS: Stop = ['الدواليب', [WARDROBE]];
+const KITCHEN_CABINETS: Stop = ['الدواليب والمطبخ', [WARDROBE, MARBLE]];
 
 const STAIRS: Stop = [
   'الدرج والدرابزين',
@@ -284,23 +303,23 @@ const STAIRS: Stop = [
       'الدرج',
       'الدرج',
       [
-        'كسور وأضرار في بلاط الدرج',
-        'نقص الترويب في بلاط الدرج',
+        'وجود كسور وأضرار في بلاط الدرج',
+        'نقص أو تلف ترويبة بلاط الدرج',
         'تفاوت ارتفاعات درجات السلم',
-        'خدوش واتساخات على الدرج',
+        'وجود خدوش واتساخات وآثار أعمال التنفيذ',
         'انخفاض ارتفاع السقف فوق الدرج',
       ],
-      ['ميول غير منتظمة في درجات السلم', 'عدم تركيب أو تلف شرائح مانع الانزلاق'],
+      ['وجود ميول غير منتظمة في درجات السلم', 'اتساخ تجاويف مانع الانزلاق'],
     ],
-    ['الدرابزين', 'الدرج', ['عدم تركيب أو عدم ثبات درابزين الدرج', 'انخفاض ارتفاع الدرابزين'], []],
+    ['الدرابزين', 'الدرج', ['عدم تركيب أو عدم ثبات درابزين الدرج', 'وجود فراغ بين الدرابزين والدرج', 'عدم ملاءمة ارتفاع الدرابزين'], []],
   ],
 ];
 
 /** The walk of each kind of room, as it is really done: in through the door, around, then the floor on the way out. */
 const PLANS: Record<RoomKind | 'floor', Stop[]> = {
   living: [DOOR_WINDOW, POWER, ['الجدران والسقف', [PAINT, CEILING]], ['الأرضية', [FLOOR]]],
-  hall: [DOOR_WINDOW, POWER, PANEL, ['الجدران والسقف', [PAINT, CEILING]], ['الأرضية', [FLOOR]]],
-  bedroom: [DOOR_WINDOW, POWER, ['الجدران والسقف', [PAINT, CEILING]], ['الأرضية والدواليب', [FLOOR, WARDROBE]]],
+  hall: [DOOR_WINDOW, POWER, ['الجدران والسقف', [PAINT, CEILING]], ['الأرضية', [FLOOR]]],
+  bedroom: [DOOR_WINDOW, POWER, ['الجدران والسقف', [PAINT, CEILING]], ['الأرضية', [FLOOR]], CABINETS],
   stairs: [
     ['الجدران والسقف', [PAINT, CEILING]],
     ['الكهرباء والنافذة', [PLUGS, LIGHT, WINDOW]],
@@ -310,9 +329,10 @@ const PLANS: Record<RoomKind | 'floor', Stop[]> = {
   kitchen: [
     DOOR_WINDOW,
     WET_WALLS,
-    ['الدواليب والمغسلة', [WARDROBE, MARBLE, KITCHEN_SINK, ['المياه والسخان', WATER[1], [], [...WATER[2], ...WATER[3]]]]],
+    ['المغسلة والمياه', [KITCHEN_SINK, WATER]],
     WET_CEILING,
     ['الأرضية والصفاية', [KITCHEN_FLOOR, DRAIN]],
+    KITCHEN_CABINETS,
   ],
   laundry: [
     DOOR_WINDOW,
@@ -321,18 +341,25 @@ const PLANS: Record<RoomKind | 'floor', Stop[]> = {
     WET_CEILING,
     ['الأرضية والصفاية', [KITCHEN_FLOOR, DRAIN]],
   ],
-  // A whole floor inspected as one space: its rooms first, then the kitchen, the bathrooms and the stairs
+  // A whole floor inspected as one space: one trade at a time over all of it, as the engineers walk it
   floor: [
-    ['الأبواب والنوافذ', [door('عدم عزل الجزء السفلي لأبواب دورات المياه'), WINDOW]],
     POWER,
     PANEL,
     ['الجدران والسقف', [PAINT, CEILING]],
-    ['الأرضية والدواليب', [FLOOR, WARDROBE]],
-    ['بلاط الجدران والمطبخ', [TILES, MARBLE]],
+    [
+      'الأبواب والنوافذ',
+      [
+        ['الأبواب', 'الأبواب', ENTRANCE[1][0][2], [...DOOR_RARE, 'عدم عزل الجزء السفلي لأبواب دورات المياه']],
+        WINDOW,
+      ],
+    ],
+    ['الأرضية', [FLOOR]],
+    ['بلاط الجدران', [TILES]],
     SINK_STOP,
     TOILET_STOP,
     ['أرضية دورات المياه والشفاط', [['الميول', 'الأرضيات', [SLOPE], []], DRAIN, FAN]],
     STAIRS,
+    KITCHEN_CABINETS,
   ],
   // The outdoor units and their pipes are on the roof, so air conditioning has no place here
   site: [
@@ -355,14 +382,14 @@ const PLANS: Record<RoomKind | 'floor', Stop[]> = {
         [
           'النوافذ من الخارج',
           'النوافذ',
-          ['سوء تشطيب حول النوافذ من الخارج', 'نقص السيليكون أو فراغ حول النافذة', 'عيوب في فتحات تصريف النافذة'],
-          ['فراغات في جلسة النافذة', 'بقع واتساخات على النوافذ', 'كسر في زجاج النافذة'],
+          ['سوء تشطيب حول النوافذ من الخارج', 'وجود فراغات بين إطار النافذة والجدار', 'عدم وجود أو انسداد فتحات تصريف المياه'],
+          ['فراغات في جلسة النافذة', 'وجود اتساخات وآثار أعمال التنفيذ على النوافذ', 'كسر في زجاج النافذة'],
         ],
         [
           'السور',
           'الجدران',
-          ['تشققات في الجدران', 'اختلاف لون دهان الجدران', 'بقع واتساخات على الجدران', 'تقشر أو نقص دهان الجدران'],
-          ['فراغات في فواصل السور', 'كسر أو انفصال في حجر السور', 'رطوبة أسفل السور', 'خدوش وثقوب في الجدران', ...WALL_MORE],
+          ['تشققات في الجدران', 'اختلاف ألوان الدهانات', 'وجود بقع واتساخات على الجدران', 'تقشر وانتفاخ الدهانات', 'عدم اكتمال أعمال الدهانات'],
+          ['فراغات في فواصل السور', 'كسر أو انفصال في حجر السور', 'آثار رطوبة وتسربات بالجدران', 'وجود ثقوب وأضرار في الجدران', ...WALL_MORE],
         ],
       ],
     ],
@@ -381,17 +408,6 @@ const PLANS: Record<RoomKind | 'floor', Stop[]> = {
           ['عدم عمل باب الكراج', 'نقص مسامير تثبيت ذراع باب الكراج', 'فراغ أسفل باب الكراج', 'احتكاك باب الكراج أو عدم استقامة مساره'],
           ['ضجيج من محرك باب الكراج', 'عدم عمل حساس الأمان في باب الكراج', 'خدوش وأضرار في باب الكراج'],
         ],
-        [
-          'موقف السيارة',
-          'موقف السيارة',
-          [
-            'تطبيل في بلاط موقف السيارة',
-            'كسر في بلاط موقف السيارة',
-            'نقص ترويب بلاط موقف السيارة',
-            'ميول غير صحيحة في موقف السيارة',
-          ],
-          ['هبوط في أرضية موقف السيارة', 'عيوب في منحدر دخول السيارة', 'عدم تثبيت مظلة السيارة'],
-        ],
       ],
     ],
     [
@@ -400,7 +416,7 @@ const PLANS: Record<RoomKind | 'floor', Stop[]> = {
         [
           'العدادات والتأريض',
           'العدادات والتأريض',
-          ['تعذّر إغلاق غطاء عداد المياه', 'مواسير مفتوحة عند عداد الكهرباء', 'عدم وجود قضيب التأريض', 'عدم توصيل سلك التأريض'],
+          ['تعذّر إغلاق غطاء عداد المياه', 'مواسير كهربائية مفتوحة', 'عدم وجود قضيب التأريض', 'عدم توصيل سلك التأريض'],
           [
             'عيوب في صندوق عداد الكهرباء',
             'مخلفات أو حشرات في غرفة التأريض',
@@ -419,19 +435,19 @@ const PLANS: Record<RoomKind | 'floor', Stop[]> = {
       ],
     ],
     [
-      'أرضية الحوش والزراعة',
+      'أرضية الفناء والزراعة',
       [
         [
-          'الأرضية',
+          'أرضية الفناء',
           'الأرضيات',
           ['فراغات في بلاط الإنترلوك', ...FLOOR_MAIN.slice(0, 3), SLOPE, 'مخلفات بناء في الموقع'],
-          [FLOOR_MAIN[3], 'هبوط في الأرضيات', ...FLOOR_MORE],
+          ['عيوب في منحدر دخول السيارة', 'عدم تثبيت مظلة السيارة', FLOOR_MAIN[3], 'هبوط في الأرضيات', 'فراغات البلاط', ...FLOOR_MORE],
         ],
         ['الصفاية', 'الصفايات', [DRAIN_DIRT, DRAIN_COVER], [NO_TRAP, SLOW_DRAIN, BROKEN_DRAIN]],
         [
           'الزراعة',
           'منطقة الزراعة',
-          ['عدم تركيب محبس الزراعة', 'أسلاك أو مواسير مكشوفة في منطقة الزراعة'],
+          ['عدم تركيب محبس الزراعة', 'أسلاك كهربائية مكشوفة'],
           [
             'عدم اكتمال أعمال الزراعة والري',
             'عدم عزل حوض الزراعة عن الجدار',
@@ -451,7 +467,7 @@ const PLANS: Record<RoomKind | 'floor', Stop[]> = {
           [
             'عدم اكتمال عزل رقبة الخزان الأرضي',
             'عدم إحكام غطاء الخزان الأرضي',
-            'توصيلات كهربائية مكشوفة عند الخزان',
+            'أسلاك كهربائية مكشوفة',
             'اتساخات داخل الخزان الأرضي',
           ],
           [
@@ -466,7 +482,7 @@ const PLANS: Record<RoomKind | 'floor', Stop[]> = {
         [
           'المضخة',
           'المضخات',
-          ['عدم عمل المضخة', 'عدم ثبات المضخة على القاعدة', 'أسلاك مضخة مكشوفة', 'تسرب مياه من المضخة أو توصيلاتها'],
+          ['عدم عمل المضخة', 'عدم ثبات المضخة على القاعدة', 'أسلاك كهربائية مكشوفة', 'تسرب مياه من المضخة أو توصيلاتها'],
           ['صوت أو اهتزاز في المضخة', 'عدم رفع المضخة عن منسوب الأرضية', 'عدم تثبيت توصيلات المضخة'],
         ],
         [
@@ -508,8 +524,8 @@ const PLANS: Record<RoomKind | 'floor', Stop[]> = {
         [
           'الجدران',
           'الجدران',
-          ['تشققات في الجدران', 'بقع واتساخات على الجدران', 'اختلاف لون دهان الجدران', 'رطوبة في الجدران'],
-          ['تقشر أو نقص دهان الجدران', 'خدوش وثقوب في الجدران', 'تموجات وعدم استواء الجدران', ...WALL_MORE],
+          ['تشققات في الجدران', 'وجود بقع واتساخات على الجدران', 'اختلاف ألوان الدهانات', 'آثار رطوبة وتسربات بالجدران'],
+          ['تقشر وانتفاخ الدهانات', 'عدم اكتمال أعمال الدهانات', 'وجود ثقوب وأضرار في الجدران', 'تموجات وعدم استواء الجدران', ...WALL_MORE],
         ],
       ],
     ],
@@ -521,10 +537,10 @@ const PLANS: Record<RoomKind | 'floor', Stop[]> = {
           'الأرضيات',
           [...FLOOR_MAIN, SKIRTING, SLOPE],
           [
-            'فراغات بين بلاط السطح والسترة',
+            'عدم معالجة التقاء السترة بأرضية السطح',
             'تلف مادة فواصل التمدد في السطح',
             'تلف أو عدم اكتمال العزل المائي',
-            'هبوط في الأرضيات',
+            'هبوط في الأرضيات', 'فراغات البلاط',
             ...FLOOR_MORE,
           ],
         ],
@@ -548,12 +564,12 @@ const PLANS: Record<RoomKind | 'floor', Stop[]> = {
             'عدم رفع الخزان العلوي عن سطح الأرضية',
             'تسرب من الخزان العلوي أو وصلاته',
           ],
-          ['اتساخات داخل الخزان العلوي', 'عدم عمل عوامة الخزان', 'توصيلات كهربائية مكشوفة عند الخزان'],
+          ['اتساخات داخل الخزان العلوي', 'عدم عمل عوامة الخزان', 'أسلاك كهربائية مكشوفة'],
         ],
         [
           'المضخة',
           'المضخات',
-          ['عدم عمل المضخة', 'عدم ثبات المضخة على القاعدة', 'أسلاك مضخة مكشوفة', 'تسرب مياه من المضخة أو توصيلاتها'],
+          ['عدم عمل المضخة', 'عدم ثبات المضخة على القاعدة', 'أسلاك كهربائية مكشوفة', 'تسرب مياه من المضخة أو توصيلاتها'],
           ['صوت أو اهتزاز في المضخة', 'عدم رفع المضخة عن منسوب الأرضية', 'عدم تثبيت توصيلات المضخة'],
         ],
         [
@@ -590,6 +606,41 @@ const PLANS: Record<RoomKind | 'floor', Stop[]> = {
     ],
   ],
 };
+
+const isEntrance = (room: string) => has(normalizeArabicSearch(room), ['مدخل']);
+const isCorridor = (room: string) => has(normalizeArabicSearch(room), ['ممر', 'موزع']);
+
+/** What the engineer chose when adding the room; older rooms get the usual answer for their name. */
+export function roomOptionsOf(
+  saved: Record<string, RoomOptions> | undefined,
+  floor: string,
+  room: string,
+  floorRooms: string[]
+): RoomOptions {
+  const own = saved?.[`${floor}::${room}`] || {};
+  return { ...own, panel: own.panel ?? (isEntrance(room) || (isCorridor(room) && !floorRooms.some(isEntrance))) };
+}
+
+/** Which questions the room sheet asks for a room of this name. */
+export function roomQuestions(room: string, spaceType: SpaceType): { walls: boolean; cabinets: boolean } {
+  const kind = roomKind(room, spaceType);
+  return { walls: ['bath', 'kitchen', 'laundry'].includes(kind), cabinets: kind === 'kitchen' || kind === 'bedroom' };
+}
+
+const onPlugs = ([, groups]: Stop) => groups.some(([, c]) => c === PLUG);
+
+function planOf(kind: RoomKind | 'floor', room: string, options: RoomOptions): Stop[] {
+  let plan = PLANS[kind];
+  // An apartment is one floor: no stairs inside it
+  if (kind === 'floor' && has(normalizeArabicSearch(room), ['شقة'])) return plan.filter((s) => s !== STAIRS);
+  if (kind === 'floor' || kind === 'site' || kind === 'roof') return plan;
+  if (isEntrance(room)) plan = plan.map((s) => (s === DOOR_WINDOW ? ENTRANCE : s));
+  if (options.walls === 'tile') plan = plan.map((s) => (s === WET_WALLS ? ['الجدران', [TILES]] : s));
+  if (options.walls === 'paint') plan = plan.map((s) => (s === WET_WALLS ? ['الجدران', [PAINT]] : s));
+  if (options.cabinets === false) plan = plan.filter((s) => s !== CABINETS && s !== KITCHEN_CABINETS);
+  if (options.panel) plan = plan.flatMap((s) => (onPlugs(s) ? [s, PANEL] : [s]));
+  return plan;
+}
 
 /** A note that names a place or fixture shows only where that thing is. */
 const ONLY_IN: [words: string[], kinds: RoomKind[]][] = [
@@ -634,7 +685,7 @@ function fits(component: string, finding: LibraryFindingItem, kind: RoomKind): b
   const title = normalizeArabicSearch(finding.title);
   return (
     ONLY_IN.every(([words, kinds]) => kinds.includes(kind) || !has(title, words)) &&
-    HIDE.every(([c, kinds, words]) => c !== component || !kinds.includes(kind) || !has(title, words))
+    HIDE.every(([c, kinds, words]) => currentItem(c) !== component || !kinds.includes(kind) || !has(title, words))
   );
 }
 
@@ -675,12 +726,13 @@ export function buildGuideSteps(
   library: NotesLibraryData,
   room: string,
   spaceType: SpaceType,
-  wholeFloor: boolean
+  wholeFloor: boolean,
+  options: RoomOptions = {}
 ): GuideStep[] {
   // «الموقع العام» and «السطح» are one space each in every report, so they keep their own walk
   const outdoor = spaceType === 'الموقع العام' || spaceType === 'السطح';
   const kind = wholeFloor && !outdoor ? null : roomKind(room, spaceType);
-  const plan = PLANS[kind || 'floor'];
+  const plan = planOf(kind || 'floor', room, options);
 
   const all = getAllLibraryComponentNames(library).flatMap((component) =>
     getFindingsForComponent(library, component).map((finding) => ({ component, finding, key: normalizeArabicSearch(finding.title) }))
@@ -694,15 +746,23 @@ export function buildGuideSteps(
   const find = (titles: string[]) => titles.flatMap((t) => byTitle.get(normalizeArabicSearch(t)) || []);
 
   const taken = new Set<string>();
+  // One button for one note in the whole room. Bare wires are recorded with the plugs, wherever they are
+  const shown = new Set<string>();
+  const once = (notes: GuideNote[], component: string) =>
+    notes.filter((n) => {
+      const k = normalizeArabicSearch(n.finding.title);
+      if (WIRES.includes(n.finding.title) && component !== PLUG) return false;
+      return !shown.has(k) && Boolean(shown.add(k));
+    });
   const steps = plan.map(([label, groups]): GuideStep => {
     const items = groups.map(([name, component, titles, more]): GuideGroup => {
-      const notes = find(titles);
-      return { name, component, notes, more: find(more) };
+      const notes = once(find(titles), component);
+      return { name, component: currentItem(component, name), notes, more: once(find(more), component) };
     });
     // The client project's own notes are the reason for this visit: in sight, after the usual ones.
     // Its file often words a usual note its own way: the library's wording is enough then.
     const own = groups.flatMap(([name, component, titles, more]) => {
-      const about = new Set([component, ...find([...titles, ...more]).map((n) => n.component)]);
+      const about = new Set([currentItem(component, name), ...find([...titles, ...more]).map((n) => n.component)]);
       return all.filter(
         (n) =>
           n.finding.fromProject &&
@@ -716,12 +776,15 @@ export function buildGuideSteps(
       );
     });
     if (own.length) items.push({ name: 'ملاحظات المشروع', component: own[0].component, notes: own, more: [] });
-    return { label, component: groups[0][1], groups: items };
+    return { label, component: items[0].component, groups: items.filter((g) => g.notes.length + g.more.length > 0) };
   });
   // An item added to the library later, that no plan knows, gets its own stop where the library puts it
   const known = new Set([
-    ...Object.values(PLANS).flatMap((p) => p.flatMap(([, groups]) => groups.map(([, c]) => c))),
-    ...['السخانات', 'الأسلاك والتمديدات', 'التأريض والحماية', 'التيار الخفيف'],
+    ...Object.values(PLANS).flatMap((p) => p.flatMap(([, groups]) => groups.map(([n, c]) => currentItem(c, n)))),
+    'السطح',
+    'الفناء والسور',
+    'البوابة والكراج',
+    'التيار الخفيف',
   ]);
   const here = new Set(wholeFloor && !outdoor ? [] : getComponentsForSpaceType(library, spaceType));
   for (const c of getAllLibraryComponentNames(library)) {
@@ -730,6 +793,35 @@ export function buildGuideSteps(
     if (notes.length) steps.push({ label: c, component: c, groups: [{ name: c, component: c, notes, more: [] }] });
   }
   return steps.filter((s) => s.groups.length > 0);
+}
+
+/** The library with only what belongs in this place, for picking a note without the guide. */
+export function libraryForPlace(
+  library: NotesLibraryData,
+  room: string,
+  spaceType: SpaceType,
+  wholeFloor: boolean,
+  options: RoomOptions = {}
+): NotesLibraryData {
+  const outdoor = spaceType === 'الموقع العام' || spaceType === 'السطح';
+  const kind = wholeFloor && !outdoor ? null : roomKind(room, spaceType);
+  const titles = new Set(
+    planOf(kind || 'floor', room, { ...options, walls: undefined })
+      .flatMap(([, groups]) => groups.flatMap(([, , usual, more]) => [...usual, ...more]))
+      .map(normalizeArabicSearch)
+  );
+  if (!kind || kind === 'hall' || kind === 'living') titles.add(normalizeArabicSearch(CABLES));
+  return {
+    ...library,
+    components: library.components
+      .map((c) => ({
+        ...c,
+        findings: c.findings.filter((f) =>
+          isApprovedTitle(f.title) ? titles.has(normalizeArabicSearch(f.title)) : !kind || fits(c.component, f, kind)
+        ),
+      }))
+      .filter((c) => c.findings.length > 0),
+  };
 }
 
 /** The first stop after `at` not finished yet, else the first one skipped earlier, else the end. */
@@ -746,7 +838,7 @@ export interface GuideProgress {
 }
 
 // The number changes with the stops, when progress counted on the old ones no longer means the same
-const key = (reportId: string) => `mudawwin_guide8_${reportId}`;
+const key = (reportId: string) => `mudawwin_guide9_${reportId}`;
 
 export function readGuide(reportId: string): GuideProgress {
   try {

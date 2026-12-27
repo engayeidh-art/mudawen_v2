@@ -329,6 +329,24 @@ export function getDefaultFloorsForPropertyType(
 }
 
 /**
+ * A new report with rooms starts with the stairs of each floor (an apartment: its entrance); the engineer
+ * adds the rooms that are there. Only what a new report saves: older ones keep the rooms they had.
+ */
+export function startingRooms(
+  propertyType?: string,
+  keptRooms: string[] = []
+): { customRooms: string[]; hiddenRooms: string[] } {
+  const first = isApartmentPropertyType(propertyType) ? 'المدخل' : 'الدرج';
+  const floors = getDefaultFloorsForPropertyType(propertyType).filter((g) => !g.isSingleSpace);
+  return {
+    customRooms: [
+      ...new Set([...keptRooms, ...floors.filter((g) => !g.rooms.includes(first)).map((g) => `${g.floor}::${first}`)]),
+    ],
+    hiddenRooms: floors.flatMap((g) => g.rooms.filter((r) => r !== first).map((r) => `${g.floor}::${r}`)),
+  };
+}
+
+/**
  * Builds the active Floor -> Rooms tree for any report (Desktop & Mobile),
  * respecting propertyType template, custom floors/rooms, engineer removals (hiddenFloors/hiddenRooms),
  * and ALWAYS preserving any floor or room that already has recorded defects.

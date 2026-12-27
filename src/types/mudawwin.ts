@@ -257,6 +257,7 @@ export interface InspectionReport {
   floorOrder?: string[]; // Engineer's own order of floors (field «ترتيب»); the report follows it
   roomOrder?: string[]; // Engineer's own order of rooms, stored as "floor::room"
   roomSpaceTypes?: Record<string, SpaceType>; // Stored as "floor::room" -> SpaceType
+  roomOptions?: Record<string, RoomOptions>; // Stored as "floor::room": what the room holds, chosen when it is added
   inspectedCleanRooms?: string[]; // Stored as "floor::room" for rooms inspected with no defects
   summaryNote?: string;
   reviewerNote?: string;
@@ -277,6 +278,13 @@ export interface InspectionReport {
   withdrawnAt?: string; // Issued, then withdrawn: the client's link and code are closed
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
+}
+
+/** What a room holds, so the guide asks only about what is there. */
+export interface RoomOptions {
+  panel?: boolean; // The electrical panel is in this room
+  walls?: 'tile' | 'paint' | 'mixed'; // Bathroom, kitchen and laundry walls
+  cabinets?: boolean; // Cabinets or wardrobes are installed
 }
 
 export type AnnotationShapeType = 'arrow' | 'circle' | 'rect' | 'pin' | 'text';

@@ -23,6 +23,7 @@ import {
   normalizeFindingType,
   normalizeSection,
 } from '../data/notesLibraryV5';
+import { currentItem, isApprovedTitle } from '../data/approvedLists';
 
 /** Limits keep one project document well under Firestore's 1 MB. */
 export const MAX_PROJECT_FINDINGS = 400;
@@ -275,11 +276,12 @@ export function mergeProjectNotes(
   const rest: ReuseNote[] = [];
   for (const note of past) {
     const title = normalizeArabicSearch(note.finding.title);
-    if (seen.has(title)) continue;
+    if (seen.has(title) || isApprovedTitle(note.finding.title)) continue;
     seen.add(title);
     const old = OLD_ITEM_NAMES[note.component.trim()];
-    const current = typeof old === 'function' ? old(title) : old;
-    const component = known.get(normalizeArabicSearch(note.component)) || (current && has(current) ? current : undefined);
+    const named = typeof old === 'function' ? old(title) : old;
+    const current = currentItem(named || note.component.trim(), title);
+    const component = known.get(normalizeArabicSearch(note.component)) || (has(current) ? current : undefined);
     if (!component) rest.push(note);
     else added.set(component, [...(added.get(component) || []), { ...note.finding, fromProject: true }]);
   }

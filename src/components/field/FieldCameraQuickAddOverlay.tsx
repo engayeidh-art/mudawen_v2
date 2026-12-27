@@ -35,6 +35,8 @@ interface FieldCameraQuickAddOverlayProps {
   /** Show the whole library in one list (projects without rooms / account switch). */
   showAllSpaces?: boolean;
   notesLibrary: NotesLibraryData;
+  /** Typing a title also finds notes of other places. */
+  searchLibrary?: NotesLibraryData;
   customPhrasebook: PhrasebookTemplate[];
   photos: CapturedFieldPhoto[];
   selectedSection: PickerTab;
@@ -104,6 +106,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
   roomSpaceType,
   showAllSpaces = false,
   notesLibrary,
+  searchLibrary = notesLibrary,
   customPhrasebook,
   photos,
   selectedSection,
@@ -215,7 +218,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
 
     // Tier 2: All built-in library findings
     if (results.length < 8) {
-      for (const compGroup of notesLibrary.components) {
+      for (const compGroup of searchLibrary.components) {
         if (results.length >= 8) break;
         for (let idx = 0; idx < compGroup.findings.length; idx += 1) {
           if (results.length >= 8) break;
@@ -243,7 +246,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
     }
 
     return results;
-  }, [titleInput, activeComponent, presetFindings, notesLibrary, customPhrasebook]);
+  }, [titleInput, activeComponent, presetFindings, searchLibrary, customPhrasebook]);
 
   const handleTapPreset = async (finding: LibraryFindingItem, idx: number) => {
     if (saving || !activeComponent) return;
