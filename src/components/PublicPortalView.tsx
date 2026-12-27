@@ -206,7 +206,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
           <div className="text-center space-y-2">
             <h1 className="text-2xl font-display font-bold text-[#0F172A]">التحقق من صحة التقرير</h1>
             <p className="text-sm text-[#475569]">
-              أدخل رمز التحقق المطبوع على التقرير للتأكد من صحة صدوره واسم المهندس وتاريخ الإصدار دون كشف بيانات العميل أو العقار.
+              أدخل الرمز المطبوع على التقرير.
             </p>
           </div>
 
@@ -260,7 +260,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
                 <div>
                   <div className="text-xs font-semibold text-[#16A34A]">التقرير مسجّل وصحيح</div>
                   <h2 className="text-lg font-display font-bold text-[#0F172A] mt-0.5">
-                    وثيقة فحص هندسي صادرة عبر منصة مدوّن
+                    تقرير فحص صادر عبر مدوّن
                   </h2>
                   <div className="text-xs text-[#64748B] mt-1">
                     رمز التحقق: <span className="font-mono text-[#0F172A]">{verification.verifyCode}</span>
@@ -283,7 +283,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
               </div>
 
               <p className="text-[11px] text-[#64748B] leading-relaxed">
-                حفاظاً على خصوصية العميل والعقار، تكتفي صفحة التحقق العامة بتأكيد صحة صدور التقرير واسم المهندس وتاريخ الإصدار فقط.
+                لا تُعرض هنا بيانات العميل أو العقار.
               </p>
             </div>
           )}
@@ -444,7 +444,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
 
               {publicReport.summaryNote && (
                 <div className="mt-5 pt-5 border-t border-[#E2E8F0]">
-                  <div className="text-xs font-semibold text-[#0F172A] mb-1.5">الملخص الهندسي التنفيذي</div>
+                  <div className="text-xs font-semibold text-[#0F172A] mb-1.5">الملخص</div>
                   <p className="text-sm text-[#334155] leading-relaxed whitespace-pre-line">
                     {publicReport.summaryNote}
                   </p>
@@ -602,7 +602,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
 
                               {d.recommendation && (
                                 <div className="p-3.5 rounded-xl bg-[#F8F9FA] border border-[#E2E8F0]">
-                                  <div className="text-[11px] font-semibold text-[#0F5C4D] mb-1">توصية المعالجة الهندسية</div>
+                                  <div className="text-[11px] font-semibold text-[#0F5C4D] mb-1">التوصية</div>
                                   <p className="text-xs text-[#334155] leading-relaxed whitespace-pre-line">{d.recommendation}</p>
                                 </div>
                               )}
@@ -679,7 +679,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
                       فراغات فُحصت بدون ملاحظات
                     </h2>
                     <p className="text-xs text-[#64748B] mt-0.5">
-                      الفراغات التالية تمت معاينتها ميدانياً خلال جولة الفحص ولم يُرصد بها ملاحظات فنية وقت الزيارة.
+                      لم تظهر في هذه الفراغات ملاحظات وقت الزيارة.
                     </p>
                   </div>
                   <span className="text-xs font-mono font-semibold text-[#16A34A] tabular-nums shrink-0">

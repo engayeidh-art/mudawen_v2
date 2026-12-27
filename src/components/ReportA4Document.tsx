@@ -217,9 +217,9 @@ const FindingCard: React.FC<{
     .map((ph) => ({ ph, src: photoDataMap.get(ph.id) || '' }))
     .filter((p) => Boolean(p.src));
   const rest = item.overflowPhotos;
-  const description = item.defect.description || 'تم رصد الملاحظة ميدانياً وتوثيقها بالصور المرفقة.';
+  const description = (item.defect.description || '').trim();
   const recommendation =
-    item.defect.recommendation || 'معالجة الملاحظة وفق الأصول الفنية والمواصفات الهندسية المعتمدة.';
+    (item.defect.recommendation || '').trim();
   const long = description.length + recommendation.length > 380;
 
   return (
@@ -253,7 +253,9 @@ const FindingCard: React.FC<{
       <div className="flex-1 min-h-0 pt-[11px] flex gap-[14px]">
         <div className="flex-1 min-w-0 min-h-0 flex flex-col">
           <div className="shrink-0">
-            <div className="text-[10px] font-bold text-[#64748B] mb-[2px]">الوصف الفني</div>
+            {description && (
+              <>
+            <div className="text-[10px] font-bold text-[#64748B] mb-[2px]">الوصف</div>
             <p
               className={`text-[#1E293B] whitespace-pre-line ${
                 long ? 'text-[10.5px] leading-[1.55] line-clamp-6' : 'text-[12px] leading-[1.65] line-clamp-5'
@@ -261,8 +263,12 @@ const FindingCard: React.FC<{
             >
               {description}
             </p>
+              </>
+            )}
             <div className="mt-[8px] rounded-[7px] bg-[#F8FAFC] border border-[#E2E8F0] px-[11px] py-[8px]">
-              <div className="text-[10px] font-bold text-[#0F5C4D] mb-[2px]">التوصية والمعالجة</div>
+              {recommendation && (
+                <>
+              <div className="text-[10px] font-bold text-[#0F5C4D] mb-[2px]">التوصية</div>
               <p
                 className={`text-[#334155] ${
                   long ? 'text-[10.5px] leading-[1.5] line-clamp-5' : 'text-[11.5px] leading-[1.6] line-clamp-5'
@@ -270,6 +276,8 @@ const FindingCard: React.FC<{
               >
                 {recommendation}
               </p>
+                </>
+              )}
               <div className="mt-[6px] pt-[5px] border-t border-[#E2E8F0] flex items-center justify-between gap-2 text-[10px] font-semibold text-[#334155]">
                 <span className="shrink-0">
                   القسم: <span className="text-[#0F172A]">{sectionLabel(item.section)}</span>
@@ -456,7 +464,7 @@ const FixedDefectCard: React.FC<{
             <div className="overflow-hidden">
               <div className="text-[10px] font-bold text-[#64748B] mb-[2px]">وصف الملاحظة الأصلية</div>
               <p className="text-[11px] leading-[1.55] text-[#1E293B] line-clamp-2">
-                {item.defect.description || 'تم رصد الملاحظة في زيارة الفحص الأولى.'}
+                {item.defect.description || item.defect.title}
               </p>
             </div>
             <div className="rounded-[7px] bg-[#F8FAFC] border border-[#E2E8F0] px-[10px] py-[7px] flex items-center justify-between gap-3 text-[10.5px]">
@@ -647,7 +655,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
                   <div className="w-[64px] h-[3px] bg-[#0F5C4D] mb-4" />
                   <div className="text-[15px] font-bold text-[#0F172A]">{meta.title}</div>
                   <div className="text-[12px] text-[#64748B] mt-2">
-                    {addressSummaryLine || 'توثيق فني ميداني شامل لفراغات العقار'}
+                    {addressSummaryLine || 'تقرير فحص'}
                   </div>
                 </div>
               )}
@@ -663,11 +671,10 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
 
               <div className="flex items-center gap-[14px] p-[10px] rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC]">
                 <div className="text-left space-y-[3px]">
-                  <div className="text-[10px] font-semibold text-[#0F5C4D]">التحقق من صحة التقرير</div>
+                  <div className="text-[10px] font-semibold text-[#0F5C4D]">امسح للتحقق</div>
                   <div className="text-[10.5px] font-mono font-bold text-[#0F172A]" dir="ltr">
                     {meta.verifyCode || '—'}
                   </div>
-                  <div className="text-[9.5px] text-[#64748B]">امسح الرمز للتحقق من الإصدار</div>
                 </div>
                 {qrDataUrl ? (
                   <img
@@ -816,7 +823,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
                 {(meta.summaryNote || meta.reportTextDefaults?.introduction) && (
                   <div className="mt-[20px] p-[14px] rounded-[8px] bg-[#F8FAFC] border border-[#E2E8F0]">
                     <div className="text-[11.5px] font-bold text-[#0F5C4D] mb-[4px]">
-                      {meta.summaryNote ? 'الملخص الهندسي التنفيذي' : 'مقدمة التقرير'}
+                      {meta.summaryNote ? 'الملخص' : 'المقدمة'}
                     </div>
                     <p className="text-[11.5px] leading-[1.7] text-[#334155] whitespace-pre-line">
                       {meta.summaryNote || meta.reportTextDefaults?.introduction}
@@ -849,9 +856,6 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
                   المحتويات {contentsChunks.length > 1 ? `(${chunkIdx + 1}/${contentsChunks.length})` : ''}
                 </h2>
               </div>
-              <span className="text-[11px] text-[#64748B] whitespace-nowrap shrink-0">
-                التجميع: {docModel.groupingMode === 'room' ? 'حسب الدور والفراغ' : 'حسب الأقسام الهندسية الأربعة'}
-              </span>
             </div>
 
             <div className="mt-[14px] flex-1 min-h-0">
@@ -909,19 +913,19 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
                   <div className="p-[10px] rounded-[7px] border border-[#DC2626]/40 bg-[#FEF2F2]">
                     <div className="font-bold text-[#DC2626] mb-[3px]">طارئ</div>
                     <p className="text-[#475569] leading-[1.5]">
-                      ملاحظات تؤثر على السلامة أو تسبب ضرراً مباشراً للمبنى وتستدعي معالجة فورية.
+                      خطر على السلامة أو المبنى، ويُعالج فورًا.
                     </p>
                   </div>
                   <div className="p-[10px] rounded-[7px] border border-[#EA580C]/40 bg-[#FFF7ED]">
                     <div className="font-bold text-[#C2410C] mb-[3px]">لازم</div>
                     <p className="text-[#475569] leading-[1.5]">
-                      ملاحظات تنفيذية أو وظيفية يلزم إصلاحها ومعالجتها قبل الاستلام أو السكن.
+                      عيب يلزم إصلاحه قبل الاستلام أو السكن.
                     </p>
                   </div>
                   <div className="p-[10px] rounded-[7px] border border-[#2563EB]/40 bg-[#EFF6FF]">
                     <div className="font-bold text-[#1D4ED8] mb-[3px]">تكميلي</div>
                     <p className="text-[#475569] leading-[1.5]">
-                      ملاحظات تحسينية أو جمالية يُوصى باستكمالها لرفع جودة التشطيب النهائي.
+                      تحسين لجودة التشطيب.
                     </p>
                   </div>
                 </div>
@@ -1070,7 +1074,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
               </div>
 
               <p className="text-[12px] text-[#475569] leading-[1.7] mt-[14px] mb-[18px]">
-                تمت معاينة الفراغات التالية ميدانياً خلال جولة الفحص الهندسي ولم تُرصد بها ملاحظات فنية ظاهرة وقت الزيارة:
+                لم تظهر في هذه الفراغات ملاحظات وقت الزيارة.
               </p>
 
               <div className="grid grid-cols-2 gap-[14px]">
@@ -1110,10 +1114,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
             verifyCode={meta.verifyCode}
           >
             <div className="flex items-baseline justify-between pb-[12px] border-b-2 border-[#0F172A] mb-[16px]">
-              <h2 className="text-[18px] font-bold text-[#0F172A]">ملحق الصور الإضافية</h2>
-              <span className="text-[11px] text-[#64748B]">
-                استكمال ترقيم صور الملاحظات دون تكرار
-              </span>
+              <h2 className="text-[18px] font-bold text-[#0F172A]">ملحق الصور</h2>
             </div>
 
             <div className="grid grid-cols-2 grid-rows-3 gap-[14px] flex-1 min-h-0">
@@ -1168,7 +1169,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
         );
       })}
 
-      {/* ==================== FINAL PAGE: شروط ونطاق التقرير ونهاية التقرير ==================== */}
+      {/* ==================== FINAL PAGE: شروط التقرير ونهاية التقرير ==================== */}
       {(() => {
         const pNo = nextPage();
         return (
@@ -1176,12 +1177,12 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
             key="page-terms-end"
             pageNumber={pNo}
             totalPages={totalPages}
-            headerTitle="شروط ونطاق التقرير"
+            headerTitle="شروط التقرير"
             reportTitle={meta.title}
             verifyCode={meta.verifyCode}
           >
             <div className="pb-[14px] border-b-2 border-[#0F172A]">
-              <h2 className="text-[20px] font-bold text-[#0F172A]">شروط ونطاق التقرير</h2>
+              <h2 className="text-[20px] font-bold text-[#0F172A]">شروط التقرير</h2>
             </div>
 
             <div className="mt-[18px] space-y-[12px] text-[12px] leading-[1.8] text-[#334155]">
@@ -1201,7 +1202,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
 
               {(meta.reportTextDefaults?.closingNote || DEFAULT_REPORT_TEXT_DEFAULTS.closingNote) && (
                 <div className="p-[13px] rounded-[8px] bg-[#ECFDF5]/60 border border-[#0F5C4D]/25">
-                  <div className="font-bold text-[#0F5C4D] mb-[3px] text-[11.5px]">الملاحظة الختامية</div>
+                  <div className="font-bold text-[#0F5C4D] mb-[3px] text-[11.5px]">الخاتمة</div>
                   <p className="text-[#1E293B]">
                     {meta.reportTextDefaults?.closingNote || DEFAULT_REPORT_TEXT_DEFAULTS.closingNote}
                   </p>
@@ -1241,7 +1242,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
               <div className="w-[120px] h-[2px] bg-[#0F5C4D]" />
               <div className="text-[14px] font-bold text-[#0F172A] tracking-wide">نهاية التقرير</div>
               <div className="text-[10.5px] text-[#64748B]">
-                صدر عبر منصة مدوّن، والمحتوى الفني بمسؤولية المهندس المُعِد
+                صدر عبر مدوّن، والمحتوى الفني مسؤولية المهندس الفاحص
               </div>
             </div>
           </PageFrame>
