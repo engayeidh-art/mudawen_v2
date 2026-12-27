@@ -43,6 +43,12 @@ export default {
     if (isMediaPath(u.pathname)) return handleMedia(req, env, ctx);
     if (isApiPath(u.pathname)) return handleApi(req, env, ctx);
     if (env.OLD && toOld(u)) return env.OLD.fetch(req);
-    return env.ASSETS.fetch(req);
+    const res = await env.ASSETS.fetch(req);
+    // While a deploy is spreading, an app file may not exist here yet. Answering with index.html (200) made
+    // browsers keep that page as the app's code: a white page on every visit. Say "not found" instead.
+    if (u.pathname.startsWith('/assets/') && (res.headers.get('content-type') || '').includes('text/html')) {
+      return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' } });
+    }
+    return res;
   },
 };
