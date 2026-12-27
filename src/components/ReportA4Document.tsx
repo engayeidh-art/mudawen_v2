@@ -1,3 +1,4 @@
+import { publicUrl } from '../lib/publicUrl';
 import { sectionLabel } from '../data/notesLibraryV5';
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
@@ -499,8 +500,8 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
 
   const verifyUrl = meta.verifyCode
-    ? `${window.location.origin}${window.location.pathname}#verify/${meta.verifyCode}`
-    : `${window.location.origin}${window.location.pathname}#verify`;
+    ? publicUrl(`verify/${meta.verifyCode}`)
+    : publicUrl('verify');
 
   useEffect(() => {
     let active = true;

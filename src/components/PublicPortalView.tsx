@@ -1,3 +1,4 @@
+import { publicUrl } from '../lib/publicUrl';
 import { sectionLabel } from '../data/notesLibraryV5';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -169,7 +170,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
   }, [filteredDefects, grouping]);
 
   const verifyUrl = publicReport
-    ? `${window.location.origin}${window.location.pathname}#verify/${publicReport.verifyCode}`
+    ? publicUrl(`verify/${publicReport.verifyCode}`)
     : '';
 
   const normalizedPublicMeta = useMemo(

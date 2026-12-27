@@ -1,3 +1,4 @@
+import { publicUrl } from '../lib/publicUrl';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -158,7 +159,7 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
   };
 
   const handleCopyLink = (verifyCode: string) => {
-    const link = `${window.location.origin}${window.location.pathname}#report/${verifyCode}`;
+    const link = publicUrl(`report/${verifyCode}`);
     navigator.clipboard.writeText(link).catch(() => {});
     setCopiedCode(verifyCode);
     onToast('تم نسخ رابط بوابة العميل');

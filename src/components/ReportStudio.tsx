@@ -1,3 +1,4 @@
+import { publicUrl } from '../lib/publicUrl';
 import { sectionLabel } from '../data/notesLibraryV5';
 import { VoiceNotePlayer } from './VoiceNotePlayer';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -1444,10 +1445,10 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   };
 
   const clientPortalUrl = report.verifyCode
-    ? `${window.location.origin}${window.location.pathname}#report/${report.verifyCode}`
+    ? publicUrl(`report/${report.verifyCode}`)
     : '';
   const verifyPortalUrl = report.verifyCode
-    ? `${window.location.origin}${window.location.pathname}#verify/${report.verifyCode}`
+    ? publicUrl(`verify/${report.verifyCode}`)
     : '';
 
   const copyPortalLink = () => {
