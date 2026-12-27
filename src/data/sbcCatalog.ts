@@ -35,7 +35,7 @@ export const INSPECTION_CATEGORIES: SectionDescriptor[] = [
   { id: 'إنشاء', code: 'STR', name: 'إنشائي', shortName: 'إنشائي', shortcut: '1' },
   { id: 'تشطيبات', code: 'ARC', name: 'معماري', shortName: 'معماري', shortcut: '2' },
   { id: 'كهرباء', code: 'ELC', name: 'كهرباء', shortName: 'كهرباء', shortcut: '3' },
-  { id: 'سباكة', code: 'MEP', name: 'سباكة', shortName: 'سباكة', shortcut: '4' },
+  { id: 'سباكة', code: 'MEP', name: 'سباكة وتكييف', shortName: 'سباكة', shortcut: '4' },
 ];
 
 // Supports looking up canonical 4 sections, previous 4-section labels, AND legacy 7-axis keys seamlessly

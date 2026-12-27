@@ -55,7 +55,7 @@ export const SECTION_META: Record<
   },
   سباكة: {
     id: 'سباكة',
-    name: 'سباكة',
+    name: 'سباكة وتكييف',
     shortName: 'سباكة',
     shortcut: '4',
     colorClass: 'text-[#1D4ED8]',
