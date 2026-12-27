@@ -23,7 +23,7 @@ import {
   getDefectSection,
 } from '../data/notesLibraryV5';
 import { getDefectPhotos, groupCleanRoomsByFloor } from './mudawwinService';
-import { defectLocationLabel, formatLocationLabel, orderRank, photoLocation } from './defectLocations';
+import { formatLocationLabel, reportLocationsLabel, orderRank, photoLocation } from './defectLocations';
 import { resolvePhotoDisplayUrl } from './photoVault';
 
 export interface NormalizedReportMeta {
@@ -380,7 +380,7 @@ export function buildReportDocument(
       groupLabel: entry.groupLabel,
       floor: d.floor || 'غير محدد',
       room: d.room || 'غير محدد',
-      locationLabel: defectLocationLabel(d),
+      locationLabel: reportLocationsLabel(d),
       component: d.component || '',
       section: getDefectSection(d),
       actionType: getDefectActionType(d),

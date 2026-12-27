@@ -28,7 +28,7 @@ import {
   getDefectPhotos,
   groupCleanRoomsByFloor,
 } from '../lib/mudawwinService';
-import { defectLocationLabel, photoLocationLabel } from '../lib/defectLocations';
+import { reportLocationsLabel, photoLocationLabel } from '../lib/defectLocations';
 import { normalizePublicReportMeta } from '../lib/reportDocumentBuilder';
 import { AnnotatedImage } from './AnnotatedImage';
 import { LightboxPhotoItem, PhotoLightboxModal } from './PhotoLightboxModal';
@@ -80,7 +80,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
         id: d.afterPhotoId || undefined,
         url: d.afterPhotoUrl || undefined,
         alt: `${d.title} — بعد الإصلاح`,
-        caption: `${defectLocationLabel(d)} · ${d.title} (بعد الإصلاح)`,
+        caption: `${reportLocationsLabel(d)} · ${d.title} (بعد الإصلاح)`,
       });
     }
     if (items.length === 0) return;
@@ -586,7 +586,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
                                   </>
                                 )}
                                 <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
-                                <span className="text-[#475569]">{defectLocationLabel(d)}</span>
+                                <span className="text-[#475569]">{reportLocationsLabel(d)}</span>
                                 {d.sbcCode && (
                                   <>
                                     <span aria-hidden="true" className="text-[#CBD5E1]">·</span>

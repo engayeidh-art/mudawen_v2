@@ -45,6 +45,22 @@ export function defectLocationLabel(d: Placed): string {
   return locationsLabel(defectLocations(d)) || 'غير محدد';
 }
 
+const NAMED_PLACES = 4;
+
+/** Places as printed for the client: up to 4 by name, more than that as one general phrase. */
+export function reportLocationsLabel(d: Placed): string {
+  const list = defectLocations(d);
+  if (list.length <= NAMED_PLACES) return defectLocationLabel(d);
+  const floors = [...new Set(list.map((l) => (l.floor || '').trim()))];
+  return floors.length === 1 ? `عموم ${floors[0]}` : 'عموم المبنى';
+}
+
+/** Several places written by name: too long for a note's header, so they get their own line. */
+export function hasNamedPlaces(d: Placed): boolean {
+  const n = defectLocations(d).length;
+  return n > 1 && n <= NAMED_PLACES;
+}
+
 /** Position in the engineer's own order; places he didn't order come after, in their usual order. */
 export function orderRank(order: string[] | undefined, key: string): number {
   const i = order ? order.indexOf(key) : -1;
