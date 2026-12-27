@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Camera, Check, Mic, Plus, X } from 'lucide-react';
+import { Camera, Check, ChevronDown, Mic, Plus, X } from 'lucide-react';
 import {
   LibraryFindingItem,
   NotesLibraryData,
@@ -15,11 +15,12 @@ import {
   SHORT_LABEL_MAX,
   findingLabel,
   getFieldPickerGroups,
+  getFindingsForComponent,
   getTabFindings,
   sectionForTab,
   normalizeSection,
 } from '../../data/notesLibraryV5';
-import { GuideNote, GuideStep } from '../../lib/fieldGuide';
+import { GuideGroup, GuideNote, GuideStep } from '../../lib/fieldGuide';
 import { CapturedFieldPhoto } from './ContinuousCameraView';
 import { ReuseNote } from '../../lib/clientProjects';
 import { FieldReuseNotes, ReuseTab } from './FieldReuseNotes';
@@ -124,6 +125,8 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
   const [titleInput, setTitleInput] = useState('');
   const [reuseTab, setReuseTab] = useState<ReuseTab>(null);
   const [flashedKey, setFlashedKey] = useState<string | null>(null);
+  /** Items of the stop whose rarer notes are open. */
+  const [openMore, setOpenMore] = useState<Set<string>>(new Set());
 
   // Strict SpaceType components for the active room
   const spaceGroups = useMemo(
@@ -283,6 +286,18 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
       withVoice,
       placeholderTitle: !clean,
     });
+  };
+
+  // «أخرى» of one item: the shots are kept under it, to be written in the office
+  const handleOtherOf = async (group: GuideGroup) => {
+    if (saving) return;
+    const clean = titleInput.trim();
+    const first = [...group.notes, ...group.more].find((n) => n.component === group.component);
+    const section = normalizeSection(
+      (first?.finding || getFindingsForComponent(notesLibrary, group.component)[0])?.section
+    );
+    setFlashedKey(`other::${group.name}`);
+    await onSaveCustom(clean || `أخرى — ${group.name}`, section, group.component, { placeholderTitle: !clean });
   };
 
   const sectionColor = PICKER_TAB_META[selectedSection];
@@ -506,14 +521,49 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
 
         {guideStep && !showSuggestions && (
           <>
-            {guideStep.groups.map((g) => (
-              <section key={g.name} className="space-y-1.5">
-                {guideStep.groups.length > 1 && (
-                  <h3 className="text-xs font-bold text-[#64748B] dark:text-[#94A3B8]">{g.name}</h3>
-                )}
-                {guideGrid(g.notes, !g.notes.some((n) => n.finding.fromProject))}
-              </section>
-            ))}
+            {guideStep.groups.map((g) => {
+              const open = openMore.has(g.name);
+              return (
+                <section key={g.name} className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <h3 className="flex-1 min-w-0 truncate text-sm font-bold text-[#334155] dark:text-[#CBD5E1]">{g.name}</h3>
+                    {g.more.length > 0 && (
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        aria-label={`مزيد من ملاحظات ${g.name}`}
+                        onClick={() =>
+                          setOpenMore((cur) => {
+                            const next = new Set(cur);
+                            if (!next.delete(g.name)) next.add(g.name);
+                            return next;
+                          })
+                        }
+                        className="h-10 px-3 rounded-xl bg-[#F1F4F6] dark:bg-[#1E293B] text-[13px] font-bold text-[#334155] dark:text-[#CBD5E1] inline-flex items-center gap-1 shrink-0 active:scale-95 transition-transform"
+                      >
+                        <span>{open ? 'أقل' : `مزيد (${g.more.length})`}</span>
+                        <ChevronDown className={`w-4 h-4 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={saving}
+                      aria-label={`أخرى في ${g.name}`}
+                      onClick={() => void handleOtherOf(g)}
+                      className={`h-10 px-3.5 rounded-xl border-2 border-dashed text-[13px] font-bold shrink-0 active:scale-95 transition-transform disabled:opacity-50 ${
+                        flashedKey === `other::${g.name}`
+                          ? 'border-[#16A34A] bg-[#DCFCE7] text-[#15803D]'
+                          : 'border-[#94A3B8] dark:border-[#475569] text-[#475569] dark:text-[#CBD5E1]'
+                      }`}
+                    >
+                      أخرى
+                    </button>
+                  </div>
+                  {g.notes.length > 0 && guideGrid(g.notes, !g.notes.some((n) => n.finding.fromProject))}
+                  {open && guideGrid(g.more, true)}
+                </section>
+              );
+            })}
           </>
         )}
 
@@ -642,7 +692,8 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
       {/* Thumb bar: keep the shots under the open component without a ready note, or talk */}
       <div className="shrink-0 border-t border-[#E2E8F0] dark:border-[#243240]">
         <div className="w-full max-w-lg mx-auto px-4 pt-3 pb-safe-3 flex items-center gap-2">
-          <button
+          {/* In the guided walk every item has its own «أخرى» */}
+          {(!guideStep || hasTypedTitle) && (<button
             type="button"
             disabled={saving}
             onClick={() => handleQuickSave(false)}
@@ -658,12 +709,12 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
                 ? 'أخرى — بدون بند'
                 : `أخرى — ${activeComponent}`}
             </span>
-          </button>
+          </button>)}
           <button
             type="button"
             disabled={saving}
             onClick={() => handleQuickSave(true)}
-            className="min-h-[52px] px-4 rounded-xl bg-[#DC2626] text-white text-sm font-bold flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform disabled:opacity-50"
+            className="min-h-[52px] px-4 rounded-xl bg-[#DC2626] text-white text-sm font-bold flex items-center justify-center gap-1.5 shrink-0 only:flex-1 active:scale-95 transition-transform disabled:opacity-50"
             aria-label="حفظ الصور وتسجيل ملاحظة صوتية"
           >
             <Mic className="w-5 h-5" />

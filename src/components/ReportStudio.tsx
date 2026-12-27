@@ -83,6 +83,8 @@ import {
   normalizeFindingType,
   normalizeSection,
 } from '../data/notesLibraryV5';
+import { withFieldNotes } from '../data/fieldNotes';
+import { withTourNotes } from '../data/tourNotes';
 import { useShowAllLibrary } from '../lib/customization';
 import {
   MAX_DEFECT_PHOTOS,
@@ -150,12 +152,14 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   profile,
   report,
   customPhrasebook,
-  notesLibrary,
+  notesLibrary: storedLibrary,
   onBack,
   onOpenPublicReport,
   onNavigateBilling,
   onToast,
 }) => {
+  // The same titles and texts the tour offers; the stored library itself is only edited in its own page
+  const notesLibrary = useMemo(() => withTourNotes(withFieldNotes(storedLibrary)), [storedLibrary]);
   const isOnline = useOnlineStatus();
   const [defects, setDefects] = useState<DefectItem[]>([]);
   const [groupingMode, setGroupingMode] = useState<GroupingMode>(report.groupingMode || 'room');
