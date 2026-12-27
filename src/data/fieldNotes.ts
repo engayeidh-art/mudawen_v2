@@ -451,7 +451,11 @@ export function withFieldNotes(library: NotesLibraryData): NotesLibraryData {
     ],
     spaceTypes: library.spaceTypes.map((s) => ({
       ...s,
-      components: [...s.components, ...places.filter((p) => p.type === s.type).map((p) => p.component)],
+      components: [
+        // Air conditioning outdoors is on the roof; the yard only offered it by mistake
+        ...s.components.filter((c) => s.type !== 'الموقع العام' || c !== 'التكييف'),
+        ...places.filter((p) => p.type === s.type).map((p) => p.component),
+      ],
     })),
   };
 }
