@@ -1,4 +1,4 @@
-import { sectionLabel } from '../data/notesLibraryV5';
+import { getDefectReference, sectionLabel } from '../data/notesLibraryV5';
 import {
   ActionType,
   DefectItem,
@@ -385,7 +385,7 @@ export function buildReportDocument(
       section: getDefectSection(d),
       actionType: getDefectActionType(d),
       findingType,
-      reference: d.sbcCode || '',
+      reference: getDefectReference(d),
       allPhotos,
       mainPhoto,
       inlineRowPhotos,

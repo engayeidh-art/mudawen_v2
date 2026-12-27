@@ -520,6 +520,33 @@ export function getDefectSection(defect: Pick<DefectItem, 'section' | 'category'
   return normalizeSection(defect.section || defect.category);
 }
 
+/**
+ * What the report shows as «المرجع». The engineer's own text wins. Otherwise safety and function notes name
+ * the Saudi code book of their trade (a general reference, never a clause), and finishing notes say «جودة الأعمال».
+ */
+export function getDefectReference(
+  defect: Pick<DefectItem, 'sbcCode' | 'section' | 'category' | 'component' | 'actionType' | 'severity'>
+): string {
+  const own = (defect.sbcCode || '').trim();
+  // Leftover chat lines pasted from an AI answer are not a reference
+  if (own && !/أخبرني|أرسل لي|أعدّ?لها|فالمكوّن/.test(own)) return own;
+  const action = getDefectActionType(defect);
+  if (action === 'تكميلي') return QUALITY_REFERENCE;
+  if (/تكييف/.test(defect.component || '')) return 'الكود السعودي الميكانيكي SBC 501';
+  switch (getDefectSection(defect)) {
+    case 'كهرباء':
+      return 'الكود السعودي الكهربائي SBC 401';
+    case 'سباكة':
+      return 'الكود السعودي للتمديدات الصحية SBC 701';
+    case 'إنشاء':
+      return 'كود البناء السعودي الإنشائي SBC 304';
+    default:
+      return action === 'طارئ' ? 'الكود السعودي للمباني السكنية SBC 1101' : QUALITY_REFERENCE;
+  }
+}
+
+export const QUALITY_REFERENCE = 'جودة الأعمال والتشطيب';
+
 export function getDefectActionType(defect: Pick<DefectItem, 'actionType' | 'severity'>): ActionType {
   return normalizeActionType(defect.actionType, defect.severity);
 }

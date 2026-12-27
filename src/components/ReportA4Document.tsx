@@ -340,7 +340,7 @@ const FixedDefectCard: React.FC<{
                   <span className="text-[#334155] font-semibold">
                     القسم: <span className="text-[#0F172A]">{sectionLabel(item.section)}</span>
                   </span>
-                  <span className="text-[#475569] font-mono">
+                  <span className="text-[#475569]">
                     المرجع: <span className="text-[#0F5C4D] font-semibold">{item.reference || '—'}</span>
                   </span>
                 </div>
@@ -372,27 +372,32 @@ const FixedDefectCard: React.FC<{
           {(inlinePhotos.length > 0 || overflowCount > 0) && (
             <div className="pt-[8px] border-t border-[#E2E8F0] shrink-0 space-y-[5px]">
               {inlinePhotos.length > 0 && (
-                <div className="flex items-center gap-[10px]">
+                <div className="flex items-start gap-[14px]">
                   {inlinePhotos.map(({ ph, src }) => (
-                    <div key={ph.id} className="flex-1 max-w-[25%] min-w-0 flex items-center gap-[7px]">
-                    <div className="relative w-[66px] h-[88px] shrink-0 rounded-[6px] overflow-hidden border border-[#CBD5E1] bg-[#F1F3F5] flex items-center justify-center">
-                      <img src={src} alt={`صورة ${ph.code}`} className="w-full h-full object-contain block" />
-                      <span
-                        dir="ltr"
-                        className="absolute bottom-[3px] left-[3px] px-[4px] py-[1px] rounded-[3px] bg-[#0F172A]/85 text-[#FFFFFF] text-[9px] font-mono font-bold"
-                      >
-                        {ph.code}
-                      </span>
-                    </div>
-                    <div className="min-w-0 text-[9.5px] leading-[1.45] text-[#334155]">
-                      <div className="font-bold line-clamp-3">{ph.room || ph.floor}</div>
-                      {ph.room && <div className="text-[#64748B] line-clamp-2">{ph.floor}</div>}
-                    </div>
+                    <div key={ph.id} className="w-[84px] shrink-0 flex flex-col items-center gap-[3px]">
+                      <div className="relative w-[60px] h-[80px] rounded-[6px] overflow-hidden border border-[#CBD5E1] bg-[#F1F3F5] flex items-center justify-center">
+                        <img src={src} alt={`صورة ${ph.code}`} className="w-full h-full object-contain block" />
+                        <span
+                          dir="ltr"
+                          className="absolute bottom-[3px] left-[3px] px-[4px] py-[1px] rounded-[3px] bg-[#0F172A]/85 text-[#FFFFFF] text-[9px] font-mono font-bold"
+                        >
+                          {ph.code}
+                        </span>
+                      </div>
+                      <div className="w-full text-center text-[9px] leading-[1.35] text-[#334155]">
+                        <div className="font-bold truncate">{ph.room || ph.floor}</div>
+                        {ph.room && <div className="text-[#64748B] truncate">{ph.floor}</div>}
+                      </div>
                     </div>
                   ))}
+                  {overflowCount > 0 && (
+                    <div className="mr-auto self-center text-[10.5px] font-semibold text-[#0F5C4D] text-left">
+                      +{overflowCount} — راجع ملحق الصور
+                    </div>
+                  )}
                 </div>
               )}
-              {overflowCount > 0 && (
+              {inlinePhotos.length === 0 && overflowCount > 0 && (
                 <div className="text-[10.5px] font-semibold text-[#0F5C4D] text-left">
                   +{overflowCount} — راجع ملحق الصور
                 </div>
