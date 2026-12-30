@@ -23,7 +23,7 @@ interface FieldVoiceRecorderSheetProps {
 }
 
 /**
- * Voice mode popup (الإعدادات ← تخصيص ← الوضع الصوتي): opens right after a note is saved.
+ * Voice mode popup (الإعدادات ← تخصيص ← الوضع الصوتي): opens after the engineer saves a note of their own («أخرى»).
  * Works like a voice recorder: record / stop, listen, redo, save — or skip.
  */
 export const FieldVoiceRecorderSheet: React.FC<FieldVoiceRecorderSheetProps> = ({

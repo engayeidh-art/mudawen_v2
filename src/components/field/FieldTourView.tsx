@@ -234,7 +234,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   const [undoBanner, setUndoBanner] = useState<QuickSavedUndoState | null>(null);
   const undoTimerRef = useRef<number | null>(null);
 
-  // Voice mode (الإعدادات ← تخصيص): recorder pops up after each saved note
+  // Voice mode (الإعدادات ← تخصيص): recorder pops up after a note of the engineer's own («أخرى» or typed), never after a ready library note
   const accountCustom = useAccountCustomization();
   const [voiceTarget, setVoiceTarget] = useState<{ id: string; title: string; autoStart?: boolean } | null>(null);
   const [voiceSaving, setVoiceSaving] = useState(false);
@@ -929,7 +929,6 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       undoTimerRef.current = window.setTimeout(() => {
         setUndoBanner(null);
       }, 6500);
-      promptVoiceFor(newDefectId, finding.title);
     } finally {
       setSavingPresetKey(null);
     }
@@ -1018,7 +1017,6 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     undoTimerRef.current = window.setTimeout(() => {
       setUndoBanner(null);
     }, 5500);
-    promptVoiceFor(newDefectId, finding.title);
   };
 
   // Camera-First instant save for personal phrasebook template (preserves isCustom if still uncompleted)
@@ -1096,7 +1094,6 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     undoTimerRef.current = window.setTimeout(() => {
       setUndoBanner(null);
     }, 5500);
-    promptVoiceFor(newDefectId, template.title);
   };
 
   // Camera-First instant save for custom typed title (marks isCustom: true + adds to personal phrasebook if new!)

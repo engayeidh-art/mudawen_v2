@@ -76,7 +76,7 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
   const [clientName, setClientName] = useState('');
   const [clientPhone, setClientPhone] = useState('');
   const [inspectionDate, setInspectionDate] = useState(new Date().toISOString().slice(0, 10));
-  const [withSampleDefects, setWithSampleDefects] = useState(true);
+  const [withSampleDefects, setWithSampleDefects] = useState(false);
   const [noRooms, setNoRooms] = useState(() => Boolean(profile.customization?.newProjectsWithoutRooms));
   // Follow the account setting (الإعدادات ← تخصيص) each time it changes
   useEffect(() => {
