@@ -1,0 +1,9 @@
+{
+  "name": "merge-firestore",
+  "private": true,
+  "type": "module",
+  "description": "One-off: copy documents from the ai-studio Firestore database into (default) without overwriting anything.",
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}
