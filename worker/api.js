@@ -13,6 +13,7 @@
 // Default policy: DENY everything not explicitly permitted by the ported rules.
 
 import { verifyFirebaseIdToken } from './media.js';
+import { forgetReportChanges } from './aiStore.js';
 
 const SEG_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const CODE_RE = /^[A-Za-z0-9_-]{6,40}$/;
@@ -39,7 +40,7 @@ export function isApiPath(pathname) {
   return API_PATHS.has(pathname);
 }
 
-function json(status, body) {
+export function json(status, body) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
@@ -62,7 +63,7 @@ function deepClone(v) {
   return out;
 }
 
-function deepEqual(a, b) {
+export function deepEqual(a, b) {
   if (a === b) return true;
   if (a === null || b === null || typeof a !== typeof b) return false;
   if (Array.isArray(a) || Array.isArray(b)) {
@@ -272,7 +273,7 @@ function upsertDocStmt(db, parsed, data, createdAt, updatedAt) {
 
 // ---- Auth extraction --------------------------------------------------------
 
-async function extractAuth(req, env) {
+export async function extractAuth(req, env) {
   const header = req.headers.get('authorization') || '';
   if (!header.startsWith('Bearer ')) return { auth: null, hasToken: false };
   const token = header.slice(7).trim();
@@ -1843,6 +1844,7 @@ async function handleReportState(body, authInfo, env) {
       );
     }
     await env.DB.batch(stmts);
+    await forgetReportChanges(env.DB, workspaceId, reportId);
     if (!shared && env.MEDIA) await deleteReportMedia(env, workspaceId, reportId);
     return json(200, { ok: true });
   }

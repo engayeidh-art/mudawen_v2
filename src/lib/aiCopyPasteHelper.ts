@@ -17,7 +17,7 @@ import {
   getDefectSection,
   isValidComponentName,
 } from '../data/notesLibraryV5';
-import { getDefectPhotos } from './mudawwinService';
+import { getDefectPhotos } from './defectPhotos';
 
 export type AiUpdatableFieldKey =
   | 'title'

@@ -5,6 +5,7 @@ import { DEFAULT_REPORT_TEXT_DEFAULTS } from '../data/sbcCatalog';
 import { updateUnlockedProfileFields } from '../lib/mudawwinService';
 import { normalizeCustomization } from '../lib/customization';
 import { ClientProjectsSettings } from './ClientProjectsSettings';
+import { AiConnectSettings } from './AiConnectSettings';
 import { DeletedReports } from './DeletedReports';
 import { SubscriberPerksSettings } from './SubscriberPerksSettings';
 import { SUBSCRIBERS_ONLY_MSG, useIsSubscriber } from '../lib/subscription';
@@ -177,6 +178,8 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
           طلب تعديل الهوية
         </button>
       </div>
+
+      <AiConnectSettings onToast={onToast} />
 
       {/* Customization (تخصيص) */}
       <div className="bg-white border border-[#E2E8F0] rounded-2xl p-6 space-y-4">
