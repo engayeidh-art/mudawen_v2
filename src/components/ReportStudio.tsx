@@ -120,6 +120,7 @@ import { AnnotatedImage } from './AnnotatedImage';
 import { BatchPhotoTaggerModal } from './BatchPhotoTaggerModal';
 import { NO_FILTERS, NoteFilters, NotesFilterPanel, filterChips, passesFilters } from './office/NotesFilterPanel';
 import { TitleField } from './office/TitleField';
+import { AiReviewPanel } from './AiReviewPanel';
 import { OfficePhotoCommand, OfficePhotosView, OfficeTools } from './office/OfficePhotosView';
 import {
   DesktopLibraryPickerModal,
@@ -134,7 +135,7 @@ import { CardAiBox } from './office/CardAiBox';
 import { AddPhotosTile, NotePhotoGrid, NotePhotoTile, PHOTO_SIZES, PhotoSize, readPhotoSize, savePhotoSize } from './report/NotePhotoGrid';
 import { ToolsMenu } from './report/ToolsMenu';
 import { BTN, BTN_ICON, BTN_MAIN, FIELD, FIELD_IDLE, LABEL, SEGMENT, segmentItem } from './report/ui';
-import { applyAiReply, isUnwritten, noteTitle, photoKey, PhotoKey, sameTitleGroups, suggestTitles } from '../lib/officeNotes';
+import { applyAiReply, isUnwritten, noteTitle, photoKey, PhotoKey, sameTitleGroups, sortNotes, suggestTitles } from '../lib/officeNotes';
 import { useOnlineStatus } from '../hooks/usePWA';
 import { defectLocations, defectLocationLabel, photoLocationLabel } from '../lib/defectLocations';
 
@@ -2018,6 +2019,20 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
           )}
 
           <div className="p-6">
+          {centerMode === 'defects' && report.aiReview && (
+            <AiReviewPanel
+              review={report.aiReview}
+              notes={sortNotes(defects)}
+              onOpen={(id) => {
+                setSelectedRoom('ALL');
+                setNoteFilter(NO_FILTERS);
+                openAndScrollDefect(id);
+              }}
+              onClose={() => {
+                updateReportFields(workspace.id, report.id, { aiReview: null }).catch(() => onToast('تعذر الحفظ. أعد المحاولة.'));
+              }}
+            />
+          )}
           {centerMode === 'property' ? (
             <div className="max-w-3xl mx-auto bg-white border border-[#E2E8F0] rounded-2xl p-6 md:p-8 space-y-6">
               <div className="flex items-center justify-between">
@@ -2850,6 +2865,9 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                               )}
                               {isApproved && (
                                 <span className="text-[11px] font-semibold text-[#16A34A] shrink-0">معتمدة</span>
+                              )}
+                              {defect.aiEditedAt && !isApproved && (
+                                <span className="text-[11px] font-semibold text-[#0F5C4D] shrink-0">عدّلها الذكاء</span>
                               )}
                               {defect.voiceNote && (
                                 <VoiceNotePlayer

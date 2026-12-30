@@ -351,6 +351,7 @@
 .office .z .l .fo .i:last-child{transform:none}
 .office .l .ok{display:inline-flex;align-items:center;gap:5px;font-size:14px;font-weight:600;color:var(--mu);white-space:nowrap}
 .office .l .ok .i{width:16px;height:16px;color:#16a34a}
+.office .l small.ae{color:#0f5c4d;font-weight:600}.dark .office .l small.ae{color:#5eead4}
 /* Opened photo */
 .office .im{padding:0;display:flex;flex-direction:column;overflow:hidden}
 .office .zs{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none;cursor:zoom-in}
