@@ -2,7 +2,7 @@ import { publicUrl } from '../lib/publicUrl';
 import { sectionLabel } from '../data/notesLibraryV5';
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { formatLocationLabel } from '../lib/defectLocations';
+import { defectLocations, formatLocationLabel, hasNamedPlaces } from '../lib/defectLocations';
 import { ActionType, FollowUpItemStatus } from '../types/mudawwin';
 import { DEFAULT_REPORT_TEXT_DEFAULTS } from '../data/sbcCatalog';
 import {
@@ -222,6 +222,8 @@ const FindingCard: React.FC<{
   const recommendation =
     (item.defect.recommendation || '').trim();
   const long = description.length + recommendation.length > 380;
+  const places = defectLocations(item.defect).length;
+  const named = hasNamedPlaces(item.defect);
 
   return (
     <article className="h-[480px] border border-[#CBD5E1] rounded-[10px] bg-[#FFFFFF] px-[16px] py-[14px] flex flex-col overflow-hidden">
@@ -240,7 +242,7 @@ const FindingCard: React.FC<{
           {item.defect.title}
         </h3>
         <span className="text-[11px] text-[#475569] truncate max-w-[270px] shrink-0">
-          {item.locationLabel}
+          {named ? (places === 2 ? 'مكانان' : `${places} أماكن`) : item.locationLabel}
           {item.component ? ` › ${item.component}` : ''}
         </span>
         <span
@@ -288,6 +290,11 @@ const FindingCard: React.FC<{
                 </span>
               </div>
             </div>
+            {named && (
+              <div className="mt-[7px] text-[10.5px] leading-[1.6] text-[#334155]">
+                <span className="font-bold text-[#0F172A]">الأماكن:</span> {item.locationLabel}
+              </div>
+            )}
             {rest.length > 0 && (
               <div className="mt-[6px] text-[10.5px] font-semibold text-[#0F5C4D]">
                 {rest.length > 1 ? (
