@@ -1,6 +1,7 @@
 import {createRoot} from 'react-dom/client';
 import {lazy, Suspense} from 'react';
 import App from './App.tsx';
+import {installKeyboardZoomGuard} from './lib/keyboardZoomGuard';
 import './index.css';
 
 // iPhone Safari ignores user-scalable=no for pinch: block its page-zoom gesture.
@@ -15,6 +16,8 @@ const ImportApp = lazy(() => import('./importTool/ImportApp'));
 const RescueApp = lazy(() => import('./rescueTool/RescueApp'));
 const isImport = /^\/import(\.html)?\/?$/.test(window.location.pathname);
 const isRescue = /^\/rescue\/?$/.test(window.location.pathname);
+
+installKeyboardZoomGuard();
 
 createRoot(document.getElementById('root')!).render(
   isImport || isRescue ? (
