@@ -679,44 +679,6 @@ export async function deleteDefectItem(
 }
 
 /**
- * Restores previously deleted or merged defects with their original IDs (used for Undo & Split Merge).
- */
-export async function restoreDefectItems(
-  workspaceId: string,
-  reportId: string,
-  defectsToRestore: DefectItem[]
-): Promise<void> {
-  if (defectsToRestore.length === 0) return;
-  const CHUNK_SIZE = 350;
-  try {
-    for (let i = 0; i < defectsToRestore.length; i += CHUNK_SIZE) {
-      const batch = writeBatch(db);
-      for (const item of defectsToRestore.slice(i, i + CHUNK_SIZE)) {
-        const { id, createdAt: _c, updatedAt: _u, ...rest } = item;
-        const ref = doc(db, 'workspaces', workspaceId, 'reports', reportId, 'defects', id || makeId('def'));
-        batch.set(
-          ref,
-          cleanPayload({
-            ...rest,
-            reportId,
-            workspaceId,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          })
-        );
-      }
-      await runOptimisticWrite(
-        batch.commit(),
-        OperationType.WRITE,
-        `workspaces/${workspaceId}/reports/${reportId}/defects`
-      );
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `workspaces/${workspaceId}/reports/${reportId}/defects`);
-  }
-}
-
-/**
  * Applies one office action (move / merge / delete / approve many…) as a single atomic batch, so a
  * dropped connection can never leave a photo in neither note. Offline it waits in the outbox whole.
  */

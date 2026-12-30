@@ -227,19 +227,11 @@ export const ACTION_TYPE_META: Record<
 
 export const FINDING_TYPES: FindingType[] = ['عيب', 'خلل', 'نقص'];
 
-export const FINDING_TYPE_META: Record<FindingType, { label: FindingType; meaning: string }> = {
-  عيب: { label: 'عيب', meaning: 'تنفيذ أو حالة سيئة' },
-  خلل: { label: 'خلل', meaning: 'لا يعمل كما يجب' },
-  نقص: { label: 'نقص', meaning: 'غير موجود أو غير مكتمل' },
-};
-
 export interface FloorRoomGroup {
   floor: string;
   rooms: string[];
   isSingleSpace?: boolean;
 }
-
-export const SINGLE_SPACE_FLOORS: string[] = ['الموقع العام', 'السطح'];
 
 export function isSingleSpaceFloor(floor: string): boolean {
   const clean = (floor || '').trim();

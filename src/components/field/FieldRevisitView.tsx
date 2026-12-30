@@ -64,15 +64,6 @@ type RevisitStage = 'start' | 'review';
 
 const MAX_FOLLOWUP_VISITS = 3;
 
-export const NOT_DONE_REASONS = [
-  'لم يبدأ المقاول',
-  'بانتظار مواد',
-  'بانتظار فني مختص',
-  'تم جزئياً',
-  'تعذّر الوصول',
-  'سبب آخر',
-] as const;
-
 const CANONICAL_FLOOR_ORDER = DEFAULT_FLOOR_ROOMS.map((g) => g.floor);
 
 function floorRank(floor: string): number {

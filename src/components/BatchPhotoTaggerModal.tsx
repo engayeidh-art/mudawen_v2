@@ -48,7 +48,6 @@ import {
   buildFloorRoomTree,
   getPickerSpaceGroups,
   getDefaultFloorsForPropertyType,
-  getFindingsForComponent,
   inferSpaceTypeFromRoom,
   isSingleSpaceFloor,
   normalizeActionType,

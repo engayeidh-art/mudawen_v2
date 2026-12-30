@@ -1,67 +1,13 @@
 import {
-  ActionType,
-  DefectSeverity,
   FindingType,
   FollowUpItemStatus,
-  InspectionCategoryId,
-  PhrasebookTemplate,
   PlatformBillingSettings,
   ReportStatus,
   ReportTextDefaults,
   ResolutionStatus,
-  SectionName,
   SubscriptionPlan,
 } from '../types/mudawwin';
-import {
-  ACTION_TYPE_META,
-  DEFAULT_FLOOR_ROOMS_V5,
-  DEFAULT_NOTES_LIBRARY_V5,
-  SECTIONS,
-  SECTION_META,
-  flattenLibraryToTemplates,
-  normalizeSection,
-} from './notesLibraryV5';
-
-export interface SectionDescriptor {
-  id: SectionName;
-  code: string;
-  name: string;
-  shortName: string;
-  shortcut: string;
-}
-
-// The 4 canonical engineering sections
-export const INSPECTION_CATEGORIES: SectionDescriptor[] = [
-  { id: 'إنشاء', code: 'STR', name: 'إنشائي', shortName: 'إنشائي', shortcut: '1' },
-  { id: 'تشطيبات', code: 'ARC', name: 'معماري', shortName: 'معماري', shortcut: '2' },
-  { id: 'كهرباء', code: 'ELC', name: 'كهرباء', shortName: 'كهرباء', shortcut: '3' },
-  { id: 'سباكة', code: 'MEP', name: 'سباكة وتكييف', shortName: 'سباكة', shortcut: '4' },
-];
-
-// Supports looking up canonical 4 sections, previous 4-section labels, AND legacy 7-axis keys seamlessly
-export const CATEGORY_MAP: Record<InspectionCategoryId, SectionDescriptor> = {
-  إنشاء: INSPECTION_CATEGORIES[0],
-  تشطيبات: INSPECTION_CATEGORIES[1],
-  كهرباء: INSPECTION_CATEGORIES[2],
-  سباكة: INSPECTION_CATEGORIES[3],
-  'الإنشاء والعزل': INSPECTION_CATEGORIES[0],
-  'معماري / تشطيبات': INSPECTION_CATEGORIES[1],
-  'الكهرباء والسلامة': INSPECTION_CATEGORIES[2],
-  'السباكة والتكييف': INSPECTION_CATEGORIES[3],
-  // Legacy 7-axis automatic mapping
-  structural: INSPECTION_CATEGORIES[0],
-  envelope: INSPECTION_CATEGORIES[0],
-  finishes: INSPECTION_CATEGORIES[1],
-  stairs_roof: INSPECTION_CATEGORIES[1],
-  electrical: INSPECTION_CATEGORIES[2],
-  plumbing: INSPECTION_CATEGORIES[3],
-  hvac: INSPECTION_CATEGORIES[3],
-};
-
-export function getSectionDescriptor(categoryOrSection?: string): SectionDescriptor {
-  const sec = normalizeSection(categoryOrSection);
-  return CATEGORY_MAP[sec] || INSPECTION_CATEGORIES[1];
-}
+import { DEFAULT_FLOOR_ROOMS_V5 } from './notesLibraryV5';
 
 // Default villa floors (5 standard levels, NO basement by default)
 export const DEFAULT_FLOOR_ROOMS = DEFAULT_FLOOR_ROOMS_V5;
@@ -69,34 +15,6 @@ export const DEFAULT_FLOOR_ROOMS = DEFAULT_FLOOR_ROOMS_V5;
 export const PROPERTY_TYPES = ['فيلا سكنية', 'دوبلكس', 'شقة سكنية', 'دور مستقل', 'عمارة سكنية'];
 
 export const SAUDI_CITIES = ['الرياض', 'جدة', 'الدمام', 'الخبر', 'مكة المكرمة', 'المدينة المنورة', 'أبها', 'بريدة', 'الأحساء', 'الطائف', 'تبوك', 'حائل'];
-
-// Mapped to the 3 Action Types (طارئ / لازم / تكميلي) so any legacy reference to SEVERITY_META shows updated labels & colors
-export const SEVERITY_META: Record<
-  DefectSeverity,
-  { label: ActionType; textClass: string; borderClass: string; bgClass: string; hex: string }
-> = {
-  critical: {
-    label: 'طارئ',
-    textClass: ACTION_TYPE_META['طارئ'].textClass,
-    borderClass: ACTION_TYPE_META['طارئ'].borderClass,
-    bgClass: ACTION_TYPE_META['طارئ'].bgClass,
-    hex: ACTION_TYPE_META['طارئ'].hex,
-  },
-  medium: {
-    label: 'لازم',
-    textClass: ACTION_TYPE_META['لازم'].textClass,
-    borderClass: ACTION_TYPE_META['لازم'].borderClass,
-    bgClass: ACTION_TYPE_META['لازم'].bgClass,
-    hex: ACTION_TYPE_META['لازم'].hex,
-  },
-  note: {
-    label: 'تكميلي',
-    textClass: ACTION_TYPE_META['تكميلي'].textClass,
-    borderClass: ACTION_TYPE_META['تكميلي'].borderClass,
-    bgClass: ACTION_TYPE_META['تكميلي'].bgClass,
-    hex: ACTION_TYPE_META['تكميلي'].hex,
-  },
-};
 
 export const RESOLUTION_META: Record<ResolutionStatus, { label: string; textClass: string }> = {
   open: { label: 'مفتوح', textClass: 'text-[#DC2626]' },
@@ -112,11 +30,6 @@ export const REPORT_STATUS_META: Record<ReportStatus, { label: string; textClass
   approved: { label: 'لم يصدر', textClass: 'text-[#475569]' },
   published: { label: 'صادر للعميل', textClass: 'text-[#16A34A]' },
 };
-
-// Default built-in phrasebook flattened from v5 notes library
-export const BUILTIN_SBC_PHRASEBOOK: PhrasebookTemplate[] = flattenLibraryToTemplates(DEFAULT_NOTES_LIBRARY_V5);
-
-export { SECTIONS, SECTION_META };
 
 export const DEFAULT_PLANS_SEED: Omit<SubscriptionPlan, 'updatedAt'>[] = [
   {
