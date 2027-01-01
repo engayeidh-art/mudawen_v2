@@ -273,11 +273,20 @@ export interface InspectionReport {
   reportTextDefaults?: ReportTextDefaults;
   followUpVisits?: FollowUpVisit[];
   photoTrash?: PhotoTrashEntry[];
+  aiReview?: AiReview | null; // The connected AI assistant left the report ready, with what it wants confirmed
   stage?: ReportStage;
   trashedAt?: string; // In «المشاريع المحذوفة» since this time
   withdrawnAt?: string; // Issued, then withdrawn: the client's link and code are closed
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
+}
+
+/** Hand-over from the connected AI assistant (worker/aiTools.ts), shown above the notes until dismissed. */
+export interface AiReview {
+  at: string;
+  by: string;
+  summary: string;
+  questions: { noteId?: string; text: string }[];
 }
 
 /** What a room holds, so the guide asks only about what is there. */
@@ -364,6 +373,7 @@ export interface DefectItem {
   approved?: boolean;
   approvedAt?: string;
   isCustom?: boolean;
+  aiEditedAt?: string; // Last written by the connected AI assistant; shown until the engineer approves the note
   fromTour?: boolean; // Saved during the tour under a ready name: joins the others of that name by itself
   orderIndex: number;
   createdAt?: Timestamp | null;

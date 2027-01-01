@@ -334,6 +334,7 @@ const NoteRow = React.memo<RowProps>(
               معتمدة
             </span>
           )}
+          {note.aiEditedAt && !note.approved && <small className="ae">عدّلها الذكاء</small>}
           <button
             type="button"
             className="fo"

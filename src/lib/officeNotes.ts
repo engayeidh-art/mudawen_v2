@@ -28,7 +28,7 @@ import {
 import { currentItem } from '../data/approvedLists';
 import { parseSingleDefectSmartText } from './aiCopyPasteHelper';
 import { defectLocationLabel, locationKey, photoLocation, uniqueLocations } from './defectLocations';
-import { MAX_DEFECT_PHOTOS, getDefectPhotos, makeId } from './mudawwinService';
+import { MAX_DEFECT_PHOTOS, getDefectPhotos, makeId } from './defectPhotos';
 
 /**
  * Rules of the office photos page. Every function takes the note list and returns a new one, touching

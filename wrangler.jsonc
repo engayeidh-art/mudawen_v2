@@ -7,7 +7,7 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/", "/__/*", "/.well-known/*", "/api", "/api/*", "/r/*", "/m/*", "/assets/*"]
+    "run_worker_first": ["/", "/__/*", "/.well-known/*", "/api", "/api/*", "/mcp", "/r/*", "/m/*", "/assets/*"]
   },
   "vars": {
     // <project-id>.firebaseapp.com of the Firebase project in firebase-applet-config.json
@@ -18,6 +18,8 @@
   },
   // Photos and voice notes (was: inside Firestore media documents)
   "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "mudawen-media" }],
+  // Smaller copies of photos for the connected AI assistant (worker/aiMcp.ts). Without it the originals are sent.
+  "images": { "binding": "IMAGES" },
   // Primary app data on Cloudflare D1 (replaces Firestore)
   "d1_databases": [{ "binding": "DB", "database_name": "mudawen-db", "database_id": "f2ea220a-4cfc-4f5d-b7df-16549cbdbf45" }],
   // Pull-request previews (Cloudflare Workers Builds): same auth host, no old-app binding.
@@ -29,6 +31,7 @@
     },
     // Previews use the live photo bucket and the same D1 database: this preview is the next live version.
     "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "mudawen-media" }],
+    "images": { "binding": "IMAGES" },
     "d1_databases": [{ "binding": "DB", "database_name": "mudawen-db", "database_id": "f2ea220a-4cfc-4f5d-b7df-16549cbdbf45" }]
   },
   "services": [{ "binding": "OLD", "service": "home-inspector-v3" }]

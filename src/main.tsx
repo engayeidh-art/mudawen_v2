@@ -13,12 +13,15 @@ for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) {
 // every address with the app still lands here, so open the tool from the app shell too.
 const ImportApp = lazy(() => import('./importTool/ImportApp'));
 const RescueApp = lazy(() => import('./rescueTool/RescueApp'));
+const ConnectApp = lazy(() => import('./connect/ConnectApp'));
 const isImport = /^\/import(\.html)?\/?$/.test(window.location.pathname);
 const isRescue = /^\/rescue\/?$/.test(window.location.pathname);
+// Claude, ChatGPT… open this to ask for the engineer's permission (worker/aiAuth.js)
+const isConnect = window.location.pathname === '/api/oauth/authorize';
 
 createRoot(document.getElementById('root')!).render(
-  isImport || isRescue ? (
-    <Suspense fallback={null}>{isRescue ? <RescueApp /> : <ImportApp />}</Suspense>
+  isImport || isRescue || isConnect ? (
+    <Suspense fallback={null}>{isConnect ? <ConnectApp /> : isRescue ? <RescueApp /> : <ImportApp />}</Suspense>
   ) : (
     <App />
   )
