@@ -164,6 +164,8 @@ export interface NativeCredential {
   idToken: string;
   accessToken?: string;
   rawNonce?: string;
+  /** Apple only: lets the account deletion cancel the app's access to the Apple ID. */
+  authorizationCode?: string;
 }
 
 /** Null when the engineer closed the sheet. */
