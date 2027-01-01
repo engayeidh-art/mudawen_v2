@@ -121,8 +121,9 @@ export const ReportPdfPreviewModal: React.FC<ReportPdfPreviewModalProps> = ({
 
   useEffect(() => {
     if (autoDownloadOnReady && !loadingPhotos && !autoTriggered && exportContainerRef.current) {
-      setAutoTriggered(true);
       const timer = setTimeout(() => {
+        // Marked only now: marking it earlier re-ran this effect, whose cleanup cancelled the download
+        setAutoTriggered(true);
         handleDownloadPdf();
       }, 350);
       return () => clearTimeout(timer);
