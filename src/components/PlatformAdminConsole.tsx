@@ -13,6 +13,7 @@ import {
   Plus,
   RotateCcw,
   Shield,
+  Star,
   Tag,
   Trash2,
   Upload,
@@ -23,6 +24,7 @@ import {
 } from 'lucide-react';
 import { handleFirestoreError, OperationType } from '../lib/firebase';
 import { MediaMoveToR2Panel } from './MediaMoveToR2Panel';
+import { AdminFeedbackPanel } from './AdminFeedbackPanel';
 import {
   InspectionReport,
   NotesLibraryData,
@@ -76,7 +78,7 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
   notesLibrary,
   onToast,
 }) => {
-  const [tab, setTab] = useState<'payments' | 'plans' | 'offers' | 'users' | 'issued_reports' | 'identity_requests' | 'library' | 'bank' | 'media_move'>('payments');
+  const [tab, setTab] = useState<'payments' | 'plans' | 'offers' | 'users' | 'issued_reports' | 'identity_requests' | 'library' | 'bank' | 'media_move' | 'feedback'>('payments');
   const [payments, setPayments] = useState<PaymentRequest[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -234,6 +236,7 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
             { id: 'library', label: 'قاموس الملاحظات (Excel)', icon: BookOpen },
             { id: 'bank', label: 'إعدادات الحساب البنكي', icon: Landmark },
             { id: 'media_move', label: 'نقل الصور للتخزين الجديد', icon: Upload },
+            { id: 'feedback', label: 'آراء المهندسين', icon: Star },
           ] as const
         ).map((item) => {
           const Icon = item.icon;
@@ -254,6 +257,7 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
       </div>
 
       {tab === 'media_move' && <MediaMoveToR2Panel />}
+      {tab === 'feedback' && <AdminFeedbackPanel onToast={onToast} />}
 
       {/* TAB 1: BANK TRANSFER APPROVALS */}
       {tab === 'payments' && (

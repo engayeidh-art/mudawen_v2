@@ -44,6 +44,7 @@ import { PlatformAdminConsole } from './components/PlatformAdminConsole';
 import { PublicPortalView } from './components/PublicPortalView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { FieldAppShell } from './components/field/FieldAppShell';
+import { FeedbackPrompt } from './components/FeedbackPrompt';
 import { SiteFooter } from './components/SiteFooter';
 import { ReportSettingsView } from './components/ReportSettingsView';
 import { setAccountCustomization } from './lib/customization';
@@ -530,6 +531,7 @@ function MudawwinAppShell() {
             {toast}
           </div>
         )}
+        <FeedbackPrompt profile={profile} />
       </>
     );
   }
@@ -864,6 +866,7 @@ function MudawwinAppShell() {
         </div>
       )}
 
+      <FeedbackPrompt profile={profile} />
       <OfflineIndicator />
     </div>
   );

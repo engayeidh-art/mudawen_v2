@@ -109,6 +109,7 @@ import {
   resolveAllDocumentPhotos,
 } from '../lib/reportDocumentBuilder';
 import { exportPlatformZipBundle } from '../lib/reportExporters';
+import { askForFeedback } from '../lib/feedback';
 import {
   AiDefectProposal,
   AiUndoSnapshotEntry,
@@ -1513,6 +1514,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
       );
       await exportPlatformZipBundle(docModel, photoMap, (stage) => setZipStage(stage));
       onToast('تم تحميل حزمة المنصة (ZIP) بنجاح');
+      askForFeedback({ workspaceId: workspace.id, reportId: report.id, source: 'zip' });
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر إنشاء حزمة ZIP');
     } finally {
