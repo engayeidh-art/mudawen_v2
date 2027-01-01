@@ -27,7 +27,6 @@ import {
   ActionType,
   ClientRecord,
   DefectItem,
-  DefectPhoto,
   FindingType,
   InspectionCategoryId,
   InspectionReport,

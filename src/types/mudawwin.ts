@@ -226,6 +226,13 @@ export interface EngineerSnapshot {
 /** Where the engineer keeps a project: open work, set aside, or finished. Separate from being issued. */
 export type ReportStage = 'active' | 'draft' | 'done';
 
+/** Where the engineer is in entering the report on the inspection platform, kept with the report. */
+export interface PlatformEntryState {
+  kind?: 'basic' | 'detailed';
+  done?: string[]; // "basic:a1"
+  moved?: Record<string, string>; // "basic:<defectId>" → item id
+}
+
 export interface InspectionReport {
   id: string;
   workspaceId: string;
@@ -272,6 +279,7 @@ export interface InspectionReport {
   engineerSnapshot?: EngineerSnapshot;
   reportTextDefaults?: ReportTextDefaults;
   followUpVisits?: FollowUpVisit[];
+  platformEntry?: PlatformEntryState; // «تعبئة المنصة»: form, finished items, notes moved by hand
   photoTrash?: PhotoTrashEntry[];
   aiReview?: AiReview | null; // The connected AI assistant left the report ready, with what it wants confirmed
   stage?: ReportStage;

@@ -71,6 +71,9 @@ import { FieldRevisitView } from './FieldRevisitView';
 import { reportStage } from '../../lib/reportStage';
 import { StageFilter, StageTabs } from '../StageTabs';
 
+// Loaded on demand: it brings the Excel/ZIP writers, which the tour itself never needs
+const PlatformEntryView = React.lazy(() => import('../PlatformEntryView').then((m) => ({ default: m.PlatformEntryView })));
+
 type FieldTab = 'visits' | 'sync' | 'account';
 
 interface QueuePreviewRow {
@@ -341,6 +344,31 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
     }
   }, [reports, onToast]);
 
+  // Findings come from the phone's own copy first, so this works offline.
+  const readReportDefects = useCallback(
+    async (reportId: string): Promise<DefectItem[]> => {
+      const defectsCol = collection(db, 'workspaces', workspace.id, 'reports', reportId, 'defects');
+      let snap = await getDocsFromCache(defectsCol).catch(() => null);
+      if ((!snap || snap.empty) && navigator.onLine) {
+        snap = await getDocs(defectsCol);
+      }
+      return (snap?.docs || [])
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<DefectItem, 'id'>) }) as DefectItem)
+        .sort((a, b) => (a.orderIndex || 0) - (b.orderIndex || 0));
+    },
+    [workspace.id]
+  );
+
+  // «تعبئة المنصة»: an issued report's notes under the inspection platform's own items
+  const [platformEntry, setPlatformEntry] = useState<{ report: InspectionReport; defects: DefectItem[] } | null>(null);
+  const openPlatformEntry = async (rep: InspectionReport) => {
+    try {
+      setPlatformEntry({ report: rep, defects: await readReportDefects(rep.id) });
+    } catch {
+      onToast('تعذر فتح ملاحظات التقرير. حاول مرة ثانية.');
+    }
+  };
+
   // Report data ZIP (photos folder per finding + Excel) for any report, draft or issued.
   // Works offline: findings come from the local Firestore cache and photos from the phone's vault.
   const handleExportReportZip = useCallback(
@@ -354,14 +382,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
       setReportZipBusyId(rep.id);
       setReportZipStage('جاري قراءة الملاحظات...');
       try {
-        const defectsCol = collection(db, 'workspaces', workspace.id, 'reports', rep.id, 'defects');
-        let snap = await getDocsFromCache(defectsCol).catch(() => null);
-        if ((!snap || snap.empty) && navigator.onLine) {
-          snap = await getDocs(defectsCol);
-        }
-        const defects = (snap?.docs || [])
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<DefectItem, 'id'>) }) as DefectItem)
-          .sort((a, b) => (a.orderIndex || 0) - (b.orderIndex || 0));
+        const defects = await readReportDefects(rep.id);
         const [{ buildReportDocument, normalizeInspectionReportMeta, resolveAllDocumentPhotos }, { exportPlatformZipBundle }] =
           await Promise.all([import('../../lib/reportDocumentBuilder'), import('../../lib/reportExporters')]);
         const docModel = buildReportDocument(
@@ -385,7 +406,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
         setReportZipStage('');
       }
     },
-    [reportZipBusyId, workspace.id, profile, onToast]
+    [reportZipBusyId, workspace.id, profile, onToast, readReportDefects]
   );
 
   // Keep retrying waiting photos every 30s / on reconnect / when the app comes back to the foreground
@@ -678,14 +699,14 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                         </div>
                       </button>
 
-                      <div className="pt-2 border-t border-[#E2E8F0] dark:border-[#243240] flex items-center justify-between gap-2 text-xs">
+                      <div className="pt-2 border-t border-[#E2E8F0] dark:border-[#243240] flex flex-wrap items-center justify-between gap-2 text-xs">
                         <div className="flex items-center gap-2 font-mono tabular-nums text-[#334155] dark:text-[#CBD5E1]">
                           <span>{rep.defectCount || 0} ملاحظة</span>
                           <span aria-hidden="true" className="text-[#CBD5E1] dark:text-[#334155]">·</span>
                           <span className="text-[#16A34A] dark:text-[#4ADE80]">{cleanCount} فراغ سليم</span>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex flex-wrap items-center gap-2">
                           {rep.creditConsumed && rep.verifyCode && (
                           <button
                             type="button"
@@ -701,6 +722,15 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                             )}
                             <span>{reportZipBusyId === rep.id ? reportZipStage || 'جاري التجهيز...' : 'ZIP'}</span>
                           </button>
+                          )}
+                          {rep.creditConsumed && (
+                            <button
+                              type="button"
+                              onClick={() => openPlatformEntry(rep)}
+                              className="px-2.5 py-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#243240] text-[#334155] dark:text-[#CBD5E1] text-[11px] font-bold"
+                            >
+                              تعبئة المنصة
+                            </button>
                           )}
                           {rep.creditConsumed && (
                             <button
@@ -1258,6 +1288,19 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
             </form>
           </div>
         </div>
+      )}
+
+      {platformEntry && (
+        <React.Suspense fallback={null}>
+          <PlatformEntryView
+            workspaceId={workspace.id}
+            profile={profile}
+            report={platformEntry.report}
+            defects={platformEntry.defects}
+            onClose={() => setPlatformEntry(null)}
+            onToast={onToast}
+          />
+        </React.Suspense>
       )}
 
       <OfflineIndicator positionedForMobile />

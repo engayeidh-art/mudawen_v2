@@ -6,6 +6,7 @@ import { collection, db, onSnapshot, orderBy, query } from '../lib/db';
 import {
   AlertTriangle,
   Archive,
+  ListChecks,
   ArrowRight,
   BookOpen,
   BookText,
@@ -129,6 +130,7 @@ import {
 import { FollowUpVisitsPanel } from './FollowUpVisitsPanel';
 import { LightboxPhotoItem, PhotoLightboxModal } from './PhotoLightboxModal';
 import { PhotoMarkupModal } from './PhotoMarkupModal';
+import { PlatformEntryView } from './PlatformEntryView';
 import { QRCodeBox } from './QRCodeBox';
 import { ReportPdfPreviewModal } from './ReportPdfPreviewModal';
 import { CardAiBox } from './office/CardAiBox';
@@ -516,6 +518,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   const [pdfAutoDownload, setPdfAutoDownload] = useState(false);
   const [exportingZip, setExportingZip] = useState(false);
   const [zipStage, setZipStage] = useState('');
+  const [showPlatformEntry, setShowPlatformEntry] = useState(false);
 
   const isPropertyLocked = Boolean(report.creditConsumed);
 
@@ -2388,6 +2391,25 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                       )}
                     </button>
                   </div>
+
+                  {/* Option 3: notes under the inspection platform's own items, copied one by one */}
+                  <div className="bg-white border border-[#E2E8F0] rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <div className="text-xs font-semibold text-[#0F5C4D]">3) تعبئة المنصة</div>
+                      <h3 className="text-sm font-display font-bold text-[#0F172A]">ملاحظاتك مقسمة على بنود المنصة وبنفس ترتيبها</h3>
+                      <p className="text-xs text-[#64748B] leading-relaxed">
+                        افتح البند وانسخ الملاحظة والتوصية والغرفة والطابق، واحفظ صورها. للفحص الأساسي والتفصيلي.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowPlatformEntry(true)}
+                      className="flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-[#0F5C4D] bg-[#0F5C4D]/5 text-[#0F5C4D] text-xs font-semibold hover:bg-[#0F5C4D] hover:text-white transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <ListChecks className="w-4 h-4" />
+                      <span>ابدأ التعبئة</span>
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -3525,6 +3547,17 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
             setPdfAutoDownload(false);
             setFollowUpPdfVisit(null);
           }}
+          onToast={onToast}
+        />
+      )}
+
+      {showPlatformEntry && report.creditConsumed && (
+        <PlatformEntryView
+          workspaceId={workspace.id}
+          profile={profile}
+          report={{ ...report, groupingMode }}
+          defects={defects}
+          onClose={() => setShowPlatformEntry(false)}
           onToast={onToast}
         />
       )}
