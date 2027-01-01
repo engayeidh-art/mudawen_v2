@@ -24,6 +24,7 @@ import {
 import { FloorRoomGroup, PICKER_TAB_META, PickerTab } from '../../data/notesLibraryV5';
 import {
   captureCompressedVideoFrame,
+  dataUrlToBlob,
   clearCameraDraftStrip,
   loadCameraDraftStrip,
   saveAndUploadPhoto,
@@ -31,6 +32,15 @@ import {
   saveCapturedDataUrlAndUpload,
   UploadPhotoResult,
 } from '../../lib/photoVault';
+import {
+  cancelNativeCamera,
+  hasNativeBridge,
+  setNativeTorch,
+  setNativeZoom,
+  shootNativePhoto,
+  startNativeCamera,
+  type NativeCameraSession,
+} from '../../lib/nativeApp';
 import { MAX_DEFECT_PHOTOS } from '../../lib/mudawwinService';
 import { AnnotatedImage } from '../AnnotatedImage';
 import { FieldGuide, FieldGuideBar } from './FieldGuideBar';
@@ -131,6 +141,11 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
 }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  // iPhone app: the phone's own camera, drawn behind this screen
+  const rootRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const nativeRef = useRef<NativeCameraSession | null>(null);
+  const pendingShotsRef = useRef(0);
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const stageContainerRef = useRef<HTMLDivElement>(null);
 
@@ -346,6 +361,10 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
       setZoom(next);
 
       if (!hardwareZoomSupported) return;
+      if (nativeRef.current) {
+        void setNativeZoom(next).catch(() => {});
+        return;
+      }
       const track = streamRef.current?.getVideoTracks()[0];
       if (!track) return;
 
@@ -386,6 +405,11 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
   const stopCamera = useCallback(() => {
     startRequestIdRef.current += 1;
     clearIdleTimer();
+    if (hasNativeBridge) {
+      if (nativeRef.current) nativeRef.current.stop();
+      else cancelNativeCamera();
+      nativeRef.current = null;
+    }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -408,6 +432,31 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
       const requestId = startRequestIdRef.current;
       setCameraError(null);
       setIdlePaused(false);
+
+      if (hasNativeBridge) {
+        if (!rootRef.current || !frameRef.current) return;
+        try {
+          const session = await startNativeCamera(rootRef.current, frameRef.current, facing);
+          if (requestId !== startRequestIdRef.current || document.visibilityState === 'hidden') {
+            session.stop();
+            return;
+          }
+          nativeRef.current = session;
+          setTorchSupported(session.info.torch);
+          setHardwareZoomSupported(true);
+          setZoomRange({ min: session.info.minZoom, max: Math.min(6, session.info.maxZoom), step: 0.1 });
+          setCameraReady(true);
+        } catch (err) {
+          if (requestId !== startRequestIdRef.current) return;
+          const denied = err instanceof Error && err.message.includes('camera_denied');
+          setCameraError(
+            denied
+              ? 'الكاميرا غير مسموحة للتطبيق. فعّلها من إعدادات الآيفون ← مدوّن ← الكاميرا، أو اختر صورة من الألبوم.'
+              : 'تعذر فتح الكاميرا. أعد التشغيل أو اختر صورة من الألبوم.'
+          );
+        }
+        return;
+      }
 
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         setCameraError('المتصفح الحالي لا يدعم تشغيل الكاميرا المباشرة. يمكنك اختيار صورة من الألبوم.');
@@ -489,7 +538,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
   // Schedule 30-second idle auto-pause when no touch/capture occurs (never pauses while Quick-Add is actively open)
   const bumpIdleTimer = useCallback(() => {
     clearIdleTimer();
-    if (!streamRef.current || quickAddOpen) return;
+    if ((!streamRef.current && !nativeRef.current) || quickAddOpen) return;
     idleTimerRef.current = window.setTimeout(() => {
       stopCamera();
       setIdlePaused(true);
@@ -559,6 +608,11 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
   }, [startCamera]);
 
   const toggleTorch = async () => {
+    if (nativeRef.current) {
+      const on = !torchOn;
+      await setNativeTorch(on).then(() => setTorchOn(on), () => setTorchSupported(false));
+      return;
+    }
     const track = streamRef.current?.getVideoTracks()[0];
     if (!track) return;
     const next = !torchOn;
@@ -575,13 +629,14 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
   // Capture a fixed 3:4 portrait frame (~1200x1600) with shutter sound, 100ms white flash, and 30ms vibrate.
   // Supports rapid consecutive taps (two quick taps = two photos). Does NOT open Quick-Add automatically.
   const handleSnapFrame = useCallback(() => {
+    const native = nativeRef.current;
     if (!videoRef.current || !cameraReady || idlePaused || quickAddOpen) return;
-    if (photosRef.current.length >= maxPhotos) return;
+    if (photosRef.current.length + pendingShotsRef.current >= maxPhotos) return;
 
     bumpIdleTimer();
 
     // Instant tactile & audio feedback
-    playShutterSound();
+    if (!native?.info.systemSound) playShutterSound();
     setFlashActive(true);
     if (flashTimerRef.current !== null) window.clearTimeout(flashTimerRef.current);
     flashTimerRef.current = window.setTimeout(() => {
@@ -597,17 +652,8 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
       }
     }
 
-    try {
-      const effectiveDigitalZoom = hardwareZoomSupported ? 1 : zoomRef.current;
-      const { dataUrl, blob } = captureCompressedVideoFrame(
-        videoRef.current,
-        1600,
-        0.8,
-        effectiveDigitalZoom,
-        3 / 4
-      );
-
-      void saveCapturedDataUrlAndUpload(
+    const keep = ({ dataUrl, blob }: { dataUrl: string; blob: Blob }) =>
+      saveCapturedDataUrlAndUpload(
         workspaceId,
         reportId,
         dataUrl,
@@ -643,6 +689,23 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
           return [...prev, nextPhoto];
         });
       });
+
+    if (native) {
+      pendingShotsRef.current += 1;
+      shootNativePhoto()
+        .then((dataUrl) => keep({ dataUrl, blob: dataUrlToBlob(dataUrl) }))
+        .catch((err) => {
+          console.warn('Photo not taken:', err);
+          setCameraError('لم تُحفظ الصورة الأخيرة. أعد تشغيل الكاميرا وصوّر مرة أخرى.');
+        })
+        .finally(() => {
+          pendingShotsRef.current -= 1;
+        });
+      return;
+    }
+    try {
+      const effectiveDigitalZoom = hardwareZoomSupported ? 1 : zoomRef.current;
+      void keep(captureCompressedVideoFrame(videoRef.current, 1600, 0.8, effectiveDigitalZoom, 3 / 4));
     } catch {
       // Keep camera open silently on transient frame error
     }
@@ -803,7 +866,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
       switchAfterSaveRef.current = null;
       applyPendingRoomOrFloorSwitch(target);
     }
-    if (idlePaused || !streamRef.current) {
+    if (idlePaused || (!streamRef.current && !nativeRef.current)) {
       handleResumeFromIdle();
     } else {
       bumpIdleTimer();
@@ -979,6 +1042,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
 
   return (
     <div
+      ref={rootRef}
       className="fixed inset-0 z-[60] bg-black flex flex-col select-none"
       onPointerDownCapture={bumpIdleTimer}
       onTouchStartCapture={bumpIdleTimer}
@@ -1130,9 +1194,10 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
       {/* Center Stage: Mathematically Exact 3:4 Portrait Viewfinder (WYSIWYG Capture + Tap-to-Snap + Pinch Zoom) */}
       <div
         ref={stageContainerRef}
-        className="flex-1 min-h-0 bg-black flex items-center justify-center p-1.5 overflow-hidden relative"
+        className="native-cam-clear flex-1 min-h-0 bg-black flex items-center justify-center p-1.5 overflow-hidden relative"
       >
         <div
+          ref={frameRef}
           style={
             frameBoxSize
               ? { width: `${frameBoxSize.width}px`, height: `${frameBoxSize.height}px` }
@@ -1144,7 +1209,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
           onPointerDown={handleFramePointerDown}
           onPointerMove={handleFramePointerMove}
           onPointerUp={handleFramePointerUp}
-          className="relative overflow-hidden rounded-xl bg-[#0B1117] border border-white/15 touch-none cursor-pointer"
+          className="native-cam-clear relative overflow-hidden rounded-xl bg-[#0B1117] border border-white/15 touch-none cursor-pointer"
         >
           <video
             ref={videoRef}
@@ -1611,7 +1676,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
           onAddAnotherShot={() => {
             switchAfterSaveRef.current = null;
             setQuickAddOpen(false);
-            if (idlePaused || !streamRef.current) {
+            if (idlePaused || (!streamRef.current && !nativeRef.current)) {
               handleResumeFromIdle();
             }
           }}

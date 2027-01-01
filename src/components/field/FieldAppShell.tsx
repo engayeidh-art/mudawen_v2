@@ -64,6 +64,8 @@ import {
   SyncQueueItem,
 } from '../../lib/photoVault';
 import { useOnlineStatus } from '../../hooks/usePWA';
+import { DeleteAccount } from '../DeleteAccount';
+import { isIosApp } from '../../lib/nativeApp';
 import { OfflineIndicator, PWAInstallButton } from '../PWAControls';
 import { SiteFooter } from '../SiteFooter';
 import { FieldTourView } from './FieldTourView';
@@ -898,7 +900,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
             {/* Install PWA on iPhone / Android + Mode Controls */}
             <div className="bg-white dark:bg-[#131C24] border border-[#E2E8F0] dark:border-[#243240] rounded-2xl p-5 space-y-3">
               <div className="text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
-                التثبيت على الجوال ووضع العرض
+                {isIosApp ? 'العرض والحساب' : 'التثبيت على الجوال ووضع العرض'}
               </div>
 
               <PWAInstallButton variant="field" />
@@ -969,6 +971,8 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                 <LogOut className="w-4 h-4" />
                 <span>تسجيل الخروج</span>
               </button>
+
+              <DeleteAccount />
             </div>
           </div>
         )}
@@ -1028,7 +1032,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
             }`}
           >
             <UserIcon className="w-5 h-5" />
-            <span>الحساب والتثبيت</span>
+            <span>{isIosApp ? 'الحساب' : 'الحساب والتثبيت'}</span>
           </button>
         </div>
       </nav>

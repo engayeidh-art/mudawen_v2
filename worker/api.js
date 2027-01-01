@@ -12,6 +12,7 @@
 // Google's JWKS (reusing verifyFirebaseIdToken from ./media.js).
 // Default policy: DENY everything not explicitly permitted by the ported rules.
 
+import { handleAccountDelete } from './account.js';
 import { verifyFirebaseIdToken } from './media.js';
 import { forgetReportChanges } from './aiStore.js';
 
@@ -34,6 +35,7 @@ const API_PATHS = new Set([
   '/api/reports/state',
   '/api/admin/credits',
   '/api/admin/import',
+  '/api/account/delete',
 ]);
 
 export function isApiPath(pathname) {
@@ -290,6 +292,7 @@ export async function extractAuth(req, env) {
       uid: claims.sub,
       email: String(claims.email || '').toLowerCase(),
       emailVerified: claims.email_verified === true,
+      authTime: Number(claims.auth_time) || 0,
     },
     hasToken: true,
   };
@@ -2088,6 +2091,10 @@ export async function handleApi(req, env) {
         return await handleAdminCredits(body, authInfo, env);
       case '/api/admin/import':
         return await handleAdminImport(body, authInfo, env);
+      case '/api/account/delete': {
+        const ctx = createRuleContext(env.DB, authInfo.auth, Date.now(), null, null);
+        return await handleAccountDelete(body, authInfo.auth, await ctx.isAdmin(), env);
+      }
       default:
         return json(404, { ok: false, error: 'not_found' });
     }

@@ -16,6 +16,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
+import { isIosApp } from '../lib/nativeApp';
 import {
   ClientRecord,
   InspectionReport,
@@ -318,13 +319,17 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
             <div className="text-xs text-[#64748B] mb-2">رصيد التقارير المتبقي</div>
             <div className="text-2xl font-mono font-semibold tabular-nums text-[#0F5C4D]">{workspace.reportCredits}</div>
           </div>
-          <button
-            type="button"
-            onClick={onNavigateBilling}
-            className="text-xs font-medium text-[#0F5C4D] hover:underline text-right mt-1"
-          >
-            {workspace.planName} · شحن أو ترقية
-          </button>
+          {isIosApp ? (
+            <div className="text-xs text-[#64748B] mt-1">{workspace.planName}</div>
+          ) : (
+            <button
+              type="button"
+              onClick={onNavigateBilling}
+              className="text-xs font-medium text-[#0F5C4D] hover:underline text-right mt-1"
+            >
+              {workspace.planName} · شحن أو ترقية
+            </button>
+          )}
         </div>
       </div>
 

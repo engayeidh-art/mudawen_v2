@@ -40,11 +40,12 @@ import { ReportsDashboard } from './components/ReportsDashboard';
 import { ReportStudio } from './components/ReportStudio';
 import { ClientsView, PhrasebookView } from './components/ClientsAndPhrasebook';
 import { BillingView } from './components/BillingView';
+import { isIosApp } from './lib/nativeApp';
 import { PlatformAdminConsole } from './components/PlatformAdminConsole';
 import { PublicPortalView } from './components/PublicPortalView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { FieldAppShell } from './components/field/FieldAppShell';
-import { SiteFooter } from './components/SiteFooter';
+import { SELLING_PAGES, SiteFooter } from './components/SiteFooter';
 import { ReportSettingsView } from './components/ReportSettingsView';
 import { setAccountCustomization } from './lib/customization';
 import { PublicInfoPageId, PublicInfoPages } from './components/PublicInfoPages';
@@ -56,13 +57,13 @@ type PublicRoute =
   | { mode: 'report' | 'verify'; code?: string }
   | { mode: 'info'; page: PublicInfoPageId };
 
-const PUBLIC_INFO_PAGES: readonly PublicInfoPageId[] = [
+const PUBLIC_INFO_PAGES: readonly PublicInfoPageId[] = ([
   'pricing',
   'terms',
   'refund',
   'privacy',
   'contact',
-];
+] as PublicInfoPageId[]).filter((p) => !SELLING_PAGES.includes(p));
 
 function resolveInitialAppMode(): AppMode {
   const hash = window.location.hash.replace(/^#/, '');
@@ -539,7 +540,7 @@ function MudawwinAppShell() {
     { id: 'reports', label: 'تقارير الفحص', icon: FileText },
     { id: 'clients', label: 'العملاء والمتابعة', icon: Users },
     { id: 'phrasebook', label: 'قاموس الملاحظات', icon: BookOpen },
-    { id: 'billing', label: 'الاشتراك والرصيد', icon: CreditCard },
+    ...(isIosApp ? [] : [{ id: 'billing' as const, label: 'الاشتراك والرصيد', icon: CreditCard }]),
     { id: 'settings', label: 'الإعدادات', icon: Settings },
   ];
 
@@ -719,7 +720,7 @@ function MudawwinAppShell() {
               notesLibrary={notesLibrary}
               onToast={showToast}
             />
-          ) : activeTab === 'billing' ? (
+          ) : activeTab === 'billing' && !isIosApp ? (
             <BillingView
               workspace={activeWorkspace}
               profile={profile}

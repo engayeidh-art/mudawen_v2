@@ -7,6 +7,7 @@ import { normalizeCustomization } from '../lib/customization';
 import { ClientProjectsSettings } from './ClientProjectsSettings';
 import { AiConnectSettings } from './AiConnectSettings';
 import { DeletedReports } from './DeletedReports';
+import { DeleteAccount } from './DeleteAccount';
 
 interface ReportSettingsViewProps {
   profile: UserProfile;
@@ -365,6 +366,10 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
       </form>
 
       <DeletedReports reports={deletedReports} canEdit={canDelete} onToast={onToast} />
+
+      <section className="bg-white border border-[#E2E8F0] rounded-2xl p-6">
+        <DeleteAccount />
+      </section>
     </div>
   );
 };

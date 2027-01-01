@@ -102,6 +102,7 @@ import {
   updateDefectItem,
   updateReportFields,
 } from '../lib/mudawwinService';
+import { isIosApp } from '../lib/nativeApp';
 import { flushPendingPhotoUploads, rotateStoredPhoto90, saveAndUploadPhoto, startAutoPhotoSync } from '../lib/photoVault';
 import {
   buildReportDocument,
@@ -2254,7 +2255,9 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  {!report.creditConsumed && workspace.reportCredits < 1 ? (
+                  {!report.creditConsumed && workspace.reportCredits < 1 && isIosApp ? (
+                    <p className="text-sm font-semibold text-[#B45309]">لا يوجد رصيد كافٍ لإصدار هذا التقرير.</p>
+                  ) : !report.creditConsumed && workspace.reportCredits < 1 ? (
                     <button
                       type="button"
                       onClick={onNavigateBilling}

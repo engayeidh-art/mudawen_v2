@@ -11,7 +11,7 @@ import {
   Tag,
 } from 'lucide-react';
 import { PromoOffer, SubscriptionPlan } from '../types/mudawwin';
-import { CONTACT_EMAIL, SiteFooter } from './SiteFooter';
+import { CONTACT_EMAIL, SELLING_PAGES, SiteFooter } from './SiteFooter';
 
 export type PublicInfoPageId = 'pricing' | 'terms' | 'refund' | 'privacy' | 'contact';
 
@@ -30,7 +30,7 @@ const PUBLIC_NAV_ITEMS: { id: PublicInfoPageId; label: string }[] = [
   { id: 'refund', label: 'سياسة الاسترجاع' },
   { id: 'privacy', label: 'سياسة الخصوصية' },
   { id: 'contact', label: 'تواصل معنا' },
-];
+].filter((i) => !SELLING_PAGES.includes(i.id)) as { id: PublicInfoPageId; label: string }[];
 
 export const PublicInfoPages: React.FC<PublicInfoPagesProps> = ({
   page,
@@ -333,7 +333,7 @@ export const PublicInfoPages: React.FC<PublicInfoPagesProps> = ({
               <ul className="list-disc pr-5 space-y-1.5 text-sm text-[#334155] leading-relaxed">
                 <li>يعتمد إصدار التقارير على نظام الرصيد؛ حيث يُخصم رصيد واحد فقط عند أول إصدار للتقرير للعميل وتوليد رمز التحقق.</li>
                 <li>بعد أول إصدار، تُقفل بيانات العقار والعميل الأساسية في التقرير، وتبقى إعادة الإصدار بعد التعديل أو إضافة زيارات المتابعة مجانية (0 رصيد).</li>
-                <li>تُحكم عمليات الشراء والاسترجاع بما ورد في{' '}
+                {!SELLING_PAGES.includes('refund') && <li>تُحكم عمليات الشراء والاسترجاع بما ورد في{' '}
                   <button
                     type="button"
                     onClick={() => onNavigatePage('refund')}
@@ -342,7 +342,7 @@ export const PublicInfoPages: React.FC<PublicInfoPagesProps> = ({
                     سياسة الاسترجاع
                   </button>
                   .
-                </li>
+                </li>}
               </ul>
             </section>
 
@@ -441,9 +441,11 @@ export const PublicInfoPages: React.FC<PublicInfoPagesProps> = ({
             </section>
 
             <section className="space-y-2">
-              <h2 className="text-base font-display font-bold text-[#0F172A]">3. حذف الحساب عند الطلب</h2>
+              <h2 className="text-base font-display font-bold text-[#0F172A]">3. حذف الحساب</h2>
               <p className="text-sm text-[#334155] leading-relaxed">
-                يحق لك في أي وقت طلب حذف حسابك وبياناتك المحفوظة لدينا عبر إرسال طلب من بريد حسابك المسجّل إلى{' '}
+                احذف حسابك في أي وقت من «الإعدادات» في المكتب أو «الحساب» في الميدان، ثم «حذف الحساب». تُحذف نهائياً
+                بياناتك وتقاريرك وصورها وعملاؤك، وتتوقف روابط التقارير التي أصدرتها. يبقى سجل الحوالات البنكية فقط
+                لأغراض المحاسبة. وإن تعذر عليك الدخول فأرسل الطلب من بريد حسابك إلى{' '}
                 <a
                   href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('طلب حذف حساب — مدوّن')}`}
                   dir="ltr"
@@ -466,7 +468,7 @@ export const PublicInfoPages: React.FC<PublicInfoPagesProps> = ({
               </div>
               <h1 className="text-2xl font-display font-bold text-[#0F172A]">تواصل معنا</h1>
               <p className="text-sm text-[#475569] leading-relaxed">
-                يسعدنا تواصلك لأي استفسار تقني، أو طلبات الباقات والاسترجاع، أو طلبات تعديل أو حذف الحساب.
+                يسعدنا تواصلك لأي استفسار تقني، {SELLING_PAGES.length ? '' : 'أو طلبات الباقات والاسترجاع، '}أو طلبات تعديل أو حذف الحساب.
               </p>
             </div>
 
