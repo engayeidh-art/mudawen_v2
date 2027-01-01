@@ -87,7 +87,7 @@ export async function exportReportPagesToPdf(
   pdf.save(safeName);
 }
 
-function dataUrlToUint8Array(dataUrl: string): Uint8Array | null {
+export function dataUrlToUint8Array(dataUrl: string): Uint8Array | null {
   const parts = dataUrl.split(',');
   if (parts.length < 2) return null;
   try {
@@ -112,7 +112,7 @@ function sanitizeDefectFolderTitle(rawTitle: string): string {
   return cleaned || 'ملاحظة';
 }
 
-async function ensureJpegDataUrl(dataUrl: string): Promise<string> {
+export async function ensureJpegDataUrl(dataUrl: string): Promise<string> {
   if (dataUrl.startsWith('data:image/jpeg') || dataUrl.startsWith('data:image/jpg')) {
     return dataUrl;
   }
@@ -296,25 +296,32 @@ export async function exportPlatformZipBundle(
   const draftPart = docModel.meta.verifyCode ? '' : 'مسودة_';
   const fileName = `حزمة_مدون_${draftPart}${codePart}.zip`;
 
-  // Phones (iOS PWA / app shell) often ignore <a download> for blobs: prefer the share sheet.
-  const file = new File([blob], fileName, { type: 'application/zip' });
+  await deliverFiles([new File([blob], fileName, { type: 'application/zip' })]);
+}
+
+/** Saves files: the share sheet on phones (iOS PWA / app shell often ignore <a download> for blobs), a download elsewhere. */
+export async function deliverFiles(files: File[]): Promise<void> {
   const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
   const isTouch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
-  if (isTouch && nav.share && nav.canShare && nav.canShare({ files: [file] })) {
+  if (isTouch && nav.share && nav.canShare && nav.canShare({ files })) {
     try {
-      await nav.share({ files: [file], title: fileName });
+      await nav.share({ files, title: files[0].name });
       return;
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
     }
   }
 
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  for (const file of files) {
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.name;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    // Browsers drop downloads fired in the same instant
+    if (files.length > 1) await new Promise((r) => setTimeout(r, 250));
+  }
 }
