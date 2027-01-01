@@ -522,19 +522,6 @@ function docPassesListFilter(ctx, col, data) {
   return false;
 }
 
-// ---- Monthly subscription and report packs (same rules as src/lib/subscription.ts) ----
-
-const SUBSCRIPTION_MS = 30 * 86400000;
-
-/** monthlyCredits is a part of reportCredits: usable until monthlyCreditsExpireAt. The rest (packs) never expires. */
-function creditState(ws, nowMs) {
-  const total = Math.max(0, Math.trunc(Number(ws?.reportCredits) || 0));
-  const stored = Math.min(total, Math.max(0, Math.trunc(Number(ws?.monthlyCredits) || 0)));
-  const expiresAt = Number(ws?.monthlyCreditsExpireAt) || 0;
-  const active = expiresAt > nowMs;
-  return { total, active, expiresAt, monthly: active ? stored : 0, expired: active ? 0 : stored, pack: total - stored };
-}
-
 async function canWriteDoc(ctx, parsed, opKind, before, after) {
   // opKind: 'create' | 'update' | 'delete'
   const { seg } = parsed;
@@ -615,8 +602,6 @@ async function canWriteDoc(ctx, parsed, opKind, before, after) {
           after.planId === 'starter_trial' &&
           after.reportCredits === 2 &&
           after.maxMembers === 1 &&
-          after.monthlyCredits === undefined && // a subscription starts only from the admin
-          after.monthlyCreditsExpireAt === undefined &&
           Array.isArray(after.memberIds) &&
           after.memberIds.length === 1 &&
           after.memberIds[0] === auth.uid &&
@@ -635,40 +620,15 @@ async function canWriteDoc(ctx, parsed, opKind, before, after) {
           before.ownerId === auth.uid &&
           Array.isArray(after.memberIds) &&
           after.memberIds.length <= before.maxMembers &&
-          hasOnly(diff, [
-            'name',
-            'type',
-            'memberIds',
-            'memberRoles',
-            'invitedEmails',
-            'invitedRoles',
-            'companyLogoDataUrl',
-            'companyName',
-            'updatedAt',
-          ])
+          hasOnly(diff, ['name', 'type', 'memberIds', 'memberRoles', 'invitedEmails', 'invitedRoles', 'updatedAt'])
         ) {
           return true;
         }
         if (
           arrIncludes(before.memberIds, auth.uid) &&
+          before.reportCredits >= 1 &&
           after.reportCredits === before.reportCredits - 1 &&
-          hasOnly(diff, ['reportCredits', 'monthlyCredits', 'updatedAt'])
-        ) {
-          // One report: a monthly one while its period is open, otherwise a pack one
-          const c = creditState(before, Date.now());
-          const spent = (Number(before.monthlyCredits) || 0) - (Number(after.monthlyCredits) || 0);
-          return spent === 1 ? c.monthly >= 1 : spent === 0 && c.pack >= 1;
-        }
-        // Invited inspector joins: adds only themselves and removes only their own invitation
-        if (
-          auth.emailVerified &&
-          arrIncludes(before.invitedEmails, auth.email) &&
-          !arrIncludes(before.memberIds, auth.uid) &&
-          hasOnly(diff, ['memberIds', 'memberRoles', 'invitedEmails', 'updatedAt']) &&
-          deepEqual(after.memberIds, [...(before.memberIds || []), auth.uid]) &&
-          after.memberIds.length <= before.maxMembers &&
-          deepEqual(after.memberRoles, { ...(before.memberRoles || {}), [auth.uid]: 'inspector' }) &&
-          deepEqual(after.invitedEmails, before.invitedEmails.filter((e) => e !== auth.email))
+          hasOnly(diff, ['reportCredits', 'updatedAt'])
         ) {
           return true;
         }
@@ -1394,14 +1354,10 @@ async function handleReportIssue(body, authInfo, env) {
 
   if (isFirstIssue) {
     const currentCredits = Number(wsRow.data.reportCredits || 0);
-    const credit = creditState(wsRow.data, nowMs);
-    if (!Number.isInteger(currentCredits) || credit.monthly + credit.pack < 1) {
+    if (!Number.isInteger(currentCredits) || currentCredits < 1) {
       return json(402, {
         ok: false,
-        error:
-          credit.expired > 0
-            ? 'انتهت صلاحية تقارير الباقة الشهرية (30 يومًا). جدّد الاشتراك أو اشترِ حزمة تقارير من صفحة الاشتراكات.'
-            : 'لا يوجد رصيد تقارير كافٍ للإصدار الأول. يرجى شحن الرصيد من صفحة الاشتراكات.',
+        error: 'لا يوجد رصيد تقارير كافٍ للإصدار الأول. يرجى شحن الرصيد من صفحة الاشتراكات.',
         code: 'insufficient_credits',
       });
     }
@@ -1433,8 +1389,6 @@ async function handleReportIssue(body, authInfo, env) {
     const nextWsData = {
       ...wsRow.data,
       reportCredits: nextCredits,
-      // Monthly reports go first: they expire, packs don't
-      ...(credit.monthly >= 1 ? { monthlyCredits: credit.monthly - 1 } : {}),
       updatedAt: nowMs,
     };
 
@@ -1471,8 +1425,6 @@ async function handleReportIssue(body, authInfo, env) {
       firstIssuedAt: nowIso,
       lastReissuedAt: nowIso,
       engineerName: verifiedEngineerName,
-      companyLogoDataUrl: credit.active ? wsRow.data.companyLogoDataUrl || '' : '',
-      companyName: credit.active ? wsRow.data.companyName || '' : '',
       defectCount,
       criticalCount,
       resolvedCount,
@@ -1660,10 +1612,6 @@ async function handleReportIssue(body, authInfo, env) {
     engineerPhone: engineerSnapshot.phone ?? basePub.engineerPhone ?? '',
     engineerSpecialty: engineerSnapshot.specialty ?? basePub.engineerSpecialty ?? '',
     officeName: engineerSnapshot.officeName ?? basePub.officeName ?? '',
-    // Subscribers: the current logo. Otherwise the report keeps what it was issued with
-    ...(creditState(wsRow.data, nowMs).active
-      ? { companyLogoDataUrl: wsRow.data.companyLogoDataUrl || '', companyName: wsRow.data.companyName || '' }
-      : {}),
     defectCount,
     criticalCount,
     resolvedCount,
@@ -1890,13 +1838,7 @@ async function handleAdminCredits(body, authInfo, env) {
       return json(400, { ok: false, error: 'invalid_granted_credits' });
     }
 
-    const planId = String(body?.planId || reqRow.data.planId || '').slice(0, 80);
-    const planRow = SEG_RE.test(planId) ? await readDocRow(env.DB, `plans/${planId}`) : null;
-    const isMonthly = planRow?.data.billingPeriod === 'monthly';
-    const credit = creditState(wsRow.data, nowMs);
-    // Unused reports of a finished month are dropped here; renewing early keeps them and extends the period
-    const nextCredits = currentCredits - credit.expired + grantedCredits;
-    const periodEnd = (credit.active ? credit.expiresAt : nowMs) + SUBSCRIPTION_MS;
+    const nextCredits = currentCredits + grantedCredits;
     const nextReqData = {
       ...reqRow.data,
       status: 'approved',
@@ -1905,30 +1847,22 @@ async function handleAdminCredits(body, authInfo, env) {
     };
     const nextWsData = {
       ...wsRow.data,
-      // A pack bought during a subscription leaves the subscription's plan as it is
-      ...(isMonthly || !credit.active
-        ? { planId, planName: String(body?.planName || planRow?.data.name || wsRow.data.planName || '').slice(0, 120) }
-        : {}),
+      planId: String(body?.planId || wsRow.data.planId || '').slice(0, 80),
+      planName: String(body?.planName || wsRow.data.planName || '').slice(0, 120),
       reportCredits: nextCredits,
-      monthlyCredits: credit.monthly + (isMonthly ? grantedCredits : 0),
       maxMembers: Math.max(
         Math.trunc(Number(wsRow.data.maxMembers) || 1),
         Math.trunc(Number(body?.maxMembers) || 1)
       ),
-      ...(isMonthly
-        ? { monthlyCreditsExpireAt: periodEnd, subscriptionExpiresAt: new Date(periodEnd).toISOString().slice(0, 10) }
-        : {}),
+      subscriptionExpiresAt: String(body?.subscriptionExpiresAt || wsRow.data.subscriptionExpiresAt || '').slice(0, 40),
       updatedAt: nowMs,
     };
     const ledgerData = {
       workspaceId,
       reportId: '',
       type: 'purchase_approved',
-      delta: grantedCredits - credit.expired,
-      description: (
-        String(body?.ledgerDescription || 'تأكيد حوالة بنكية') +
-        (credit.expired ? ` · انتهت صلاحية ${credit.expired} من تقارير الشهر السابق` : '')
-      ).slice(0, 240),
+      delta: grantedCredits,
+      description: String(body?.ledgerDescription || 'تأكيد حوالة بنكية').slice(0, 240),
       actorUid: authInfo.auth.uid,
       createdAt: nowMs,
     };
@@ -1985,8 +1919,6 @@ async function handleAdminCredits(body, authInfo, env) {
   const nextWsData = {
     ...wsRow.data,
     reportCredits: nextCredits,
-    // Admin changes are pack reports; monthly stays a part of the total
-    ...(wsRow.data.monthlyCredits ? { monthlyCredits: Math.min(wsRow.data.monthlyCredits, nextCredits) } : {}),
     updatedAt: nowMs,
   };
   const ledgerData = {
