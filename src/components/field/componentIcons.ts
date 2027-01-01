@@ -8,6 +8,7 @@ import {
   Cable,
   Car,
   CircleDot,
+  CircleHelp,
   Cylinder,
   DoorOpen,
   Droplets,
@@ -73,6 +74,14 @@ const COMPONENT_ICONS: Record<string, LucideIcon> = {
   'المياه والسخان': Flame,
   'الخزانات والمضخات': Cylinder,
   'غرف التفتيش والبيارة': CircleDot,
+  'بلاط الجدران': Grid3x3,
+  'الأفياش والمفاتيح': Plug,
+  'تصريف الأمطار والتهوية': Wind,
+  'شبكة المياه': Droplets,
+  السخان: Flame,
+  'الخزان الأرضي': Cylinder,
+  'الخزان العلوي': Cylinder,
+  'تعذر الفحص': CircleHelp,
 };
 
 /** Icon of a library component on the picker tiles. */
