@@ -1,5 +1,6 @@
-import { useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import { InspectionReport, UserCustomization } from '../types/mudawwin';
+import { useProOpen } from './subscription';
 
 /**
  * Account customization (الإعدادات ← تخصيص) shared with every screen without prop drilling.
@@ -36,8 +37,19 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+/** Switches that come with «محترف». The others (no rooms, night theme, big buttons) are for everyone. */
+export const PRO_CUSTOM_KEYS: (keyof UserCustomization)[] = ['showAllLibraryItems', 'voiceNotes', 'fullCoverage'];
+
+/** The switches that apply right now. A saved «محترف» switch reads as off without it, and comes back with it. */
 export function useAccountCustomization(): UserCustomization {
-  return useSyncExternalStore(subscribe, () => current, () => current);
+  const saved = useSyncExternalStore(subscribe, () => current, () => current);
+  const proOpen = useProOpen();
+  return useMemo(() => {
+    if (proOpen) return saved;
+    const open = { ...saved };
+    for (const key of PRO_CUSTOM_KEYS) open[key] = false;
+    return open;
+  }, [saved, proOpen]);
 }
 
 /**

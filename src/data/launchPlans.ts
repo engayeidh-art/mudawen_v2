@@ -1,0 +1,75 @@
+import { SubscriptionPlan } from '../types/mudawwin';
+
+/**
+ * The plans as they go on sale from the admin console («تفعيل الباقتين»). After that the saved copies count, and
+ * prices, free visits and the small words next to the price are edited there.
+ */
+export const LAUNCH_PLANS: Omit<SubscriptionPlan, 'updatedAt' | 'startsAt'>[] = [
+  {
+    id: 'basic_monthly',
+    name: 'عادي',
+    audience: 'تقارير جاهزة بقالب مدوّن',
+    priceSar: 49,
+    billingPeriod: 'monthly',
+    tier: 'basic',
+    creditsIncluded: 5,
+    maxMembers: 1,
+    features: [
+      '5 تقارير PDF كل شهر بقالب مدوّن',
+      'رابط للعميل ورمز تحقق QR لكل تقرير',
+      'تعديل التقرير وإعادة إصداره مجانًا',
+      'مكتبة الملاحظات والتأشير على الصور',
+      'العمل في الموقع بدون إنترنت',
+    ],
+    active: true,
+    sortOrder: 1,
+  },
+  {
+    id: 'pro_monthly',
+    name: 'محترف',
+    audience: 'تقارير بشعارك وأدوات تختصر وقتك',
+    priceSar: 99,
+    priceNote: 'سعر الإطلاق',
+    billingPeriod: 'monthly',
+    tier: 'pro',
+    creditsIncluded: 10,
+    freeRevisits: 1,
+    maxMembers: 1,
+    features: [
+      '10 تقارير PDF كل شهر بشعارك واسم مكتبك',
+      'كل ما في «عادي»',
+      'التسجيل الصوتي للملاحظات',
+      'ربط Claude وChatGPT بفحوصاتك',
+      'مشاريع العملاء وملاحظاتها السابقة',
+      'إظهار كل البنود، والتغطية الكاملة قبل المغادرة',
+    ],
+    active: true,
+    sortOrder: 2,
+  },
+  {
+    id: 'extra_report',
+    name: 'تقرير إضافي',
+    audience: 'بشكل تقارير باقتك، ولا تنتهي مدته',
+    priceSar: 25,
+    billingPeriod: 'pack',
+    unit: 'report',
+    creditsIncluded: 1,
+    maxMembers: 1,
+    features: [],
+    active: true,
+    sortOrder: 3,
+  },
+  {
+    id: 'revisit_visit',
+    name: 'زيارة مراجعة',
+    audience: 'تقرير متابعة الإصلاح لتقرير صادر، ولا تنتهي مدتها',
+    priceSar: 15,
+    billingPeriod: 'pack',
+    unit: 'revisit',
+    creditsIncluded: 1,
+    maxMembers: 1,
+    features: [],
+    active: true,
+    sortOrder: 4,
+  },
+];

@@ -47,6 +47,7 @@ import { FieldAppShell } from './components/field/FieldAppShell';
 import { SiteFooter } from './components/SiteFooter';
 import { ReportSettingsView } from './components/ReportSettingsView';
 import { setAccountCustomization } from './lib/customization';
+import { getAccountPlan, planLabel, setBillingState, useCatalog } from './lib/subscription';
 import { PublicInfoPageId, PublicInfoPages } from './components/PublicInfoPages';
 
 type AppTab = 'reports' | 'clients' | 'phrasebook' | 'billing' | 'settings' | 'admin';
@@ -98,6 +99,8 @@ function parseHashRoute(): PublicRoute | null {
 }
 
 function MudawwinAppShell() {
+  // Redraws the plan's name and the reports left when what is on sale changes
+  useCatalog();
   const [publicRoute, setPublicRoute] = useState<PublicRoute | null>(() => parseHashRoute());
   const [appMode, setAppMode] = useState<AppMode>(() => resolveInitialAppMode());
   const [authReady, setAuthReady] = useState(false);
@@ -409,6 +412,14 @@ function MudawwinAppShell() {
     }
   }, [deletedReports, canDelete]);
 
+  // What the open account is on decides which features are open, everywhere
+  useEffect(() => {
+    setBillingState(plans, activeWorkspace);
+    // Checked again when a period ends, even if the app stays open
+    const t = window.setInterval(() => setBillingState(plans, activeWorkspace), 60000);
+    return () => window.clearInterval(t);
+  }, [plans, activeWorkspace]);
+
   const activeReport = useMemo(
     () => reports.find((r) => r.id === activeReportId) || null,
     [reports, activeReportId]
@@ -581,7 +592,7 @@ function MudawwinAppShell() {
               <div className="text-[11px] text-[#64748B] mt-0.5 flex items-center justify-between">
                 <span>الرصيد المتبقي</span>
                 <span className="font-mono font-semibold text-[#0F5C4D] tabular-nums">
-                  {activeWorkspace.reportCredits} تقرير
+                  {getAccountPlan(activeWorkspace).usableCredits} تقرير
                 </span>
               </div>
             </div>
@@ -667,7 +678,7 @@ function MudawwinAppShell() {
           <div className="text-xs font-medium text-[#475569] truncate">{breadcrumbLabel[activeTab]}</div>
           <div className="flex items-center gap-3 shrink-0">
             <span className="text-xs text-[#64748B] whitespace-nowrap">
-              {activeWorkspace.planName}
+              {planLabel(activeWorkspace, getAccountPlan(activeWorkspace))}
             </span>
           </div>
         </header>
@@ -736,6 +747,8 @@ function MudawwinAppShell() {
               notesLibrary={notesLibrary}
               deletedReports={deletedReports}
               canDelete={canDelete}
+              workspace={activeWorkspace}
+              onOpenBilling={() => setActiveTab('billing')}
             />
           ) : activeTab === 'admin' && isPlatformOwner ? (
             <PlatformAdminConsole

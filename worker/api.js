@@ -14,6 +14,8 @@
 
 import { verifyFirebaseIdToken } from './media.js';
 import { forgetReportChanges } from './aiStore.js';
+import { PERIOD_MS, DAY_MS, TRIAL, TRIAL_NAME, accountPlan, addPeriod, revisitCost, unissuedVisit } from '../src/lib/planRules.ts';
+import { loadCatalog } from './plans.js';
 
 const SEG_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const CODE_RE = /^[A-Za-z0-9_-]{6,40}$/;
@@ -32,6 +34,7 @@ const API_PATHS = new Set([
   '/api/db/write',
   '/api/reports/issue',
   '/api/reports/state',
+  '/api/reports/revisit',
   '/api/admin/credits',
   '/api/admin/import',
 ]);
@@ -603,6 +606,8 @@ async function canWriteDoc(ctx, parsed, opKind, before, after) {
           after.planId === 'starter_trial' &&
           after.reportCredits === 2 &&
           after.maxMembers === 1 &&
+          // A subscription or paid visits never start from the browser
+          !hasAny(Object.keys(after), ['monthlyCredits', 'monthlyCreditsExpireAt', 'proUntil', 'revisitCredits']) &&
           Array.isArray(after.memberIds) &&
           after.memberIds.length === 1 &&
           after.memberIds[0] === auth.uid &&
@@ -621,15 +626,17 @@ async function canWriteDoc(ctx, parsed, opKind, before, after) {
           before.ownerId === auth.uid &&
           Array.isArray(after.memberIds) &&
           after.memberIds.length <= before.maxMembers &&
-          hasOnly(diff, ['name', 'type', 'memberIds', 'memberRoles', 'invitedEmails', 'invitedRoles', 'updatedAt'])
+          hasOnly(diff, ['name', 'type', 'memberIds', 'memberRoles', 'invitedEmails', 'invitedRoles', 'companyLogoDataUrl', 'companyName', 'updatedAt']) &&
+          String(after.companyLogoDataUrl || '').length <= 300000
         ) {
           return true;
         }
         if (
           arrIncludes(before.memberIds, auth.uid) &&
-          before.reportCredits >= 1 &&
           after.reportCredits === before.reportCredits - 1 &&
-          hasOnly(diff, ['reportCredits', 'updatedAt'])
+          hasOnly(diff, ['reportCredits', 'updatedAt']) &&
+          // Only reports that never end: a plan's report is spent by /api/reports/issue
+          before.reportCredits - (Number(before.monthlyCredits) || 0) >= 1
         ) {
           return true;
         }
@@ -811,6 +818,7 @@ async function canWriteDoc(ctx, parsed, opKind, before, after) {
           after.status === 'draft' &&
           after.creditConsumed === false &&
           after.revisionNumber === 0 &&
+          after.issuedVisits === undefined &&
           ctx.isReqTime(after.createdAt) &&
           ctx.isReqTime(after.updatedAt)
         );
@@ -820,7 +828,7 @@ async function canWriteDoc(ctx, parsed, opKind, before, after) {
         if (await ctx.isAdmin()) return true;
         if (!(await ctx.isMember(rootId))) return false;
         const diff = affectedKeys(before, after);
-        if (hasAny(diff, ['workspaceId', 'createdByUid', 'createdAt'])) return false;
+        if (hasAny(diff, ['workspaceId', 'createdByUid', 'createdAt', 'issuedVisits'])) return false;
         if (
           before.creditConsumed === false &&
           after.creditConsumed === false &&
@@ -1274,6 +1282,11 @@ async function handleWrite(body, authInfo, env) {
 
   // Compile final D1 statements (one statement per touched path)
   const stmts = [];
+  for (const tr of transitions) {
+    if (tr.opKind === 'create' && tr.op.parsed.col === 'workspaces' && tr.op.parsed.seg.length === 2 && tr.after) {
+      await startFreeMonth(env.DB, tr.op.parsed.path, postState, authInfo.auth, nowMs, stmts);
+    }
+  }
   for (const path of uniquePaths) {
     const parsed = parseDocPath(path);
     const finalData = postState.get(path);
@@ -1302,6 +1315,59 @@ async function handleWrite(body, authInfo, env) {
  */
 function didWrite(result) {
   return (result?.meta?.changes || 0) > 0;
+}
+
+// ---- The free month of a new account ----------------------------------------
+
+async function sha256(text) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** One mailbox is one person: name+tag@ and, for Gmail, dots and googlemail.com are the same address. */
+function mailbox(email) {
+  let [name, host] = String(email || '').toLowerCase().split('@');
+  if (!host) return '';
+  name = name.split('+')[0];
+  if (host === 'googlemail.com') host = 'gmail.com';
+  if (host === 'gmail.com') name = name.replaceAll('.', '');
+  return `${name}@${host}`;
+}
+
+/**
+ * While the two plans are on sale a new account starts with a month of «محترف» instead of the 2 trial reports.
+ * Once for each email and membership number: a fingerprint of both stays after the account is deleted.
+ */
+async function startFreeMonth(db, wsPath, postState, auth, nowMs, stmts) {
+  const catalog = await loadCatalog(db);
+  const ws = postState.get(wsPath);
+  if (!catalog.live || !auth || ws?.ownerId !== auth.uid) return;
+  const member = String(postState.get('users/' + auth.uid)?.sceNumber || '').replace(/\s/g, '');
+  const keys = [`email:${mailbox(auth.email)}`];
+  if (member) keys.push(`sce:${member}`);
+  const paths = await Promise.all(keys.map(async (k) => 'trialClaims/' + (await sha256('mudawen-trial:' + k))));
+  const seen = (await Promise.all(paths.map((p) => readDocRow(db, p)))).some(Boolean);
+  postState.set(
+    wsPath,
+    seen
+      ? { ...ws, planName: 'بدون اشتراك', reportCredits: 0 }
+      : {
+          ...ws,
+          planName: TRIAL_NAME,
+          ...addPeriod({}, catalog, 'pro', TRIAL.reports, nowMs, TRIAL.days * DAY_MS),
+        }
+  );
+  for (const p of paths) {
+    const seg = p.split('/');
+    stmts.push(
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO docs (path, parent, col, id, workspace_id, data, created_at, updated_at)
+           VALUES (?, '', ?, ?, NULL, ?, ?, ?)`
+        )
+        .bind(p, seg[0], seg[1], JSON.stringify({ createdAt: nowMs }), nowMs, nowMs)
+    );
+  }
 }
 
 // ---- Atomic Report Issue / Free Re-issue ------------------------------------
@@ -1361,12 +1427,23 @@ async function handleReportIssue(body, authInfo, env) {
   const criticalCount = Math.max(0, Math.trunc(Number(body?.criticalCount) || 0));
   const resolvedCount = Math.max(0, Math.trunc(Number(body?.resolvedCount) || 0));
 
+  const catalog = await loadCatalog(env.DB);
+  const plan = accountPlan(wsRow.data, catalog, nowMs);
+  // The engineer's own logo comes with «محترف»; otherwise a report keeps what it was issued with
+  const brand =
+    plan.tier === 'pro'
+      ? { companyLogoDataUrl: wsRow.data.companyLogoDataUrl || '', companyName: wsRow.data.companyName || '' }
+      : null;
+
   if (isFirstIssue) {
     const currentCredits = Number(wsRow.data.reportCredits || 0);
-    if (!Number.isInteger(currentCredits) || currentCredits < 1) {
+    if (!Number.isInteger(currentCredits) || plan.usableCredits < 1) {
       return json(402, {
         ok: false,
-        error: 'لا يوجد رصيد تقارير كافٍ للإصدار الأول. يرجى شحن الرصيد من صفحة الاشتراكات.',
+        error:
+          plan.expiredMonthlyCredits > 0
+            ? 'انتهت مدة تقارير باقتك. جدد الاشتراك أو اشترِ تقريرًا إضافيًا من «الاشتراك والرصيد».'
+            : 'لا يوجد رصيد تقارير كافٍ للإصدار الأول. يرجى شحن الرصيد من صفحة الاشتراكات.',
         code: 'insufficient_credits',
       });
     }
@@ -1398,6 +1475,8 @@ async function handleReportIssue(body, authInfo, env) {
     const nextWsData = {
       ...wsRow.data,
       reportCredits: nextCredits,
+      // The plan's reports go first: they end, the others don't
+      ...(plan.monthlyCredits > 0 ? { monthlyCredits: plan.monthlyCredits - 1 } : {}),
       updatedAt: nowMs,
     };
 
@@ -1434,6 +1513,8 @@ async function handleReportIssue(body, authInfo, env) {
       firstIssuedAt: nowIso,
       lastReissuedAt: nowIso,
       engineerName: verifiedEngineerName,
+      companyLogoDataUrl: brand?.companyLogoDataUrl || '',
+      companyName: brand?.companyName || '',
       defectCount,
       criticalCount,
       resolvedCount,
@@ -1574,6 +1655,14 @@ async function handleReportIssue(body, authInfo, env) {
   if (!CODE_RE.test(verifyCode)) {
     return json(400, { ok: false, error: 'missing_verify_code' });
   }
+  const waiting = unissuedVisit(wsRow.data, report, catalog, nowMs);
+  if (waiting) {
+    return json(402, {
+      ok: false,
+      error: `زيارة المراجعة رقم ${waiting.visitNumber || 1} لم تصدر بعد. أصدرها من «المتابعة» أولاً، ثم أعد إصدار التقرير.`,
+      code: 'visit_not_issued',
+    });
+  }
   const nextRevision = (Number(report.revisionNumber) || 1) + 1;
   const firstIssuedAt = report.firstIssuedAt || nowIso;
 
@@ -1619,6 +1708,7 @@ async function handleReportIssue(body, authInfo, env) {
     engineerPhone: engineerSnapshot.phone ?? basePub.engineerPhone ?? '',
     engineerSpecialty: engineerSnapshot.specialty ?? basePub.engineerSpecialty ?? '',
     officeName: engineerSnapshot.officeName ?? basePub.officeName ?? '',
+    ...(brand || {}),
     defectCount,
     criticalCount,
     resolvedCount,
@@ -1685,6 +1775,71 @@ async function handleReportIssue(body, authInfo, env) {
     creditDeducted: 0,
     now: nowMs,
   });
+}
+
+// ---- Issuing a review visit ---------------------------------------------------
+
+/** The first time a review visit is handed over: free within «محترف», or one paid visit. Later copies cost nothing. */
+async function handleRevisitIssue(body, authInfo, env) {
+  if (!authInfo.auth?.emailVerified) return json(401, { ok: false, error: 'Missing or insufficient permissions.' });
+  const [workspaceId, reportId, visitId] = ['workspaceId', 'reportId', 'visitId'].map((k) =>
+    typeof body?.[k] === 'string' ? body[k].trim() : ''
+  );
+  if (![workspaceId, reportId, visitId].every((x) => SEG_RE.test(x))) return json(400, { ok: false, error: 'invalid_ids' });
+
+  const nowMs = Date.now();
+  const wsPath = `workspaces/${workspaceId}`;
+  const repPath = `${wsPath}/reports/${reportId}`;
+  const [wsRow, repRow, catalog] = await Promise.all([readDocRow(env.DB, wsPath), readDocRow(env.DB, repPath), loadCatalog(env.DB)]);
+  const ctx = createRuleContext(env.DB, authInfo.auth, nowMs, [[wsPath, wsRow?.data ?? null]], null);
+  if (!(await ctx.isMember(workspaceId)) && !(await ctx.isAdmin())) {
+    return json(403, { ok: false, error: 'Missing or insufficient permissions.' });
+  }
+  const visit = repRow?.data.followUpVisits?.find?.((v) => v.id === visitId);
+  if (!visit || !repRow.data.creditConsumed) return json(404, { ok: false, error: 'لم تُحفظ الزيارة على الخادم بعد. انتظر المزامنة ثم أعد المحاولة.' });
+
+  const cost = revisitCost(wsRow.data, repRow.data, visitId, catalog, nowMs);
+  if (cost === 'issued') return json(200, { ok: true, cost });
+  if (cost === 'none') {
+    return json(402, { ok: false, error: 'لا يوجد لديك رصيد زيارات مراجعة. اشترِ زيارة من «الاشتراك والرصيد».', code: 'no_visits' });
+  }
+
+  const free = cost === 'free';
+  const report = {
+    ...repRow.data,
+    issuedVisits: { ...(repRow.data.issuedVisits || {}), [visitId]: { at: new Date(nowMs).toISOString(), free } },
+    updatedAt: nowMs,
+  };
+  const ws = { ...wsRow.data, revisitCredits: (wsRow.data.revisitCredits || 0) - (free ? 0 : 1), updatedAt: nowMs };
+  const led = parseDocPath(`${wsPath}/creditLedger/led_${nowMs.toString(36)}_${crypto.randomUUID().slice(0, 8)}`);
+  const ledger = {
+    workspaceId,
+    reportId,
+    type: 'revisit_issue',
+    unit: 'revisit',
+    delta: free ? 0 : -1,
+    description: `زيارة مراجعة رقم ${visit.visitNumber || 1}${free ? ' (مجانية ضمن «محترف»)' : ''}: ${(report.title || '').slice(0, 80)}`,
+    actorUid: authInfo.auth.uid,
+    createdAt: nowMs,
+  };
+  // All or nothing, and only on what was read: two taps or two phones never pay twice
+  const mine = `EXISTS (SELECT 1 FROM docs WHERE path = ? AND data = ?)`;
+  const repJson = JSON.stringify(report);
+  const res = await env.DB.batch([
+    env.DB
+      .prepare(`UPDATE docs SET data = ?, updated_at = ? WHERE path = ? AND updated_at = ? AND EXISTS (SELECT 1 FROM docs WHERE path = ? AND updated_at = ?)`)
+      .bind(repJson, nowMs, repPath, repRow.updatedAt, wsPath, wsRow.updatedAt),
+    env.DB
+      .prepare(`UPDATE docs SET data = ?, updated_at = ? WHERE path = ? AND updated_at = ? AND ${mine}`)
+      .bind(JSON.stringify(ws), nowMs, wsPath, wsRow.updatedAt, repPath, repJson),
+    env.DB
+      .prepare(
+        `INSERT INTO docs (path, parent, col, id, workspace_id, data, created_at, updated_at) SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ${mine}`
+      )
+      .bind(led.path, led.parent, led.col, led.id, led.workspaceId, JSON.stringify(ledger), nowMs, nowMs, repPath, repJson),
+  ]);
+  if (!didWrite(res[0])) return json(409, { ok: false, error: 'تغيّر التقرير أثناء الإصدار. أعد المحاولة.', code: 'conflict_retry' });
+  return json(200, { ok: true, cost });
 }
 
 // ---- Deleted reports and withdrawn client reports ----------------------------
@@ -1846,7 +2001,28 @@ async function handleAdminCredits(body, authInfo, env) {
       return json(400, { ok: false, error: 'invalid_granted_credits' });
     }
 
-    const nextCredits = currentCredits + grantedCredits;
+    const planId = String(body?.planId || reqRow.data.planId || '').slice(0, 80);
+    const sold = (SEG_RE.test(planId) ? await readDocRow(env.DB, `plans/${planId}`) : null)?.data;
+    const catalog = await loadCatalog(env.DB);
+    const expired = sold?.unit === 'revisit' ? 0 : accountPlan(wsRow.data, catalog, nowMs).expiredMonthlyCredits;
+    const planName = String(body?.planName || sold?.name || '').slice(0, 120);
+    let change;
+    if (sold?.tier) {
+      change = { planId, planName, ...addPeriod(wsRow.data, catalog, sold.tier, grantedCredits, nowMs) };
+    } else if (sold?.unit === 'revisit') {
+      change = { revisitCredits: Math.max(0, Math.trunc(Number(wsRow.data.revisitCredits) || 0)) + grantedCredits };
+    } else {
+      // Reports that never end. What was left of a finished month is dropped here.
+      change = {
+        reportCredits: currentCredits - expired + grantedCredits,
+        ...(expired ? { monthlyCredits: 0 } : {}),
+        // Plans from before the two levels work as they did
+        ...(sold?.unit || wsRow.data.monthlyCreditsExpireAt
+          ? {}
+          : { planId, planName, subscriptionExpiresAt: new Date(nowMs + PERIOD_MS).toISOString().slice(0, 10) }),
+      };
+    }
+    const nextCredits = change.reportCredits ?? currentCredits;
     const nextReqData = {
       ...reqRow.data,
       status: 'approved',
@@ -1855,22 +2031,23 @@ async function handleAdminCredits(body, authInfo, env) {
     };
     const nextWsData = {
       ...wsRow.data,
-      planId: String(body?.planId || wsRow.data.planId || '').slice(0, 80),
-      planName: String(body?.planName || wsRow.data.planName || '').slice(0, 120),
-      reportCredits: nextCredits,
+      ...change,
       maxMembers: Math.max(
         Math.trunc(Number(wsRow.data.maxMembers) || 1),
         Math.trunc(Number(body?.maxMembers) || 1)
       ),
-      subscriptionExpiresAt: String(body?.subscriptionExpiresAt || wsRow.data.subscriptionExpiresAt || '').slice(0, 40),
       updatedAt: nowMs,
     };
     const ledgerData = {
       workspaceId,
       reportId: '',
       type: 'purchase_approved',
-      delta: grantedCredits,
-      description: String(body?.ledgerDescription || 'تأكيد حوالة بنكية').slice(0, 240),
+      ...(sold?.unit === 'revisit' ? { unit: 'revisit' } : {}),
+      delta: grantedCredits - expired,
+      description: (
+        String(body?.ledgerDescription || 'تأكيد حوالة بنكية') +
+        (expired ? ` · انتهت مدة ${expired} من تقارير الفترة السابقة` : '')
+      ).slice(0, 240),
       actorUid: authInfo.auth.uid,
       createdAt: nowMs,
     };
@@ -1917,6 +2094,32 @@ async function handleAdminCredits(body, authInfo, env) {
     return json(200, { ok: true, reportCredits: nextCredits, grantedCredits, now: nowMs });
   }
 
+  // The owner gives a period by hand, or ends one now
+  if (action === 'grant_plan' || action === 'end_plan') {
+    const catalog = await loadCatalog(env.DB);
+    const tier = body?.tier === 'pro' ? 'pro' : 'basic';
+    const reports = Math.min(1000, Math.max(0, Math.trunc(Number(body?.reports) || 0)));
+    const now = accountPlan(wsRow.data, catalog, nowMs);
+    const change =
+      action === 'grant_plan'
+        ? { planId: String(body?.planId || '').slice(0, 80), planName: String(body?.planName || '').slice(0, 120), ...addPeriod(wsRow.data, catalog, tier, reports, nowMs) }
+        : { reportCredits: now.packCredits, monthlyCredits: 0, monthlyCreditsExpireAt: nowMs, proUntil: nowMs, subscriptionExpiresAt: '' };
+    const ledger = {
+      workspaceId,
+      reportId: '',
+      type: action === 'grant_plan' ? 'admin_adjustment' : 'monthly_expired',
+      delta: change.reportCredits - currentCredits,
+      description: action === 'grant_plan' ? `اشتراك من الإدارة: ${change.planName} حتى ${change.subscriptionExpiresAt}` : 'إنهاء الاشتراك من الإدارة',
+      actorUid: authInfo.auth.uid,
+      createdAt: nowMs,
+    };
+    await env.DB.batch([
+      upsertDocStmt(env.DB, parseDocPath(wsPath), { ...wsRow.data, ...change, updatedAt: nowMs }, wsRow.createdAt ?? nowMs, nowMs),
+      upsertDocStmt(env.DB, ledParsed, ledger, nowMs, nowMs),
+    ]);
+    return json(200, { ok: true, reportCredits: change.reportCredits, now: nowMs });
+  }
+
   // Default action: 'adjust'
   const delta = Math.trunc(Number(body?.delta));
   if (!Number.isFinite(delta) || delta === 0 || Math.abs(delta) > 100000) {
@@ -1927,6 +2130,8 @@ async function handleAdminCredits(body, authInfo, env) {
   const nextWsData = {
     ...wsRow.data,
     reportCredits: nextCredits,
+    // The plan's reports stay a part of the total
+    ...(wsRow.data.monthlyCredits ? { monthlyCredits: Math.min(wsRow.data.monthlyCredits, nextCredits) } : {}),
     updatedAt: nowMs,
   };
   const ledgerData = {
@@ -2082,6 +2287,8 @@ export async function handleApi(req, env) {
         return await handleWrite(body, authInfo, env);
       case '/api/reports/issue':
         return await handleReportIssue(body, authInfo, env);
+      case '/api/reports/revisit':
+        return await handleRevisitIssue(body, authInfo, env);
       case '/api/reports/state':
         return await handleReportState(body, authInfo, env);
       case '/api/admin/credits':

@@ -5,7 +5,6 @@ import {
   ReportStatus,
   ReportTextDefaults,
   ResolutionStatus,
-  SubscriptionPlan,
 } from '../types/mudawwin';
 import { DEFAULT_FLOOR_ROOMS_V5 } from './notesLibraryV5';
 
@@ -30,44 +29,6 @@ export const REPORT_STATUS_META: Record<ReportStatus, { label: string; textClass
   approved: { label: 'لم يصدر', textClass: 'text-[#475569]' },
   published: { label: 'صادر للعميل', textClass: 'text-[#16A34A]' },
 };
-
-export const DEFAULT_PLANS_SEED: Omit<SubscriptionPlan, 'updatedAt'>[] = [
-  {
-    id: 'solo_monthly',
-    name: 'الباقة الشهرية للمهندس',
-    audience: 'للمهندسين الفاحصين المستقلين',
-    priceSar: 249,
-    billingPeriod: 'monthly',
-    creditsIncluded: 12,
-    maxMembers: 1,
-    features: [
-      '12 تقرير فحص سكني شهرياً',
-      'إعادة إصدار غير محدودة للتقرير بعد التعديل (0 رصيد)',
-      'محرر تأشير هندسي غير متلف على الصور',
-      'بوابة عميل تفاعلية + رمز تحقق QR',
-      'حزمة تصدير منظمة لمنصات الفحص',
-      'مزامنة سحابية للصور وعمل كامل بدون إنترنت',
-    ],
-    active: true,
-    sortOrder: 1,
-  },
-  {
-    id: 'pack_10',
-    name: 'حزمة 10 تقارير إضافية',
-    audience: 'شحن رصيد مرن بدون التزام شهري',
-    priceSar: 190,
-    billingPeriod: 'pack',
-    creditsIncluded: 10,
-    maxMembers: 1,
-    features: [
-      '10 تقارير فحص تضاف فوراً لرصيدك',
-      'الرصيد لا تنتهي صلاحيته',
-      'شامل بوابة العميل ورمز التحقق وحزمة التصدير',
-    ],
-    active: true,
-    sortOrder: 2,
-  },
-];
 
 export const DEFAULT_BILLING_SETTINGS: Omit<PlatformBillingSettings, 'updatedAt'> = {
   bankName: 'مصرف الراجحي',

@@ -44,6 +44,7 @@ import {
 import {
   normalizeCustomization,
   setAccountCustomization,
+  PRO_CUSTOM_KEYS,
   useAccountCustomization,
 } from '../../lib/customization';
 import {
@@ -75,6 +76,8 @@ import { StageFilter, StageTabs } from '../StageTabs';
 const PlatformEntryView = React.lazy(() => import('../PlatformEntryView').then((m) => ({ default: m.PlatformEntryView })));
 
 type FieldTab = 'visits' | 'sync' | 'account';
+import { TrialNotice } from '../TrialNotice';
+import { PRO_ONLY_MSG, getAccountPlan, planLabel, useCatalog, useProOpen } from '../../lib/subscription';
 
 interface QueuePreviewRow {
   item: SyncQueueItem;
@@ -143,7 +146,14 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
 
   // Phone switches for voice mode + big buttons (same account customization as the office)
   const accountCustom = useAccountCustomization();
+  const proOpen = useProOpen();
+  useCatalog();
+  const plan = getAccountPlan(workspace);
   const togglePhoneCustom = (key: 'voiceNotes' | 'bigButtons' | 'fullCoverage') => {
+    if (!proOpen && PRO_CUSTOM_KEYS.includes(key)) {
+      onToast(PRO_ONLY_MSG);
+      return;
+    }
     const next = { ...normalizeCustomization(profile.customization), ...normalizeCustomization(accountCustom) };
     next[key] = !accountCustom[key];
     setAccountCustomization(next);
@@ -475,7 +485,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
         inspectionDate: new Date().toISOString().slice(0, 10),
         withSampleDefects: false,
         noRooms: visitNoRooms,
-        clientProjectId: visitProjectId || undefined,
+        clientProjectId: (proOpen && visitProjectId) || undefined,
         clientProjectName: clientProjects.find((p) => p.id === visitProjectId)?.name,
       });
       setVisitProjectId('');
@@ -610,6 +620,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 pt-4 pb-24">
         {activeTab === 'visits' && (
           <div className="space-y-4">
+            <TrialNotice workspace={workspace} />
             {/* Top Primary CTA + Search */}
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
               <div className="md:col-span-7 relative">
@@ -887,9 +898,9 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                   الجوال: <span dir="ltr" className="font-mono text-[#0F172A] dark:text-[#F1F5F9]">{profile.phone}</span>
                 </div>
                 <div className="pt-2 mt-2 border-t border-[#E2E8F0] dark:border-[#243240] flex items-center justify-between">
-                  <span>{workspace.planName}</span>
+                  <span>{planLabel(workspace, plan)}</span>
                   <span className="font-mono font-semibold tabular-nums text-[#0F5C4D] dark:text-[#34D399]">
-                    {workspace.reportCredits} رصيد متبقي
+                    {plan.usableCredits} رصيد متبقي
                   </span>
                 </div>
               </div>
@@ -930,7 +941,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                 onClick={() => togglePhoneCustom('voiceNotes')}
                 className="w-full min-h-[46px] px-4 rounded-xl border border-[#E2E8F0] dark:border-[#243240] text-xs font-semibold flex items-center justify-between"
               >
-                <span>{accountCustom.voiceNotes ? 'الوضع الصوتي (مفعّل)' : 'الوضع الصوتي (مطفأ)'}</span>
+                <span>{!proOpen ? 'الوضع الصوتي · في «محترف»' : accountCustom.voiceNotes ? 'الوضع الصوتي (مفعّل)' : 'الوضع الصوتي (مطفأ)'}</span>
                 <Mic className={`w-4 h-4 ${accountCustom.voiceNotes ? 'text-[#0F5C4D] dark:text-[#34D399]' : 'text-[#64748B]'}`} />
               </button>
 
@@ -948,7 +959,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                 onClick={() => togglePhoneCustom('fullCoverage')}
                 className="w-full min-h-[46px] px-4 rounded-xl border border-[#E2E8F0] dark:border-[#243240] text-xs font-semibold flex items-center justify-between"
               >
-                <span>{accountCustom.fullCoverage ? 'التغطية الكاملة (مفعّل)' : 'التغطية الكاملة (مطفأ)'}</span>
+                <span>{!proOpen ? 'التغطية الكاملة · في «محترف»' : accountCustom.fullCoverage ? 'التغطية الكاملة (مفعّل)' : 'التغطية الكاملة (مطفأ)'}</span>
                 <ClipboardCheck className={`w-4 h-4 ${accountCustom.fullCoverage ? 'text-[#0F5C4D] dark:text-[#34D399]' : 'text-[#64748B]'}`} />
               </button>
 
@@ -1100,7 +1111,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
               </div>
 
               {/* Client project: its past notes show under «سابقة» while recording */}
-              {clientProjects.length > 0 && (
+              {proOpen && clientProjects.length > 0 && (
                 <div>
                   <label className="block text-xs font-medium text-[#475569] dark:text-[#CBD5E1] mb-1.5">
                     مشروع العميل (اختياري)

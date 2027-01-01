@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Check, FileText, Lock, RotateCcw, Save, SlidersHorizontal } from 'lucide-react';
-import { InspectionReport, NotesLibraryData, ReportTextDefaults, UserCustomization, UserProfile } from '../types/mudawwin';
+import { InspectionReport, NotesLibraryData, ReportTextDefaults, UserCustomization, UserProfile, Workspace } from '../types/mudawwin';
 import { DEFAULT_REPORT_TEXT_DEFAULTS } from '../data/sbcCatalog';
 import { updateUnlockedProfileFields } from '../lib/mudawwinService';
-import { normalizeCustomization } from '../lib/customization';
+import { PRO_CUSTOM_KEYS, normalizeCustomization } from '../lib/customization';
+import { PRO_ONLY_MSG, useCatalog, useProOpen } from '../lib/subscription';
+import { CompanyBrandSettings } from './CompanyBrandSettings';
+import { ProLock } from './ProLock';
 import { ClientProjectsSettings } from './ClientProjectsSettings';
 import { AiConnectSettings } from './AiConnectSettings';
 import { DeletedReports } from './DeletedReports';
@@ -15,6 +18,8 @@ interface ReportSettingsViewProps {
   notesLibrary?: NotesLibraryData;
   deletedReports: InspectionReport[];
   canDelete: boolean;
+  workspace: Workspace;
+  onOpenBilling: () => void;
 }
 
 export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
@@ -24,7 +29,11 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
   notesLibrary,
   deletedReports,
   canDelete,
+  workspace,
+  onOpenBilling,
 }) => {
+  const proOpen = useProOpen();
+  const { live } = useCatalog();
   const [specialty, setSpecialty] = useState(profile.specialty || '');
   const [texts, setTexts] = useState<ReportTextDefaults>({
     defaultTitle: profile.reportTextDefaults?.defaultTitle || DEFAULT_REPORT_TEXT_DEFAULTS.defaultTitle,
@@ -77,6 +86,10 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
   }, [profile.customization]);
 
   const handleToggleCustom = async (key: keyof UserCustomization, label: string) => {
+    if (!proOpen && PRO_CUSTOM_KEYS.includes(key)) {
+      onToast(PRO_ONLY_MSG);
+      return;
+    }
     const prev = custom;
     const next: UserCustomization = {
       ...normalizeCustomization(custom),
@@ -168,7 +181,7 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
         </button>
       </div>
 
-      <AiConnectSettings onToast={onToast} />
+      <AiConnectSettings onToast={onToast} onOpenBilling={onOpenBilling} />
 
       {/* Customization (تخصيص) */}
       <div className="bg-white border border-[#E2E8F0] rounded-2xl p-6 space-y-4">
@@ -183,7 +196,8 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
         </div>
         <div className="space-y-2.5">
           {customOptions.map((opt) => {
-            const on = Boolean(custom[opt.key]);
+            const locked = !proOpen && PRO_CUSTOM_KEYS.includes(opt.key);
+            const on = !locked && Boolean(custom[opt.key]);
             return (
               <button
                 key={opt.key}
@@ -195,7 +209,11 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
                 className="w-full flex items-start justify-between gap-4 p-3.5 rounded-xl border border-[#E2E8F0] hover:border-[#0F5C4D]/50 text-right transition-colors disabled:opacity-70"
               >
                 <span className="min-w-0">
-                  <span className="block text-sm font-semibold text-[#0F172A]">{opt.label}</span>
+                  <span className="block text-sm font-semibold text-[#0F172A]">
+                    {opt.label}
+                    {locked && ' '}
+                    {locked && <span className="mr-2 text-[11px] font-medium text-[#0F5C4D]">في «محترف»</span>}
+                  </span>
                   <span className="block text-xs text-[#64748B] mt-0.5 leading-relaxed">{opt.hint}</span>
                 </span>
                 <span
@@ -215,10 +233,17 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
             );
           })}
         </div>
-        {notesLibrary && (
-          <ClientProjectsSettings uid={profile.uid} notesLibrary={notesLibrary} onToast={onToast} />
-        )}
+        {notesLibrary &&
+          (proOpen ? (
+            <ClientProjectsSettings uid={profile.uid} notesLibrary={notesLibrary} onToast={onToast} />
+          ) : (
+            <ProLock text="مشاريع العملاء في باقة «محترف». المشاريع التي أضفتها محفوظة وتعود مع الاشتراك." onOpenBilling={onOpenBilling} />
+          ))}
       </div>
+
+      {live && (
+        <CompanyBrandSettings workspace={workspace} profile={profile} open={proOpen} onToast={onToast} onOpenBilling={onOpenBilling} />
+      )}
 
       {/* Report Texts Defaults Form */}
       <form onSubmit={handleSave} className="bg-white border border-[#E2E8F0] rounded-2xl p-6 space-y-5">
