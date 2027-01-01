@@ -27,7 +27,6 @@ import {
   ActionType,
   ClientRecord,
   DefectItem,
-  DefectPhoto,
   FindingType,
   InspectionCategoryId,
   InspectionReport,
@@ -53,6 +52,7 @@ import {
 } from '../data/sbcCatalog';
 import {
   DEFAULT_NOTES_LIBRARY_V5,
+  startingRooms,
   LIBRARY_UPDATE_IDS,
   actionTypeToLegacySeverity,
   getDefectActionType,
@@ -64,8 +64,10 @@ import {
 } from '../data/notesLibraryV5';
 import { dataUrlToBlob, deleteReportLocalPhotos, getLocalPhoto } from './photoVault';
 import { cloudMediaExists, uploadMediaToCloud } from './mediaStore';
+import { MAX_DEFECT_PHOTOS, getDefectPhotos, makeId } from './defectPhotos';
 
-export const MAX_DEFECT_PHOTOS = 100;
+export { MAX_DEFECT_PHOTOS, getDefectPhotos, makeId };
+
 
 const OPTIMISTIC_OFFLINE_WAIT_MS = 900;
 let inFlightServerWritesCount = 0;
@@ -158,10 +160,6 @@ async function runOptimisticWrite(
   }
 }
 
-export function makeId(prefix: string): string {
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-}
-
 /**
  * Generates an unguessable cryptographically random verification code (~80 bits of entropy)
  * formatted as MDW-XXXX-XXXX-XXXX-XXXX (length 23, unambiguous uppercase alphanumeric).
@@ -205,34 +203,6 @@ function cleanPayload<T extends Record<string, unknown>>(obj: T): Record<string,
     if (v !== undefined) out[k] = v;
   }
   return out;
-}
-
-/**
- * Normalizes a defect's photos list (supports both multi-photo `photos[]` and legacy single `photoId`/`photoUrl`).
- */
-export function getDefectPhotos(defect: DefectItem): DefectPhoto[] {
-  const result: DefectPhoto[] = [];
-  const seen = new Set<string>();
-  if (Array.isArray(defect.photos)) {
-    for (const p of defect.photos) {
-      if (p && (p.id || p.url)) {
-        const key = p.id || p.url;
-        if (!seen.has(key)) {
-          seen.add(key);
-          result.push(p);
-        }
-      }
-    }
-  }
-  if ((defect.photoId || defect.photoUrl) && !seen.has(defect.photoId || defect.photoUrl || '')) {
-    result.unshift({
-      id: defect.photoId || `legacy_${defect.id}`,
-      url: defect.photoUrl || (defect.photoId ? `local://${defect.photoId}` : ''),
-      storagePath: defect.photoStoragePath || '',
-      syncState: defect.photoSyncState || 'synced',
-    });
-  }
-  return result;
 }
 
 /**
@@ -436,7 +406,7 @@ export async function createInspectionReport(
         }
       : {}),
     customFloors: [],
-    customRooms: [],
+    ...(initial.noRooms || initial.withSampleDefects ? { customRooms: [] } : startingRooms(initial.propertyType)),
     roomSpaceTypes: {},
     inspectedCleanRooms: [],
     summaryNote: '',
@@ -573,37 +543,40 @@ export async function updateReportFields(
   }
 }
 
-async function deleteSubcollectionInBatches(
-  workspaceId: string,
-  reportId: string,
-  subcol: 'defects' | 'media'
-): Promise<void> {
-  const colRef = collection(db, 'workspaces', workspaceId, 'reports', reportId, subcol);
-  while (true) {
-    const snap = await getDocs(query(colRef, limit(350)));
-    if (snap.empty) break;
-    const batch = writeBatch(db);
-    for (const d of snap.docs) {
-      batch.delete(d.ref);
-    }
-    await batch.commit();
-    if (snap.size < 350) break;
+/** Days a deleted report stays in «المشاريع المحذوفة». The server applies the same number. */
+export const TRASH_DAYS = 30;
+
+export type ReportStateAction = 'trash' | 'restore' | 'withdraw' | 'reinstate' | 'purge';
+
+const STATE_ERRORS: Record<string, string> = {
+  still_issued: 'اسحب التقرير أولاً: رابط العميل ما زال يعمل',
+  not_issued: 'هذا التقرير غير صادر للعميل',
+};
+
+/**
+ * Deletes a report to «المشاريع المحذوفة» or brings it back, withdraws an issued one from the client
+ * or puts it back in force, and deletes for good. `auto` is the clean-up after TRASH_DAYS.
+ */
+export async function setReportState(report: InspectionReport, action: ReportStateAction, auto = false): Promise<void> {
+  const path = `workspaces/${report.workspaceId}/reports/${report.id}`;
+  try {
+    await callWorkerApi('/api/reports/state', { workspaceId: report.workspaceId, reportId: report.id, action, auto });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    const known = Object.keys(STATE_ERRORS).find((k) => msg.includes(k));
+    throw new Error(known ? STATE_ERRORS[known] : 'تعذر تنفيذ العملية. تحقق من الاتصال وأعد المحاولة.');
   }
+  if (action === 'purge') await deleteReportLocalPhotos(report.id);
+  notifyWriteRefresh([path]);
 }
 
-export async function deleteDraftReport(workspaceId: string, reportId: string): Promise<void> {
-  const path = `workspaces/${workspaceId}/reports/${reportId}`;
-  try {
-    // 1. Cascade-delete all defects & media subcollection docs first so no orphan docs remain
-    await deleteSubcollectionInBatches(workspaceId, reportId, 'defects');
-    await deleteSubcollectionInBatches(workspaceId, reportId, 'media');
-    // 2. Delete the report document itself
-    await deleteDoc(doc(db, 'workspaces', workspaceId, 'reports', reportId));
-    // 3. Purge cached local photos & sync queue items for this report from IndexedDB
-    await deleteReportLocalPhotos(reportId);
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, path);
-  }
+/** Days left before a deleted report goes for good; null while the client can still open it. */
+export function trashDaysLeft(report: InspectionReport): number | null {
+  if (report.creditConsumed && !report.withdrawnAt) return null;
+  // Withdrawn while already here: the full time starts from the withdrawal
+  const from = Math.max(Date.parse(report.trashedAt || '') || 0, Date.parse(report.withdrawnAt || '') || 0);
+  const since = Date.now() - from;
+  return Math.max(0, Math.ceil(TRASH_DAYS - since / 86400000));
 }
 
 export async function addDefectToReport(
@@ -671,44 +644,6 @@ export async function deleteDefectItem(
     );
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
-  }
-}
-
-/**
- * Restores previously deleted or merged defects with their original IDs (used for Undo & Split Merge).
- */
-export async function restoreDefectItems(
-  workspaceId: string,
-  reportId: string,
-  defectsToRestore: DefectItem[]
-): Promise<void> {
-  if (defectsToRestore.length === 0) return;
-  const CHUNK_SIZE = 350;
-  try {
-    for (let i = 0; i < defectsToRestore.length; i += CHUNK_SIZE) {
-      const batch = writeBatch(db);
-      for (const item of defectsToRestore.slice(i, i + CHUNK_SIZE)) {
-        const { id, createdAt: _c, updatedAt: _u, ...rest } = item;
-        const ref = doc(db, 'workspaces', workspaceId, 'reports', reportId, 'defects', id || makeId('def'));
-        batch.set(
-          ref,
-          cleanPayload({
-            ...rest,
-            reportId,
-            workspaceId,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          })
-        );
-      }
-      await runOptimisticWrite(
-        batch.commit(),
-        OperationType.WRITE,
-        `workspaces/${workspaceId}/reports/${reportId}/defects`
-      );
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `workspaces/${workspaceId}/reports/${reportId}/defects`);
   }
 }
 

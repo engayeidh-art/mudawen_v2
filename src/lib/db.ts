@@ -1320,15 +1320,6 @@ export function deleteDoc<T = DocumentData>(ref: DocumentReference<T>): Promise<
   return enqueueAndCommitOps([{ type: 'delete', path: ref.path }]);
 }
 
-export async function addDoc<T = DocumentData>(
-  colRef: CollectionReference<T>,
-  data: DocumentData
-): Promise<DocumentReference<T>> {
-  const newRef = doc<T>(colRef);
-  await setDoc(newRef, data);
-  return newRef;
-}
-
 export interface WriteBatch {
   set<T = DocumentData>(ref: DocumentReference<T>, data: DocumentData, options?: SetOptions): WriteBatch;
   update<T = DocumentData>(ref: DocumentReference<T>, data: DocumentData): WriteBatch;
@@ -1553,12 +1544,6 @@ export async function disableNetwork(_db: DbInstance): Promise<void> {
 export async function enableNetwork(_db: DbInstance): Promise<void> {
   networkDisabled = false;
   refreshAllListeners();
-}
-
-export function getPendingOutboxCount(): number {
-  let total = 0;
-  for (const c of pendingPathCounts.values()) total += c;
-  return total;
 }
 
 

@@ -20,6 +20,8 @@ interface PhotoLightboxModalProps {
   reportId?: string;
   publicVerifyCode?: string;
   onClose: () => void;
+  /** A command about the open photo, shown in the top bar. */
+  renderAction?: (index: number) => React.ReactNode;
 }
 
 export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
@@ -29,6 +31,7 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
   reportId,
   publicVerifyCode,
   onClose,
+  renderAction,
 }) => {
   const safeInitial = Math.min(Math.max(0, initialIndex), Math.max(0, photos.length - 1));
   const [index, setIndex] = useState(safeInitial);
@@ -134,6 +137,7 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
           )}
         </div>
 
+        {renderAction && <div className="ms-auto shrink-0">{renderAction(index)}</div>}
         <button
           type="button"
           onClick={onClose}

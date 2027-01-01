@@ -1,5 +1,6 @@
+import { sectionLabel } from '../../data/notesLibraryV5';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Camera, Check, Mic, Plus, X } from 'lucide-react';
+import { Camera, Check, ChevronDown, Mic, Plus, X } from 'lucide-react';
 import {
   LibraryFindingItem,
   NotesLibraryData,
@@ -15,10 +16,12 @@ import {
   SHORT_LABEL_MAX,
   findingLabel,
   getFieldPickerGroups,
+  getFindingsForComponent,
   getTabFindings,
   sectionForTab,
   normalizeSection,
 } from '../../data/notesLibraryV5';
+import { GuideGroup, GuideNote, GuideStep } from '../../lib/fieldGuide';
 import { CapturedFieldPhoto } from './ContinuousCameraView';
 import { ReuseNote } from '../../lib/clientProjects';
 import { FieldReuseNotes, ReuseTab } from './FieldReuseNotes';
@@ -32,6 +35,8 @@ interface FieldCameraQuickAddOverlayProps {
   /** Show the whole library in one list (projects without rooms / account switch). */
   showAllSpaces?: boolean;
   notesLibrary: NotesLibraryData;
+  /** Typing a title also finds notes of other places. */
+  searchLibrary?: NotesLibraryData;
   customPhrasebook: PhrasebookTemplate[];
   photos: CapturedFieldPhoto[];
   selectedSection: PickerTab;
@@ -54,6 +59,10 @@ interface FieldCameraQuickAddOverlayProps {
   recordedNotes?: ReuseNote[];
   pastNotes?: ReuseNote[];
   pastLabel?: string;
+  /** Guided walk: only this stop's notes, no sections or items to choose. */
+  guideStep?: GuideStep;
+  /** Height of the camera's top bar: the floor and the room stay in sight above the sheet. */
+  topBar?: number;
 }
 
 function normalizeArabicText(text: string): string {
@@ -97,6 +106,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
   roomSpaceType,
   showAllSpaces = false,
   notesLibrary,
+  searchLibrary = notesLibrary,
   customPhrasebook,
   photos,
   selectedSection,
@@ -113,10 +123,14 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
   recordedNotes = [],
   pastNotes = [],
   pastLabel,
+  guideStep,
+  topBar = 0,
 }) => {
   const [titleInput, setTitleInput] = useState('');
   const [reuseTab, setReuseTab] = useState<ReuseTab>(null);
   const [flashedKey, setFlashedKey] = useState<string | null>(null);
+  /** Items of the stop whose rarer notes are open. */
+  const [openMore, setOpenMore] = useState<Set<string>>(new Set());
 
   // Strict SpaceType components for the active room
   const spaceGroups = useMemo(
@@ -204,7 +218,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
 
     // Tier 2: All built-in library findings
     if (results.length < 8) {
-      for (const compGroup of notesLibrary.components) {
+      for (const compGroup of searchLibrary.components) {
         if (results.length >= 8) break;
         for (let idx = 0; idx < compGroup.findings.length; idx += 1) {
           if (results.length >= 8) break;
@@ -232,7 +246,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
     }
 
     return results;
-  }, [titleInput, activeComponent, presetFindings, notesLibrary, customPhrasebook]);
+  }, [titleInput, activeComponent, presetFindings, searchLibrary, customPhrasebook]);
 
   const handleTapPreset = async (finding: LibraryFindingItem, idx: number) => {
     if (saving || !activeComponent) return;
@@ -268,14 +282,26 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
     if (saving) return;
     const clean = titleInput.trim();
     const placeholder = withVoice
-      ? `ملاحظة صوتية — ${activeComponent === OTHER_COMPONENT ? freeNoteSection : activeComponent}`
+      ? `ملاحظة صوتية — ${activeComponent === OTHER_COMPONENT ? sectionLabel(freeNoteSection) : activeComponent}`
       : activeComponent === OTHER_COMPONENT
-      ? `أخرى — ${freeNoteSection}`
+      ? `أخرى — ${sectionLabel(freeNoteSection)}`
       : `أخرى — ${activeComponent}`;
     await onSaveCustom(clean || placeholder, freeNoteSection, activeComponent, {
       withVoice,
       placeholderTitle: !clean,
     });
+  };
+
+  // «أخرى» of one item: the shots are kept under it, to be written in the office
+  const handleOtherOf = async (group: GuideGroup) => {
+    if (saving) return;
+    const clean = titleInput.trim();
+    const first = [...group.notes, ...group.more].find((n) => n.component === group.component);
+    const section = normalizeSection(
+      (first?.finding || getFindingsForComponent(notesLibrary, group.component)[0])?.section
+    );
+    setFlashedKey(`other::${group.name}`);
+    await onSaveCustom(clean || `أخرى — ${group.name}`, section, group.component, { placeholderTitle: !clean });
   };
 
   const sectionColor = PICKER_TAB_META[selectedSection];
@@ -292,10 +318,62 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
   }));
   orderedFindings.sort((a, b) => Number(a.wide) - Number(b.wide) || a.idx - b.idx);
 
+  const guideGrid = (list: GuideNote[], named: boolean) => {
+    const wide = (f: LibraryFindingItem) => findingLabel(f).length > SHORT_LABEL_MAX;
+    // A full stop keeps to one screen with slightly lower buttons
+    const full = guideStep!.groups.reduce((n, g) => n + g.notes.length, 0) > 11;
+    return (
+      <div className="grid grid-cols-2 grid-flow-row-dense gap-2">
+        {list.map(({ component, finding }) => {
+          const key = `guide::${component}::${finding.title}`;
+          const isFlashed = flashedKey === key;
+          return (
+            <button
+              key={key}
+              type="button"
+              disabled={saving}
+              title={finding.title}
+              onClick={async () => {
+                if (saving) return;
+                setFlashedKey(key);
+                await onSavePreset(component, finding);
+              }}
+              style={
+                isFlashed || finding.fromProject
+                  ? undefined
+                  : { backgroundColor: SECTION_COLORS[normalizeSection(finding.section)].soft }
+              }
+              className={`${full ? 'min-h-[50px] py-1' : 'min-h-[60px] py-2'} px-3.5 rounded-xl border text-right text-base font-bold leading-snug transition-all active:scale-[0.97] flex items-center gap-2 ${
+                wide(finding) ? 'col-span-2' : ''
+              } ${
+                isFlashed
+                  ? 'border-[#16A34A] bg-[#DCFCE7] dark:bg-[#16A34A]/25 text-[#15803D] dark:text-[#4ADE80]'
+                  : finding.fromProject
+                    ? PROJECT_NOTE_CLASS
+                    : 'border-[#E2E8F0] dark:border-[#243240] text-[#0F172A] dark:text-[#F1F5F9]'
+              }`}
+            >
+              {finding.fromProject && <ProjectNoteDot />}
+              <span className="flex-1">
+                {/* «صدأ» alone does not say of what, unless its group is named after it */}
+                {!named && (
+                  <span className="block text-[11px] font-semibold text-[#64748B] dark:text-[#94A3B8]">{component}</span>
+                )}
+                {findingLabel(finding)}
+              </span>
+              {isFlashed && <Check className="w-5 h-5 shrink-0 stroke-[3]" />}
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
+
   return (
     <>
     {/* Dim the camera behind; a tap there goes back to the camera (never snaps a photo) */}
     <div
+      style={{ top: topBar }}
       className="fixed inset-0 z-[69] bg-black/35"
       onClick={(e) => {
         e.stopPropagation();
@@ -306,6 +384,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
     />
     {/* Tall sheet with a fixed height: tabs stay in place, notes fill the middle, free note + mic sit at the thumb */}
     <div
+      style={topBar ? { height: `calc(100dvh - ${topBar}px)` } : undefined}
       className="fixed inset-x-0 bottom-0 z-[70] h-[93dvh] flex flex-col bg-white dark:bg-[#131C24] text-[#0F172A] dark:text-[#F1F5F9] rounded-t-3xl border-t border-[#E2E8F0] dark:border-[#243240] shadow-2xl"
       onClick={(e) => e.stopPropagation()}
     >
@@ -313,11 +392,8 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
       <div className="shrink-0 w-full max-w-lg mx-auto px-4 pt-2.5 pb-1.5 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="text-base font-display font-bold text-[#0F5C4D] dark:text-[#34D399] truncate">
-            {floor === room ? floor : room}
+            {guideStep ? guideStep.label : 'اختر الملاحظة'}
           </div>
-          {floor !== room && (
-            <div className="text-xs text-[#64748B] dark:text-[#94A3B8] truncate">{floor}</div>
-          )}
         </div>
         <button
           type="button"
@@ -430,7 +506,7 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
         )}
 
         {/* «تم رصدها» / «سابقة»: one tap records a note already seen, with this photo */}
-        {!showSuggestions && (
+        {!showSuggestions && !guideStep && (
           <FieldReuseNotes
             recorded={recordedNotes}
             past={pastNotes}
@@ -447,7 +523,55 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
           />
         )}
 
-        {!reuseTab && !showSuggestions && (<>
+        {guideStep && !showSuggestions && (
+          <>
+            {guideStep.groups.map((g) => {
+              const open = openMore.has(g.name);
+              return (
+                <section key={g.name} className="space-y-1.5">
+                  <div className="flex items-center gap-2">
+                    <h3 className="flex-1 min-w-0 truncate text-sm font-bold text-[#334155] dark:text-[#CBD5E1]">{g.name}</h3>
+                    {g.more.length > 0 && (
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        aria-label={`مزيد من ملاحظات ${g.name}`}
+                        onClick={() =>
+                          setOpenMore((cur) => {
+                            const next = new Set(cur);
+                            if (!next.delete(g.name)) next.add(g.name);
+                            return next;
+                          })
+                        }
+                        className="h-10 px-3 rounded-xl bg-[#F1F4F6] dark:bg-[#1E293B] text-[13px] font-bold text-[#334155] dark:text-[#CBD5E1] inline-flex items-center gap-1 shrink-0 active:scale-95 transition-transform"
+                      >
+                        <span>{open ? 'أقل' : `مزيد (${g.more.length})`}</span>
+                        <ChevronDown className={`w-4 h-4 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={saving}
+                      aria-label={`أخرى في ${g.name}`}
+                      onClick={() => void handleOtherOf(g)}
+                      className={`h-10 px-3.5 rounded-xl border-2 border-dashed text-[13px] font-bold shrink-0 active:scale-95 transition-transform disabled:opacity-50 ${
+                        flashedKey === `other::${g.name}`
+                          ? 'border-[#16A34A] bg-[#DCFCE7] text-[#15803D]'
+                          : 'border-[#94A3B8] dark:border-[#475569] text-[#475569] dark:text-[#CBD5E1]'
+                      }`}
+                    >
+                      أخرى
+                    </button>
+                  </div>
+                  {g.notes.length > 0 && guideGrid(g.notes, !g.notes.some((n) => n.finding.fromProject))}
+                  {open && guideGrid(g.more, true)}
+                </section>
+              );
+            })}
+          </>
+        )}
+
+        {!reuseTab && !showSuggestions && !guideStep && (<>
         {/* Row 2: 4 Tabs Strip (المعماري / السباكة / الكهرباء / أخرى) */}
         <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#F1F4F6] dark:bg-[#0B1117]">
           {PICKER_TABS.map((sec) => {
@@ -572,7 +696,8 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
       {/* Thumb bar: keep the shots under the open component without a ready note, or talk */}
       <div className="shrink-0 border-t border-[#E2E8F0] dark:border-[#243240]">
         <div className="w-full max-w-lg mx-auto px-4 pt-3 pb-safe-3 flex items-center gap-2">
-          <button
+          {/* In the guided walk every item has its own «أخرى» */}
+          {(!guideStep || hasTypedTitle) && (<button
             type="button"
             disabled={saving}
             onClick={() => handleQuickSave(false)}
@@ -588,12 +713,12 @@ export const FieldCameraQuickAddOverlay: React.FC<FieldCameraQuickAddOverlayProp
                 ? 'أخرى — بدون بند'
                 : `أخرى — ${activeComponent}`}
             </span>
-          </button>
+          </button>)}
           <button
             type="button"
             disabled={saving}
             onClick={() => handleQuickSave(true)}
-            className="min-h-[52px] px-4 rounded-xl bg-[#DC2626] text-white text-sm font-bold flex items-center gap-1.5 shrink-0 active:scale-95 transition-transform disabled:opacity-50"
+            className="min-h-[52px] px-4 rounded-xl bg-[#DC2626] text-white text-sm font-bold flex items-center justify-center gap-1.5 shrink-0 only:flex-1 active:scale-95 transition-transform disabled:opacity-50"
             aria-label="حفظ الصور وتسجيل ملاحظة صوتية"
           >
             <Mic className="w-5 h-5" />

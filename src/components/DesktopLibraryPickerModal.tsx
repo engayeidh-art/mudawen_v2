@@ -1,3 +1,4 @@
+import { sectionLabel } from '../data/notesLibraryV5';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, BookOpen, Check, Search, X } from 'lucide-react';
 import {
@@ -192,7 +193,7 @@ export const DesktopLibraryPickerModal: React.FC<DesktopLibraryPickerModalProps>
     if (!pendingSelection || !targetDefect) return [];
     return [
       { label: 'العنوان', oldVal: targetDefect.title || '—', newVal: pendingSelection.title || '—' },
-      { label: 'القسم', oldVal: getDefectSection(targetDefect), newVal: pendingSelection.section },
+      { label: 'القسم', oldVal: sectionLabel(getDefectSection(targetDefect)), newVal: sectionLabel(pendingSelection.section) },
       { label: 'العنصر', oldVal: targetDefect.component || '—', newVal: pendingSelection.component || '—' },
       { label: 'نوع الإجراء', oldVal: getDefectActionType(targetDefect), newVal: pendingSelection.actionType },
       { label: 'نوع الملاحظة', oldVal: getDefectFindingType(targetDefect), newVal: pendingSelection.findingType },

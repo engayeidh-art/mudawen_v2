@@ -1,3 +1,4 @@
+import { sectionLabel } from '../data/notesLibraryV5';
 import * as XLSX from 'xlsx';
 import {
   DEFAULT_NOTES_LIBRARY_V5,
@@ -28,7 +29,7 @@ export function exportNotesLibraryToExcel(library: NotesLibraryData): void {
         'المكوّن': comp.component,
         'الاسم المختصر': f.shortTitle || '',
         'عنوان الملاحظة': f.title,
-        'القسم': f.section,
+        'القسم': sectionLabel(f.section),
         'نوع الإجراء': f.actionType,
         'نوع الملاحظة': f.findingType,
         'الوصف': f.description || '',

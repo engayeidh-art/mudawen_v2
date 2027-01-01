@@ -12,7 +12,7 @@ const host = typeof window !== 'undefined' ? window.location.host : '';
 // workers.dev previews use firebaseapp.com: their /__/auth/handler is not an
 // allowed Google redirect, so only the Firebase authorized-domain entry is needed.
 const useOwnAuthDomain =
-  Boolean(host) && /(^|\.)mudawen\.app$/i.test(hostname);
+  Boolean(host) && /(^|\.)mudawen\.app$/i.test(hostname) && hostname !== 'demo.mudawen.app';
 const app = initializeApp({
   ...firebaseConfig,
   authDomain: useOwnAuthDomain ? host : firebaseConfig.authDomain,

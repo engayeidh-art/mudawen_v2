@@ -89,11 +89,11 @@
 .office .l button .i{width:16px;height:16px}
 .office .l .da{border-width:1.5px!important}
 .office .n.a .l{border-color:var(--c);box-shadow:0 0 0 1px var(--c)}
-.office .k1{--c:#94a3b8;--ct:var(--mu)}
-.office .k1 .l{background:var(--sub)}
-.office .k1 .t{color:var(--mu)}
-.office .k1 .l .ok{background:none;border-color:transparent;color:var(--mu)}
-.office .k1 .ph>img{filter:grayscale(1);opacity:.45}
+.office .st:not(.okd) .k1{--c:#94a3b8;--ct:var(--mu)}
+.office .st:not(.okd) .k1 .l{background:var(--sub)}
+.office .st:not(.okd) .k1 .t{color:var(--mu)}
+.office .st:not(.okd) .k1 .l .ok{background:none;border-color:transparent;color:var(--mu)}
+.office .st:not(.okd) .k1 .ph>img{filter:grayscale(1);opacity:.45}
 .office .g{display:flex;flex-wrap:wrap;gap:8px;padding:9px 0 0}
 .office .ph{height:var(--h);aspect-ratio:var(--r);position:relative;border-radius:12px;overflow:hidden;background:var(--sub);cursor:pointer;flex:none;max-width:100%;box-shadow:var(--sh)}
 .office .ph>img{width:100%;height:100%;display:block;object-fit:cover;pointer-events:none}
@@ -148,7 +148,6 @@
 .office .dl2 div{padding:9px 11px;border-radius:12px;border:1px solid var(--ln);background:color-mix(in srgb,var(--c,#888) 7%,var(--card));font-weight:600;font-size:14px}
 .office .dl2 b{background:var(--c);color:#fff;border-radius:7px;padding:1px 7px;margin-inline-end:8px}
 .office .dl2 .nw{border:2px dashed var(--gt);background:none;color:var(--gt);text-align:center;padding:16px}
-.office .o-rp{flex:1;overflow:auto;padding:28px;display:grid;justify-items:center;align-content:start;background:var(--sub)}
 .office .pg{background:#fff;color:#0f172a;width:min(100%,820px);padding:38px 42px;box-shadow:0 4px 24px #0f172a24;border-radius:4px;color-scheme:light}
 .office .pg .tp{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #0f5c4d;padding-bottom:14px}
 .office .pg h2{color:#0f5c4d;font-size:26px}
@@ -156,7 +155,7 @@
 .office .pg article{border:1px solid #e2e8f0;border-radius:12px;padding:15px 17px;margin-bottom:12px}
 .office .pg h3{font-size:17px}
 .office .pg p{margin:4px 0;color:#475569}
-.office .pg .ph{--h:136px!important;border-radius:8px;cursor:default}
+.office .pg .ph{--h:136px!important;border-radius:8px}
 .office .pg .ph>i{display:none}
 .office .o-wr{position:fixed;inset:0;z-index:20;background:#0b1117;display:grid;grid-template-columns:minmax(0,1fr) 452px}
 .office .im{position:relative;min-height:0;padding:16px;display:grid}
@@ -189,15 +188,23 @@
 .office .pl button{justify-content:flex-start;text-align:start}
 .office .pl small{margin-inline-start:auto;font-weight:500}
 .office .pl b{background:var(--c);color:#fff;border-radius:7px;padding:0 8px}
-.office .mw{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:24px;padding:20px 22px;overflow:auto;max-height:calc(92vh - 78px)}
-.office .mw>div{display:grid;gap:11px;align-content:start}
+/* The merge page: only the notes scroll, the final note and the buttons stay in place */
+.office .dlg.o-ad{display:flex;flex-direction:column}
+.office .mw{flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr) minmax(0,1.2fr);overflow:hidden}
+.office .mw>div{display:flex;flex-direction:column;gap:11px;min-height:0;overflow:auto;padding:20px 22px}
+.office .mw>div>*{flex:none}
+.office .mw>div:first-child{overflow:hidden;padding-inline-end:0;padding-bottom:0}
+.office .mw>div>.ml{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;display:grid;gap:11px;align-content:start;padding:1px 1px 20px 8px}
 .office .mw label{display:grid;gap:5px;font-weight:600;font-size:14px}
-.office .mc{display:grid;gap:7px;text-align:start;justify-content:stretch;padding:12px 14px;border-radius:14px}
+.office .mc{display:grid;gap:9px;padding:12px 14px;border-radius:14px;border:1px solid var(--ln);background:var(--card)}
+.office .mc>button{display:block;text-align:start;padding:0;border:0;background:none;color:inherit;min-height:0;font-weight:600}
 .office .mc small{display:block;color:var(--mu);font-weight:500}
-.office .mc .g{padding:0;gap:5px}
-.office .mc i{height:58px;border-radius:7px;overflow:hidden}
+.office .mc .g{display:flex;flex-wrap:wrap;padding:0;gap:6px}
+.office .mc .g button{position:relative;width:72px;height:96px;min-height:0;padding:0;border-radius:9px;overflow:hidden;cursor:zoom-in}
+.office .mc .g .off img{opacity:.3}
+.office .mc .g .off span{position:absolute;inset-inline:0;bottom:0;background:#dc2626;color:#fff;font-size:11px;line-height:20px;text-align:center}
 .office .mc img{width:100%;height:100%;display:block;object-fit:cover}
-.office .mc[aria-pressed=true]{border-color:var(--gt);box-shadow:0 0 0 1px var(--gt);background:var(--gs)}
+.office .mc[data-main]{border-color:var(--gt);box-shadow:0 0 0 1px var(--gt);background:var(--gs)}
 .office .k{display:flex;flex-wrap:wrap;gap:7px}
 .office .k button{min-height:38px;background:var(--gs);color:var(--gt);border-color:transparent}
 .office .k [aria-pressed=false]{background:none;border:1px dashed var(--l2);color:var(--mu);text-decoration:line-through}
@@ -282,14 +289,18 @@
 .office .fl .ph{width:auto;height:58px;aspect-ratio:3/4}
 .office .fl{flex:none}
 .office .dlg.o-ad,.office .dlg.o-pk{width:100vw;max-width:none;max-height:92dvh;margin:auto 0 0;border-radius:24px 24px 0 0}
-.office .mw{grid-template-columns:minmax(0,1fr);padding:18px 16px;max-height:calc(92dvh - 80px)}
+.office .dlg.o-ad{height:92dvh}
+.office .mw{grid-template:minmax(0,1fr) minmax(0,1.25fr)/minmax(0,1fr)}
+.office .mw>div,.office .mw>div:first-child{padding:14px 16px 0}
+.office .mw>div+div{border-top:1px solid var(--ln);padding-bottom:14px}
+.office .mw .ml{padding-inline:1px}
 .office .th{grid-template-columns:1fr 1fr}
 .office .th label:first-child{grid-column:1/-1}
 .office .rw{padding:12px 16px}
-.office .rw button{padding-inline:14px}
+.office .rw{flex-wrap:wrap;gap:7px}
+.office .rw button{padding-inline:12px;min-height:46px;flex:1 1 auto;white-space:nowrap}
 .office .rw .go{min-width:0;flex:1}
 .office .mc .g{display:flex}
-.office .o-rp{padding:10px}
 .office .pg{padding:20px 14px}
 .office .pg h2{font-size:22px}
 .office .pg article{padding:13px}
@@ -314,7 +325,7 @@
 .dark .office .vo button{color:#f87171}
 .office .sv8{font-size:13px;color:var(--mu)}
 .office .rt{display:inline-flex}
-.office .k1 .ph>.no{opacity:.6}
+.office .st:not(.okd) .k1 .ph>.no{opacity:.6}
 @media(max-width:720px){.office .back{place-items:end stretch}.office .rt{width:44px;min-height:44px;padding:0;border-color:transparent;background:var(--sub)}.office .me svg:not(.i){display:none}.office header h1{max-width:46vw;overflow:hidden;text-overflow:ellipsis}.office header{padding-top:max(7px,env(safe-area-inset-top))}.office .pf,.office .bar,.office .rw{padding-bottom:max(12px,env(safe-area-inset-bottom))}}
 .office .l .tx{white-space:nowrap;overflow:hidden;display:block}.office .l .tmp{color:var(--ct)}
 .office .op1 .o-bk{display:none}
@@ -332,7 +343,6 @@
 .office .ph.on .ck::before{background:var(--b)}
 .office .ph.on .ck .i{opacity:1}
 .office .ph.on::after{content:none}
-.office .sl .ph{cursor:pointer}
 /* Folded note: its line only */
 .office .n.z{padding-bottom:6px;contain-intrinsic-size:auto 52px}
 .office .l .fo{gap:5px;padding:2px 9px;color:var(--mu);background:none;border-color:transparent;font-variant-numeric:tabular-nums}
@@ -341,6 +351,7 @@
 .office .z .l .fo .i:last-child{transform:none}
 .office .l .ok{display:inline-flex;align-items:center;gap:5px;font-size:14px;font-weight:600;color:var(--mu);white-space:nowrap}
 .office .l .ok .i{width:16px;height:16px;color:#16a34a}
+.office .l small.ae{color:#0f5c4d;font-weight:600}.dark .office .l small.ae{color:#5eead4}
 /* Opened photo */
 .office .im{padding:0;display:flex;flex-direction:column;overflow:hidden}
 .office .zs{flex:1;min-height:0;position:relative;overflow:hidden;touch-action:none;cursor:zoom-in}
@@ -384,3 +395,67 @@
 .office .l .ok{font-size:0;gap:0}
 .office .z .g{display:none}
 }
+/* With a mouse, right click reaches the picture so the browser's own «copy image» shows */
+@media(hover:hover) and (pointer:fine){.office .ph>img,.office .zi>img{pointer-events:auto}}
+@media(max-width:720px){.office .ia button{flex:1 1 auto;gap:4px}}
+/* The notes as the report lays them out */
+.office .st.rp{background:var(--sub)}
+.office .st.rp .fb{background:var(--sub)}
+.office .rp .pg{margin:6px auto 0}
+.office .pg article{cursor:pointer}
+.office .pg article.a{border-color:var(--c);box-shadow:0 0 0 1px var(--c)}
+.office .pg .ah{display:flex;align-items:center;gap:10px}
+.office .pg .ah h3,.office .pg .ah input:not([type=checkbox]){flex:1}
+.office .pg .ok{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:600;color:#64748b;white-space:nowrap}
+.office .pg .ok .i{width:15px;height:15px;color:#16a34a}
+/* Over the report's cards: nothing of the page itself, and the cards stay clickable */
+.office.solo{background:none;pointer-events:none}
+.office.solo>*{pointer-events:auto}
+/* Opened photo: moving to another note is announced before and after */
+.office .im .to{width:auto;min-width:64px;height:68px;flex-direction:column;gap:2px;padding:0 10px;background:var(--c);border-color:#fff}
+.office .im .to small{font-size:13px;font-weight:700;white-space:nowrap}
+.office .cr{position:absolute;inset-inline:0;top:66px;z-index:2;margin:auto;width:fit-content;max-width:min(70%,560px);padding:7px 18px;border-radius:14px;background:var(--c);border:2px solid #fff;color:#fff;text-align:center;box-shadow:0 8px 24px #0008;pointer-events:none;animation:office-cross 1.3s forwards}
+.office .cr small{display:block;font-size:12px;font-weight:600}
+.office .cr b{display:block;font:700 17px/1.4 "Readex Pro","IBM Plex Sans Arabic",sans-serif}
+@keyframes office-cross{0%{opacity:0;transform:scale(.94)}8%,75%{opacity:1;transform:none}100%{opacity:0;visibility:hidden}}
+/* Without motion it still has to leave the photo */
+@media (prefers-reduced-motion:reduce){.office .cr{animation:office-cross 1.3s steps(1,end) forwards!important}}
+/* Selecting while the photo is open */
+.office .im .se{top:16px;inset-inline-end:16px;width:auto;height:44px;padding:0 14px;gap:7px}
+.office .im .se.on{background:var(--b);border-color:#fff}
+.office .ia b{align-self:center;color:#fff;padding-inline:8px;white-space:nowrap}
+.office .fl .ph.on::after{content:"";top:3px;inset-inline-start:3px;width:20px;height:20px;background-size:13px}
+@media(max-width:720px){.office .im .se{top:max(8px,env(safe-area-inset-top));inset-inline-end:8px}.office .im>span{top:max(60px,calc(env(safe-area-inset-top) + 52px))}.office .up .im .se{display:none}.office .cr{top:100px}.office .cr b{font-size:16px}}
+.office .zi>.mk{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.office .im .ia button{padding-inline:14px}
+.office.solo .bar{inset-inline-start:50%}
+/* Title with suggestions */
+.tf{position:relative}
+.tf>textarea{resize:none;field-sizing:content;overflow:hidden}
+.tf .tf-list{position:absolute;inset-inline:0;top:calc(100% + 4px);z-index:25;max-height:320px;overflow:auto;padding:5px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;box-shadow:0 14px 36px #0f172a33}
+.dark .tf .tf-list{background:#131c24;border-color:#334155}
+.tf .tf-list button.tf-i{display:flex;width:100%;flex-direction:column;align-items:flex-start;gap:1px;min-height:44px;padding:6px 10px;border:0;border-radius:8px;background:none;text-align:start;font-size:14px;font-weight:600;line-height:1.35}
+.tf .tf-list button.tf-i:hover,.tf .tf-list button.tf-i[aria-selected=true]{background:#ecfdf5}
+.dark .tf .tf-list button.tf-i:hover,.dark .tf .tf-list button.tf-i[aria-selected=true]{background:#12302b}
+.tf .tf-list small{font-size:12px;font-weight:500;color:#64748b}
+.tf .tf-list small.ex{color:#0f5c4d;font-weight:600}
+.dark .tf .tf-list small.ex{color:#34d399}
+/* Choosing where photos go, and notes of one name */
+.office .pt{display:grid;text-align:start;flex:1;line-height:1.4}
+.office .pl .pt small{margin:0;font-size:13px}
+.office .pl .pi{width:40px;height:52px;aspect-ratio:auto;border-radius:8px;flex:none}
+.office .dr1{display:flex;align-items:center;gap:10px;padding:9px 11px;border:1px solid var(--ln);border-radius:12px;font-weight:600}
+.office .dr1 b{align-self:center}
+.office .dr1 button{flex:none}
+.office .dr2{display:flex;justify-content:space-between;gap:8px;margin-top:14px}
+.office .o-pk p{margin:4px 0 0;font-size:14px}
+.office .fb .dq{min-height:36px;font-size:14px;margin-inline-start:auto}
+.office .fb .dq~.go{margin-inline-start:0}
+.office.solo>.pn{position:fixed;inset:0 auto 0 0;width:372px;z-index:9;box-shadow:0 0 40px #0f172a33}
+/* The filter panel standing inside the report page */
+.office.embed{position:static;inset:auto;z-index:auto;height:100%;overflow:visible;background:none}
+.office.embed .sd{display:block;flex:1;min-height:0;border:0;padding:12px 14px 24px}
+.office .dl2 small{display:block;font-weight:500;font-size:13px}
+/* Over an opened photo the message stands under the notice of another note */
+.office .o-tst.in{top:134px}
+@media(max-width:720px){.office .o-tst.in{top:60px}.office .cr{top:114px}.office .fb .dq{margin-inline-start:0;min-height:40px;white-space:nowrap;padding-inline:10px}}

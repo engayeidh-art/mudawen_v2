@@ -1,3 +1,4 @@
+import { getDefectReference, sectionLabel } from '../data/notesLibraryV5';
 import {
   ActionType,
   DefectItem,
@@ -22,7 +23,7 @@ import {
   getDefectSection,
 } from '../data/notesLibraryV5';
 import { getDefectPhotos, groupCleanRoomsByFloor } from './mudawwinService';
-import { defectLocationLabel, formatLocationLabel, orderRank, photoLocation } from './defectLocations';
+import { formatLocationLabel, reportLocationsLabel, orderRank, photoLocation } from './defectLocations';
 import { resolvePhotoDisplayUrl } from './photoVault';
 
 export interface NormalizedReportMeta {
@@ -80,7 +81,7 @@ export interface NumberedDefect {
   reference: string;
   allPhotos: NumberedPhoto[];
   mainPhoto: NumberedPhoto | null;
-  inlineRowPhotos: NumberedPhoto[]; // up to 4 photos in a single row below text
+  inlineRowPhotos: NumberedPhoto[]; // up to 3 photos in a single row below text
   overflowPhotos: NumberedPhoto[]; // remaining photos sent to Photo Appendix
   followUpStatus?: FollowUpItemStatus;
   followUpStatusLabel?: string;
@@ -332,7 +333,7 @@ export function buildReportDocument(
         orderedDefects.push({
           defect: d,
           groupKey: sec,
-          groupLabel: sec,
+          groupLabel: sectionLabel(sec),
         });
       }
     }
@@ -344,8 +345,8 @@ export function buildReportDocument(
     const d = entry.defect;
     const allPhotos = collectDefectAllPhotos(d, defectNumber);
     const mainPhoto = allPhotos[0] || null;
-    const inlineRowPhotos = allPhotos.slice(1, 5); // up to 4 photos in one row below
-    const overflowPhotos = allPhotos.slice(5); // overflow -> Photo Appendix without duplication
+    const inlineRowPhotos = allPhotos.slice(1, 4); // up to 3 photos in one row beside the main one
+    const overflowPhotos = allPhotos.slice(4); // overflow -> Photo Appendix without duplication
 
     const findingType = getDefectFindingType(d);
     let followUpStatus: FollowUpItemStatus | undefined;
@@ -379,12 +380,12 @@ export function buildReportDocument(
       groupLabel: entry.groupLabel,
       floor: d.floor || 'غير محدد',
       room: d.room || 'غير محدد',
-      locationLabel: defectLocationLabel(d),
+      locationLabel: reportLocationsLabel(d),
       component: d.component || '',
       section: getDefectSection(d),
       actionType: getDefectActionType(d),
       findingType,
-      reference: d.sbcCode || '',
+      reference: getDefectReference(d),
       allPhotos,
       mainPhoto,
       inlineRowPhotos,
@@ -460,7 +461,7 @@ export function buildReportDocument(
 
       contentsRows.push({
         key: sec,
-        label: sec,
+        label: sectionLabel(sec),
         urgentCount,
         requiredCount,
         complementaryCount,

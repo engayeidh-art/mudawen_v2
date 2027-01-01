@@ -1,3 +1,4 @@
+import { sectionLabel } from '../../data/notesLibraryV5';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { collection, db, onSnapshot, orderBy, query } from '../../lib/db';
 import {
@@ -27,6 +28,7 @@ import {
   DefectPhoto,
   InspectionReport,
   LibraryFindingItem,
+  RoomOptions,
   NotesLibraryData,
   PhrasebookTemplate,
   SectionName,
@@ -84,7 +86,12 @@ import {
   updateReportFields,
 } from '../../lib/mudawwinService';
 import { bindQueuedPhotoToDefect } from '../../lib/photoVault';
-import { photoLocationLabel } from '../../lib/defectLocations';
+import { withFieldNotes } from '../../data/fieldNotes';
+import { withTourNotes } from '../../data/tourNotes';
+import { withApprovedLists } from '../../data/approvedLists';
+import { FieldRoomSheet } from './FieldRoomSheet';
+import { defectLocations, photoLocationLabel } from '../../lib/defectLocations';
+import { GuideProgress, buildGuideSteps, libraryForPlace, nextOpenStop, readGuide, roomOptionsOf, writeGuide } from '../../lib/fieldGuide';
 import { AnnotatedImage } from '../AnnotatedImage';
 import { LightboxPhotoItem, PhotoLightboxModal } from '../PhotoLightboxModal';
 import { CapturedFieldPhoto, ContinuousCameraView } from './ContinuousCameraView';
@@ -129,6 +136,10 @@ function readLastPlace(reportId: string): { floor: string; room: string } | null
     return null;
   }
 }
+
+/** A joined note counts in every place it was found. */
+const isIn = (d: DefectItem, floor: string, room: string) =>
+  defectLocations(d).some((l) => l.floor === floor && l.room === room);
 
 interface QuickSavedUndoState {
   defectId: string;
@@ -197,8 +208,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
 
   // Add custom room inline (with SpaceType tap chips — no dropdown)
   const [addingRoom, setAddingRoom] = useState(false);
-  const [newRoomName, setNewRoomName] = useState('');
-  const [newRoomSpaceType, setNewRoomSpaceType] = useState<SpaceType>('الغرف الجافة');
+  const [editingRoom, setEditingRoom] = useState(false);
 
   // Revisit / Follow-up visit detection (after-repair photo ONLY shows in revisit)
   const isRevisit = Boolean(
@@ -224,7 +234,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   const [undoBanner, setUndoBanner] = useState<QuickSavedUndoState | null>(null);
   const undoTimerRef = useRef<number | null>(null);
 
-  // Voice mode (الإعدادات ← تخصيص): recorder pops up after each saved note
+  // Voice mode (الإعدادات ← تخصيص): recorder pops up after a note of the engineer's own («أخرى» or typed), never after a ready library note
   const accountCustom = useAccountCustomization();
   const [voiceTarget, setVoiceTarget] = useState<{ id: string; title: string; autoStart?: boolean } | null>(null);
   const [voiceSaving, setVoiceSaving] = useState(false);
@@ -259,7 +269,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   );
   // The linked project's notes show among the library's own, under the same items
   const { library: notesLibrary, rest: pastNotes } = useMemo(
-    () => mergeProjectNotes(baseLibrary, linkedProject),
+    () => mergeProjectNotes(withApprovedLists(withTourNotes(withFieldNotes(baseLibrary))), linkedProject),
     [baseLibrary, linkedProject]
   );
 
@@ -438,6 +448,20 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   // Whole library grouped by space type: always for projects without rooms, or via الإعدادات ← تخصيص
   const showAllSpaces = useShowAllLibrary(report);
 
+  const showWholeLibrary = Boolean(accountCustom.showAllLibraryItems);
+  const activeRoomOptions = useMemo(
+    () => roomOptionsOf(report.roomOptions, selectedFloor, activeRoomName, activeFloorObj?.rooms || []),
+    [report.roomOptions, selectedFloor, activeRoomName, activeFloorObj]
+  );
+  // Only what belongs in this place: the parapet is never offered in the yard
+  const placeLibrary = useMemo(
+    () =>
+      showWholeLibrary
+        ? notesLibrary
+        : libraryForPlace(notesLibrary, activeRoomName, activeRoomSpaceType, Boolean(report.noRooms), activeRoomOptions),
+    [showWholeLibrary, notesLibrary, activeRoomName, activeRoomSpaceType, report.noRooms, activeRoomOptions]
+  );
+
   // Full coverage mode (الإعدادات ← تخصيص): every item in each space gets a note, a sound photo or «غير موجود»
   const fullCoverage = Boolean(accountCustom.fullCoverage);
   const [coverageOpen, setCoverageOpen] = useState(false);
@@ -562,14 +586,14 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   };
 
   const activeRoomDefects = useMemo(
-    () => defects.filter((d) => d.floor === selectedFloor && d.room === activeRoomName),
+    () => defects.filter((d) => isIn(d, selectedFloor, activeRoomName)),
     [defects, selectedFloor, activeRoomName]
   );
 
   const floorDefectCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const d of defects) {
-      if (d.floor) counts[d.floor] = (counts[d.floor] || 0) + 1;
+      for (const f of new Set(defectLocations(d).map((l) => l.floor))) if (f) counts[f] = (counts[f] || 0) + 1;
     }
     return counts;
   }, [defects]);
@@ -577,8 +601,9 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   const roomDefectCounts = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const d of defects) {
-      if (d.floor && d.room) {
-        const key = `${d.floor}::${d.room}`;
+      for (const l of defectLocations(d)) {
+        if (!l.floor || !l.room) continue;
+        const key = `${l.floor}::${l.room}`;
         counts[key] = (counts[key] || 0) + 1;
       }
     }
@@ -593,7 +618,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   };
 
   const handleToggleRoomClean = async (floor: string, room: string) => {
-    const roomDefectsCount = defects.filter((d) => d.floor === floor && d.room === room).length;
+    const roomDefectsCount = defects.filter((d) => isIn(d, floor, room)).length;
     if (roomDefectsCount > 0) {
       onToast('هذه الغرفة تحتوي على ملاحظات مسجلة بالفعل');
       return;
@@ -619,9 +644,13 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     await updateReportFields(workspace.id, report.id, {
       customFloors: nextCustomFloors,
       hiddenFloors: nextHiddenFloors,
+      // Every floor starts with its stairs
+      ...(!report.noRooms && !isSingleSpaceFloor(clean) && !floorRoomTree.some((g) => g.floor === clean)
+        ? { customRooms: [...new Set([...(report.customRooms || []), `${clean}::الدرج`])] }
+        : {}),
     });
     setSelectedFloor(clean);
-    setSelectedRoom(clean);
+    setSelectedRoom(report.noRooms || isSingleSpaceFloor(clean) ? clean : 'الدرج');
     setSelectedQuickSection(null);
     setSelectedComponent(null);
     setNewFloorName('');
@@ -630,7 +659,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
   };
 
   const handleDeleteFloor = async (floor: string) => {
-    const floorDefectCount = defects.filter((d) => d.floor === floor).length;
+    const floorDefectCount = floorDefectCounts[floor] || 0;
     if (floorDefectCount > 0) {
       onToast(`لا يمكن حذف «${floor}» لوجود ${floorDefectCount} ملاحظة مسجلة فيه`);
       return;
@@ -653,29 +682,53 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     onToast(`تم حذف «${floor}»`);
   };
 
-  const handleAddCustomRoom = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = newRoomName.trim();
-    if (!clean) return;
-    const key = `${selectedFloor}::${clean}`;
-    const existing = report.customRooms || [];
-    const nextCustomRooms = existing.includes(key) ? existing : [...existing, key];
-    const nextHiddenRooms = (report.hiddenRooms || []).filter((k) => k !== key);
-    const nextSpaceTypes = { ...(report.roomSpaceTypes || {}), [key]: newRoomSpaceType };
-    await updateReportFields(workspace.id, report.id, {
-      customRooms: nextCustomRooms,
-      hiddenRooms: nextHiddenRooms,
-      roomSpaceTypes: nextSpaceTypes,
-    });
-    setSelectedRoom(clean);
-    setSelectedComponent(null);
-    setNewRoomName('');
-    setAddingRoom(false);
-    onToast(`تمت إضافة «${clean}» (${newRoomSpaceType})`);
+  // One write per room, each on top of the last: several rooms can be added in a row before the report reloads
+  const roomFieldsRef = useRef<Pick<InspectionReport, 'customRooms' | 'hiddenRooms' | 'roomOrder' | 'roomSpaceTypes' | 'roomOptions'>>({});
+  useEffect(() => {
+    roomFieldsRef.current = {
+      customRooms: report.customRooms,
+      hiddenRooms: report.hiddenRooms,
+      roomOrder: report.roomOrder,
+      roomSpaceTypes: report.roomSpaceTypes,
+      roomOptions: report.roomOptions,
+    };
+  }, [report.customRooms, report.hiddenRooms, report.roomOrder, report.roomSpaceTypes, report.roomOptions]);
+
+  const handleSaveRoom = async (room: string, spaceType: SpaceType, options: RoomOptions) => {
+    const key = `${selectedFloor}::${room}`;
+    const now = roomFieldsRef.current;
+    const isNew = !(activeFloorObj?.rooms || []).includes(room);
+    const next = {
+      customRooms: isNew ? [...new Set([...(now.customRooms || []), key])] : now.customRooms || [],
+      hiddenRooms: (now.hiddenRooms || []).filter((k) => k !== key),
+      // Rooms stay in the order they were added, which is the order they are walked
+      ...(isNew
+        ? {
+            roomOrder: [
+              ...new Set([
+                ...(now.roomOrder || []).filter((k) => k !== key),
+                ...(activeFloorObj?.rooms || []).map((r) => `${selectedFloor}::${r}`),
+                key,
+              ]),
+            ],
+          }
+        : {}),
+      roomSpaceTypes: { ...(now.roomSpaceTypes || {}), [key]: spaceType },
+      roomOptions: { ...(now.roomOptions || {}), [key]: options },
+    };
+    roomFieldsRef.current = { ...now, ...next };
+    await updateReportFields(workspace.id, report.id, next);
+    if (isNew) setSelectedComponent(null);
+    setSelectedRoom(room);
+    // The stops may have changed with the choices: the room is walked from its start
+    const { [key]: _at, ...at } = guideState.at;
+    const { [key]: _finished, ...finished } = guideState.finished;
+    if (!isNew) updateGuide({ ...guideState, at, finished });
+    onToast(isNew ? `تمت إضافة «${room}»` : `حُفظت خيارات «${room}»`);
   };
 
   const handleDeleteRoom = async (floor: string, room: string) => {
-    const roomDefectCount = defects.filter((d) => d.floor === floor && d.room === room).length;
+    const roomDefectCount = defects.filter((d) => isIn(d, floor, room)).length;
     if (roomDefectCount > 0) {
       onToast(`لا يمكن حذف «${room}» لوجود ${roomDefectCount} ملاحظة مسجلة فيها`);
       return;
@@ -709,6 +762,46 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       handleSelectFloor(nextFloor.floor);
     }
   };
+
+  // Guided walk (مود التوجيه): item by item inside the room, then the next room
+  const [guideState, setGuideState] = useState<GuideProgress>(() => readGuide(report.id));
+  const updateGuide = (next: GuideProgress) => {
+    setGuideState(next);
+    writeGuide(report.id, next);
+  };
+  const guideSteps = useMemo(
+    () => buildGuideSteps(notesLibrary, activeRoomName, activeRoomSpaceType, Boolean(report.noRooms), activeRoomOptions),
+    [notesLibrary, activeRoomName, activeRoomSpaceType, report.noRooms, activeRoomOptions]
+  );
+  const guideAt = Math.min(guideState.at[activeRoomKey] || 0, guideSteps.length);
+  const guideFinished = guideState.finished[activeRoomKey] || [];
+  const goToGuideStop = (at: number, finished = guideFinished) =>
+    updateGuide({
+      ...guideState,
+      at: { ...guideState.at, [activeRoomKey]: Math.max(0, at) },
+      finished: { ...guideState.finished, [activeRoomKey]: finished },
+    });
+  /** «تم»: on to the next stop still open, coming back to the skipped ones before the room is done. */
+  const finishGuideStop = () => {
+    const finished = [...new Set([...guideFinished, guideSteps[guideAt].label])];
+    goToGuideStop(nextOpenStop(guideSteps, finished, guideAt), finished);
+  };
+  // Free and voice notes taken during a stop are filed under that stop's first item
+  const guideComponent = guideState.on ? guideSteps[guideAt]?.component : undefined;
+  useEffect(() => {
+    if (!guideComponent) return;
+    const section = getFindingsForComponent(notesLibrary, guideComponent)[0]?.section;
+    setCameraQuickSection(getPickerTab(guideComponent, section));
+    setCameraQuickComponent(guideComponent);
+  }, [guideComponent, activeRoomKey, notesLibrary]);
+  const nextRoomLabel = (() => {
+    const rooms = activeFloorObj && !activeFloorObj.isSingleSpace ? activeFloorObj.rooms : [];
+    const next = rooms[rooms.indexOf(activeRoomName) + 1];
+    if (next && rooms.includes(activeRoomName)) return next;
+    const floor = floorRoomTree[floorRoomTree.findIndex((f) => f.floor === selectedFloor) + 1];
+    if (!floor) return null; // last room of the last floor
+    return floor.isSingleSpace || !floor.rooms[0] ? floor.floor : `${floor.floor} · ${floor.rooms[0]}`;
+  })();
 
   // Open camera for a new defect
   const handleOpenQuickCamera = () => {
@@ -836,7 +929,6 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       undoTimerRef.current = window.setTimeout(() => {
         setUndoBanner(null);
       }, 6500);
-      promptVoiceFor(newDefectId, finding.title);
     } finally {
       setSavingPresetKey(null);
     }
@@ -895,6 +987,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       afterPhotoSyncState: 'synced',
       annotations: [],
       orderIndex: defects.length,
+      fromTour: true,
     });
 
     await Promise.all(
@@ -924,7 +1017,6 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     undoTimerRef.current = window.setTimeout(() => {
       setUndoBanner(null);
     }, 5500);
-    promptVoiceFor(newDefectId, finding.title);
   };
 
   // Camera-First instant save for personal phrasebook template (preserves isCustom if still uncompleted)
@@ -972,6 +1064,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       afterPhotoSyncState: 'synced',
       annotations: [],
       orderIndex: defects.length,
+      fromTour: true,
       ...(template.isCustom ? { isCustom: true } : {}),
     });
 
@@ -1001,7 +1094,6 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     undoTimerRef.current = window.setTimeout(() => {
       setUndoBanner(null);
     }, 5500);
-    promptVoiceFor(newDefectId, template.title);
   };
 
   // Camera-First instant save for custom typed title (marks isCustom: true + adds to personal phrasebook if new!)
@@ -1050,6 +1142,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       afterPhotoSyncState: 'synced',
       annotations: [],
       orderIndex: defects.length,
+      ...(opts?.placeholderTitle ? {} : { fromTour: true }),
       isCustom: true,
     });
 
@@ -1257,7 +1350,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
               type="button"
               onClick={() => setPhotosPageOpen(true)}
               className="min-h-[34px] px-2.5 rounded-xl flex items-center gap-1 text-[11px] font-semibold border bg-[#ECFDF5] dark:bg-[#052E16]/50 border-[#16A34A]/30 text-[#0F5C4D] dark:text-[#34D399]"
-              title="صفحة الصور: اكتب ورتّب الملاحظات"
+              title="صفحة الصور: كتابة الملاحظات وترتيبها"
             >
               <Images className="w-4 h-4 shrink-0" />
               <span>الصور</span>
@@ -1300,7 +1393,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
         <div className="border-t border-[#F1F4F6] dark:border-[#1E293B]">
           <div className="max-w-3xl mx-auto px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {floorRoomTree.map((group) => {
-              const floorDefects = defects.filter((d) => d.floor === group.floor).length;
+              const floorDefects = floorDefectCounts[group.floor] || 0;
               // Progress: a space is done once it has a note or is marked clean (سليم)
               const spaces = group.rooms.length > 0 ? group.rooms : [group.floor];
               const doneSpaces = spaces.filter(
@@ -1380,7 +1473,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
             <div className="max-w-3xl mx-auto px-3 py-1.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               {activeFloorObj.rooms.map((rm) => {
                 const isAct = rm === activeRoomName;
-                const cnt = defects.filter((d) => d.floor === selectedFloor && d.room === rm).length;
+                const cnt = defects.filter((d) => isIn(d, selectedFloor, rm)).length;
                 const isClean = cleanRoomSet.has(`${selectedFloor}::${rm}`);
                 return (
                   <button
@@ -1405,15 +1498,13 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  setAddingRoom((v) => !v);
+                  setAddingRoom(true);
                   setAddingFloor(false);
-                  setNewRoomName('');
-                  setNewRoomSpaceType(inferSpaceTypeFromRoom(selectedFloor, ''));
                 }}
                 className="min-h-[34px] px-2.5 rounded-lg border border-dashed border-[#0F5C4D]/50 text-[#0F5C4D] dark:text-[#34D399] text-xs font-semibold whitespace-nowrap shrink-0 flex items-center gap-1"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>فراغ</span>
+                <span>غرفة</span>
               </button>
             </div>
           </div>
@@ -1450,59 +1541,22 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
           </form>
         )}
 
-        {/* Inline Add Room Form (with SpaceType Tap Chips — NO <select>) */}
-        {addingRoom && !activeFloorObj?.isSingleSpace && (
-          <form
-            onSubmit={handleAddCustomRoom}
-            className="max-w-3xl mx-auto px-3 py-2.5 border-t border-[#E2E8F0] dark:border-[#243240] space-y-2 bg-white dark:bg-[#131C24]"
-          >
-            <div className="flex items-center gap-2">
-              <input
-                autoFocus
-                type="text"
-                value={newRoomName}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setNewRoomName(val);
-                  setNewRoomSpaceType(inferSpaceTypeFromRoom(selectedFloor, val));
-                }}
-                placeholder="اسم الفراغ (مثال: غرفة خادمة، مستودع...)"
-                className="flex-1 min-h-[38px] px-3 rounded-xl border border-[#0F5C4D] bg-[#F8F9FA] dark:bg-[#0B1117] text-xs focus:outline-none"
-              />
-              <button
-                type="submit"
-                className="min-h-[38px] px-3.5 rounded-xl bg-[#0F5C4D] text-white text-xs font-semibold shrink-0"
-              >
-                حفظ
-              </button>
-              <button
-                type="button"
-                onClick={() => setAddingRoom(false)}
-                className="min-w-[36px] min-h-[38px] rounded-xl text-[#64748B] flex items-center justify-center"
-                aria-label="إلغاء"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {SPACE_TYPES.map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setNewRoomSpaceType(st)}
-                  className={`min-h-[30px] px-2.5 rounded-lg text-[11px] font-medium transition-colors ${
-                    newRoomSpaceType === st
-                      ? 'bg-[#0F5C4D] text-white'
-                      : 'bg-[#F1F4F6] dark:bg-[#1E293B] text-[#475569] dark:text-[#CBD5E1]'
-                  }`}
-                >
-                  {st}
-                </button>
-              ))}
-            </div>
-          </form>
-        )}
       </header>
+
+      {(addingRoom || editingRoom) && activeFloorObj && !activeFloorObj.isSingleSpace && (
+        <FieldRoomSheet
+          floor={selectedFloor}
+          rooms={activeFloorObj.rooms}
+          editing={
+            editingRoom ? { room: activeRoomName, spaceType: activeRoomSpaceType, options: activeRoomOptions } : undefined
+          }
+          onSave={handleSaveRoom}
+          onClose={() => {
+            setAddingRoom(false);
+            setEditingRoom(false);
+          }}
+        />
+      )}
 
       {orderOpen && (
         <FieldPlacesOrderSheet
@@ -1529,7 +1583,16 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeFloorObj && !activeFloorObj.isSingleSpace && (
+                <button
+                  type="button"
+                  onClick={() => setEditingRoom(true)}
+                  className="min-h-[34px] px-2.5 rounded-xl border border-[#CBD5E1] dark:border-[#334155] bg-[#F8F9FA] dark:bg-[#0B1117] text-[#475569] dark:text-[#CBD5E1] text-[11px] font-semibold"
+                >
+                  خيارات الغرفة
+                </button>
+              )}
               {/* Small side button: Detailed Entry hidden behind toggle */}
               <button
                 type="button"
@@ -1588,9 +1651,9 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
 
           {entryMode === 'quick' ? (
             <FieldQuickEntryPanel
-              notesLibrary={notesLibrary}
+              notesLibrary={placeLibrary}
               roomSpaceType={activeRoomSpaceType}
-              showAllSpaces={showAllSpaces}
+              showAllSpaces
               selectedSection={selectedQuickSection}
               selectedComponent={selectedComponent}
               justSavedKey={justSavedKey}
@@ -1705,7 +1768,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
                           <span className="text-[#CBD5E1]" aria-hidden="true">
                             ·
                           </span>
-                          <span className="text-[#64748B] dark:text-[#94A3B8]">{sec}</span>
+                          <span className="text-[#64748B] dark:text-[#94A3B8]">{sectionLabel(sec)}</span>
                         </div>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <h3 className="text-sm font-semibold text-[#0F172A] dark:text-[#F1F5F9] leading-snug">
@@ -1985,8 +2048,9 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
               ? {
                   floorRoomTree,
                   roomSpaceType: activeRoomSpaceType,
-                  showAllSpaces,
-                  notesLibrary,
+                  showAllSpaces: true, // the list below is already this place's own
+                  notesLibrary: placeLibrary,
+                  searchLibrary: notesLibrary,
                   customPhrasebook,
                   selectedSection: cameraQuickSection,
                   selectedComponent: cameraQuickComponent,
@@ -1997,6 +2061,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
                     ? { defectId: undoBanner.defectId, title: undoBanner.title }
                     : null,
                   onSelectFloor: handleSelectFloor,
+                  onAddRoom: () => setAddingRoom(true),
                   onSelectRoom: handleSelectRoom,
                   onChangeSection: (sec) => {
                     setCameraQuickSection(sec);
@@ -2010,6 +2075,18 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
                   recordedNotes,
                   pastNotes,
                   pastLabel,
+                  guide: {
+                    on: guideState.on,
+                    steps: guideSteps,
+                    at: guideAt,
+                    finished: guideFinished,
+                    room: activeRoomName,
+                    nextRoom: nextRoomLabel,
+                    onToggle: (on) => updateGuide({ ...guideState, on }),
+                    onGo: (at) => goToGuideStop(at),
+                    onFinish: finishGuideStop,
+                    onNextRoom: handleNextRoom,
+                  },
                 }
               : undefined
           }
@@ -2055,9 +2132,9 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
       {leaveWarnOpen && (
         <div className="fixed inset-0 z-[90] bg-black/55 flex items-end sm:items-center justify-center p-3" dir="rtl">
           <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#131C24] p-4 space-y-3 mb-[12vh] sm:mb-0">
-            <div className="text-sm font-bold">باقي {coverageMissing} بند ما تصوّر</div>
+            <div className="text-sm font-bold">{coverageMissing} بند لم يُصوّر بعد</div>
             <div className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
-              فيه بنود ما سجّلت لها ملاحظة ولا صوّرتها سليمة. صوّرها قبل ما تطلع من العقار.
+              توجد بنود لم تُسجّل لها ملاحظة ولم تُصوّر كسليمة. صوّرها قبل مغادرة العقار.
             </div>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -2068,7 +2145,7 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
                 }}
                 className="min-h-[44px] rounded-xl border border-[#CBD5E1] dark:border-[#334155] text-xs font-semibold"
               >
-                اطلع على أي حال
+                المغادرة على أي حال
               </button>
               <button
                 type="button"

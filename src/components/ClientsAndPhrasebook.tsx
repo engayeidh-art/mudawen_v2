@@ -1,3 +1,4 @@
+import { sectionLabel } from '../data/notesLibraryV5';
 import React, { useMemo, useState } from 'react';
 import { BookOpen, CalendarClock, Check, Plus, Save, Search, Trash2, Users, X } from 'lucide-react';
 import {
@@ -559,7 +560,7 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
                 className="w-full px-3 py-2 rounded-xl border border-[#CBD5E1] text-xs bg-white"
               >
                 {SECTIONS.map((s) => (
-                  <option key={s} value={s}>{s}</option>
+                  <option key={s} value={s}>{sectionLabel(s)}</option>
                 ))}
               </select>
             </div>
@@ -666,7 +667,7 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
             {groupedFieldCustomTemplates.map((secGroup) => (
               <div key={secGroup.section} className="space-y-3">
                 <div className="text-xs font-bold text-[#7E22CE] bg-[#FAF5FF] border border-[#E9D5FF] rounded-lg px-3 py-1.5 inline-block">
-                  القسم: {secGroup.section}
+                  القسم: {sectionLabel(secGroup.section)}
                 </div>
 
                 <div className="space-y-4">
@@ -696,7 +697,7 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
                                       جديدة
                                     </span>
                                     <span className="text-[11px] text-[#64748B]">
-                                      {secGroup.section} · {compGroup.component}
+                                      {sectionLabel(secGroup.section)} · {compGroup.component}
                                     </span>
                                   </div>
                                   <input
@@ -900,7 +901,7 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
                 sectionFilter === sec ? 'bg-[#0F172A] text-white font-medium' : 'text-[#475569] hover:bg-[#F1F4F6]'
               }`}
             >
-              {sec}
+              {sectionLabel(sec)}
             </button>
           ))}
         </div>
@@ -928,7 +929,7 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
                         <span>·</span>
                       </>
                     )}
-                    <span>{sec}</span>
+                    <span>{sectionLabel(sec)}</span>
                     {item.sbcCode && (
                       <>
                         <span>·</span>

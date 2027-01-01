@@ -128,7 +128,7 @@ export const FieldCoverageView: React.FC<FieldCoverageViewProps> = ({
                       )}
                       <div className="min-w-0">
                         <div className="text-xs font-semibold leading-snug">
-                          {item.status === 'missing' ? `باقي تصوّر ${item.component}` : item.component}
+                          {item.status === 'missing' ? `متبقٍ: ${item.component}` : item.component}
                         </div>
                         {item.status !== 'missing' && (
                           <div
@@ -139,7 +139,7 @@ export const FieldCoverageView: React.FC<FieldCoverageViewProps> = ({
                             {item.status === 'noted'
                               ? 'عليه ملاحظة ✓'
                               : item.status === 'photo'
-                              ? 'مصوّر سليم ✓'
+                              ? 'سليم بصورة ✓'
                               : 'غير موجود'}
                           </div>
                         )}
@@ -162,7 +162,7 @@ export const FieldCoverageView: React.FC<FieldCoverageViewProps> = ({
                           className="min-h-[38px] px-3 rounded-xl bg-[#0F5C4D] text-white text-[11px] font-bold flex items-center gap-1"
                         >
                           <Camera className="w-4 h-4" />
-                          <span>صوّر سليم</span>
+                          <span>تصوير كسليم</span>
                         </button>
                       </div>
                     ) : item.status === 'noted' ? (
@@ -184,7 +184,7 @@ export const FieldCoverageView: React.FC<FieldCoverageViewProps> = ({
           })}
           {onlyMissing && totalMissing === 0 && (
             <div className="text-center py-10 text-sm font-semibold text-[#16A34A]">
-              كل البنود في كل الفراغات عليها ملاحظة أو صورة سليمة. تقدر تطلع ✓
+              جميع البنود في جميع الفراغات موثّقة بملاحظة أو صورة. يمكنك المغادرة ✓
             </div>
           )}
         </div>

@@ -322,7 +322,7 @@ export const AiCopyPasteModal: React.FC<AiCopyPasteModalProps> = ({
                 setPastedResponse(e.target.value);
                 setAppliedDefectIds(new Set());
               }}
-              placeholder={`الصق رد ChatGPT أو Gemini هنا...\nمثال:\nالملاحظة 1\nالعنوان: ...\nالمكوّن: ...\nالقسم: تشطيبات\nنوع الإجراء: لازم\nنوع الملاحظة: عيب\nالوصف: ...\nالتوصية: ...\nالمرجع: SBC 1101`}
+              placeholder={`الصق رد ChatGPT أو Gemini هنا...\nمثال:\nالملاحظة 1\nالعنوان: ...\nالمكوّن: ...\nالقسم: معماري\nنوع الإجراء: لازم\nنوع الملاحظة: عيب\nالوصف: ...\nالتوصية: ...\nالمرجع: SBC 1101`}
               className="w-full px-3.5 py-3 rounded-xl border border-[#CBD5E1] dark:border-[#334155] bg-white dark:bg-[#0B1117] text-xs leading-relaxed text-[#0F172A] dark:text-[#F1F5F9] focus:outline-none focus:border-[#0F5C4D]"
             />
           </div>

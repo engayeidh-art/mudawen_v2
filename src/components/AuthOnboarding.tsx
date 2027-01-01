@@ -123,7 +123,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenVerify }) => {
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-white/80 mb-1.5">
                 <span>الهيكل الإنشائي</span>
                 <span aria-hidden="true">·</span>
-                <span>الكهرباء والسباكة</span>
+                <span>الكهرباء والسباكة والتكييف</span>
                 <span aria-hidden="true">·</span>
                 <span>العزل والواجهات</span>
                 <span aria-hidden="true">·</span>

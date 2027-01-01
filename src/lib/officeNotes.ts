@@ -25,9 +25,10 @@ import {
   normalizeSection,
   sectionForTab,
 } from '../data/notesLibraryV5';
+import { currentItem } from '../data/approvedLists';
 import { parseSingleDefectSmartText } from './aiCopyPasteHelper';
-import { locationKey, photoLocation, uniqueLocations } from './defectLocations';
-import { MAX_DEFECT_PHOTOS, getDefectPhotos, makeId } from './mudawwinService';
+import { defectLocationLabel, locationKey, photoLocation, uniqueLocations } from './defectLocations';
+import { MAX_DEFECT_PHOTOS, getDefectPhotos, makeId } from './defectPhotos';
 
 /**
  * Rules of the office photos page. Every function takes the note list and returns a new one, touching
@@ -398,6 +399,148 @@ export function mergeNotes(s: OfficeState, ids: string[], mainId: string, f: Mer
   return { trash, notes: replace(s.notes, [merged]).filter((n) => !drop.has(n.id)) };
 }
 
+/**
+ * What a merge really covers once some photos are left out of it: a note whose photos are all out stays as it is,
+ * and the main note is the first one left when the chosen one is out.
+ */
+export function mergeScope(list: DefectItem[], mainId: string, out: string[]): { ids: string[]; main: string } {
+  const ids = list
+    .filter((n) => !getDefectPhotos(n).length || getDefectPhotos(n).some((p) => !out.includes(p.id)))
+    .map((n) => n.id);
+  return { ids, main: ids.includes(mainId) ? mainId : ids[0] || '' };
+}
+
+/** Merges, then moves the photos that don't belong to a new unwritten note in the place each was taken. */
+export function mergeWithout(
+  s: OfficeState,
+  ids: string[],
+  mainId: string,
+  f: MergeFinal,
+  out: string[],
+  lib: NotesLibraryData
+): OfficeState {
+  const list = ids.map((id) => s.notes.find((n) => n.id === id)).filter((n): n is DefectItem => Boolean(n));
+  const scope = mergeScope(list, mainId, out);
+  if (scope.ids.length < 2) return s;
+  let next = mergeNotes(s, scope.ids, scope.main, f, lib);
+  const merged = next.notes.find((n) => n.id === scope.main);
+  if (!merged || !out.length) return next;
+  const byPlace = new Map<string, PhotoKey[]>();
+  for (const p of getDefectPhotos(merged)) {
+    if (!out.includes(p.id)) continue;
+    const at = locationKey(photoLocation(merged, p));
+    byPlace.set(at, [...(byPlace.get(at) || []), photoKey(merged.id, p.id)]);
+  }
+  for (const keys of byPlace.values()) next = sendPhotos(next, keys, 'new', false)?.state || next;
+  return next;
+}
+
+/** A title offered while typing: one already in this report, or a ready one from the library. */
+export interface TitleHit {
+  existing?: string;
+  finding?: LibraryFindingItem;
+  component?: string;
+  label: string;
+  hint: string;
+}
+
+const titleKey = (n: DefectItem) => normalizeArabicSearch(noteTitle(n));
+
+export function suggestTitles(notes: DefectItem[], lib: NotesLibraryData, text: string, self?: DefectItem): TitleHit[] {
+  const q = normalizeArabicSearch(text);
+  if (!q) return [];
+  // Notes with one name are offered once: the one in the same room first
+  const byTitle = new Map<string, DefectItem[]>();
+  for (const n of notes) {
+    if (n.id === self?.id || isUnwritten(n) || !titleKey(n).includes(q)) continue;
+    byTitle.set(titleKey(n), [...(byTitle.get(titleKey(n)) || []), n]);
+  }
+  const here = self && defectLocationLabel(self);
+  const mine = [...byTitle.values()].slice(0, 4).map((list) => {
+    const n = list.find((x) => defectLocationLabel(x) === here) || list[0];
+    return {
+      existing: n.id,
+      label: noteTitle(n),
+      hint: `في التقرير، رقم ${notes.indexOf(n) + 1} · ${defectLocationLabel(n)}`,
+    };
+  });
+  const ready = lib.components
+    .flatMap((c) => c.findings.map((x) => ({ finding: x, component: c.component, label: x.title, hint: `المكتبة · ${c.component}` })))
+    .filter((x) => normalizeArabicSearch(`${x.finding.shortTitle || ''} ${x.label} ${x.component}`).includes(q))
+    .slice(0, 7);
+  return [...mine, ...ready];
+}
+
+/** Written notes that carry one name, two or more of each. Every place was recorded as a note of its own. */
+export function sameTitleGroups(notes: DefectItem[]): DefectItem[][] {
+  const by = new Map<string, DefectItem[]>();
+  for (const n of notes) {
+    if (isUnwritten(n) || !getDefectPhotos(n).length) continue;
+    by.set(titleKey(n), [...(by.get(titleKey(n)) || []), n]);
+  }
+  return [...by.values()].filter(
+    (g) => g.length > 1 && new Set(g.flatMap((n) => getDefectPhotos(n).map((p) => p.id))).size <= MAX_DEFECT_PHOTOS
+  );
+}
+
+/** What the merged note starts with: every different text once, and the highest action. */
+export function sameTitleTexts(list: DefectItem[]): { description: string; recommendation: string; actionType: ActionType } {
+  const texts = (k: 'description' | 'recommendation') =>
+    [...new Set(list.map((n) => (n[k] || '').trim()).filter(Boolean))].join('\n').slice(0, k === 'description' ? 2000 : 1500);
+  const actions = list.map((n) => normalizeActionType(n.actionType, n.severity));
+  return {
+    description: texts('description'),
+    recommendation: texts('recommendation'),
+    actionType: (['طارئ', 'لازم', 'تكميلي'] as ActionType[]).find((a) => actions.includes(a)) || actions[0],
+  };
+}
+
+/** One note for all of them, with every place, photo and different text kept. */
+export function mergeSameTitle(s: OfficeState, ids: string[], lib: NotesLibraryData): OfficeState {
+  const list = s.notes.filter((n) => ids.includes(n.id));
+  if (list.length < 2) return s;
+  const main = list[0];
+  return mergeNotes(
+    s,
+    ids,
+    main.id,
+    {
+      title: main.title,
+      component: noteComponent(main),
+      findingType: normalizeFindingType(main.findingType),
+      ...sameTitleTexts(list),
+      hidden: list.flatMap((n) => n.hiddenLocations || []),
+      approve: list.every((n) => n.approved),
+    },
+    lib
+  );
+}
+
+const JOIN_AFTER_MS = 60_000;
+const millis = (t: DefectItem['updatedAt']) => t?.toMillis?.() ?? Date.now();
+
+/**
+ * Notes the tour saved under one name become one note by themselves. Only what is settled is touched:
+ * every photo uploaded and nothing written to the note for a minute, so a phone still at work on it
+ * never loses anything. A note split off in the office isn't from the tour, so it stays apart.
+ */
+export function joinTourNotes(s: OfficeState, lib: NotesLibraryData, now = Date.now()): OfficeState {
+  const settled = (n: DefectItem) =>
+    n.fromTour &&
+    !n.approved &&
+    !n.voiceNote &&
+    !n.annotations?.length &&
+    now - millis(n.updatedAt) > JOIN_AFTER_MS &&
+    getDefectPhotos(n).every((p) => p.syncState === 'synced' || p.syncState === 'fallback_synced');
+  let next = s;
+  for (const sameTitle of sameTitleGroups(s.notes.filter(settled))) {
+    const byItem = new Map<string, string[]>();
+    for (const n of sameTitle) byItem.set(noteComponent(n), [...(byItem.get(noteComponent(n)) || []), n.id]);
+    for (const ids of byItem.values()) next = mergeSameTitle(next, ids, lib);
+  }
+  return next;
+}
+
 /** Real section of a component: its library notes decide, else what the note already had. */
 export function componentSection(lib: NotesLibraryData, component: string, fallback: SectionName): SectionName {
   const entry = lib.components.find((c) => c.component === component);
@@ -422,7 +565,8 @@ const GUESS: [RegExp, string][] = [
 function guessComponent(title: string, lib: NotesLibraryData): string {
   const q = normalizeArabicSearch(title);
   const hit = GUESS.find(([re]) => re.test(q))?.[1];
-  return hit && lib.components.some((c) => c.component === hit) ? hit : '';
+  const now = hit && currentItem(hit, title);
+  return now && lib.components.some((c) => c.component === now) ? now : '';
 }
 
 const APPROVAL_OFF = { approved: false, approvedAt: '' };

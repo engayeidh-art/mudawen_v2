@@ -34,15 +34,15 @@ export const SECTION_META: Record<
 > = {
   إنشاء: {
     id: 'إنشاء',
-    name: 'إنشاء',
-    shortName: 'إنشاء',
+    name: 'إنشائي',
+    shortName: 'إنشائي',
     shortcut: '1',
     colorClass: 'text-[#0F5C4D]',
   },
   تشطيبات: {
     id: 'تشطيبات',
-    name: 'تشطيبات',
-    shortName: 'تشطيبات',
+    name: 'معماري',
+    shortName: 'معماري',
     shortcut: '2',
     colorClass: 'text-[#334155]',
   },
@@ -55,12 +55,17 @@ export const SECTION_META: Record<
   },
   سباكة: {
     id: 'سباكة',
-    name: 'سباكة',
+    name: 'سباكة وتكييف',
     shortName: 'سباكة',
     shortcut: '4',
     colorClass: 'text-[#1D4ED8]',
   },
 };
+
+/** The section name people read («إنشائي», «معماري»). Saved notes keep the original key. */
+export function sectionLabel(section?: string): string {
+  return SECTION_META[section as SectionName]?.name || section || '';
+}
 
 /** Field picker colour per section (one colour = one section, so the eye finds it fast). */
 export const SECTION_COLORS: Record<SectionName, { hex: string; soft: string; darkText: string }> = {
@@ -88,7 +93,7 @@ export const PICKER_TAB_META: Record<
   أخرى: { label: 'أخرى', hex: '#7587A0', soft: '#7587A01F' },
 };
 
-const OTHER_TAB_COMPONENTS = new Set(['الواجهات', 'الدواليب', 'التيار الخفيف', 'التكييف', 'الشفاط']);
+const OTHER_TAB_COMPONENTS = new Set(['التكييف', 'الشفاط', 'الدواليب', 'تعذر الفحص']);
 
 export function getPickerTab(component: string, section?: string): PickerTab {
   if (OTHER_TAB_COMPONENTS.has((component || '').trim())) return 'أخرى';
@@ -222,19 +227,11 @@ export const ACTION_TYPE_META: Record<
 
 export const FINDING_TYPES: FindingType[] = ['عيب', 'خلل', 'نقص'];
 
-export const FINDING_TYPE_META: Record<FindingType, { label: FindingType; meaning: string }> = {
-  عيب: { label: 'عيب', meaning: 'تنفيذ أو حالة سيئة' },
-  خلل: { label: 'خلل', meaning: 'لا يعمل كما يجب' },
-  نقص: { label: 'نقص', meaning: 'غير موجود أو غير مكتمل' },
-};
-
 export interface FloorRoomGroup {
   floor: string;
   rooms: string[];
   isSingleSpace?: boolean;
 }
-
-export const SINGLE_SPACE_FLOORS: string[] = ['الموقع العام', 'السطح'];
 
 export function isSingleSpaceFloor(floor: string): boolean {
   const clean = (floor || '').trim();
@@ -321,6 +318,24 @@ export function getDefaultFloorsForPropertyType(
   if (!noRooms) return base;
   // Project without rooms: every floor is ONE space (notes are recorded on the floor itself)
   return base.map((g) => ({ floor: g.floor, rooms: [g.floor], isSingleSpace: true }));
+}
+
+/**
+ * A new report with rooms starts with the stairs of each floor (an apartment: its entrance); the engineer
+ * adds the rooms that are there. Only what a new report saves: older ones keep the rooms they had.
+ */
+export function startingRooms(
+  propertyType?: string,
+  keptRooms: string[] = []
+): { customRooms: string[]; hiddenRooms: string[] } {
+  const first = isApartmentPropertyType(propertyType) ? 'المدخل' : 'الدرج';
+  const floors = getDefaultFloorsForPropertyType(propertyType).filter((g) => !g.isSingleSpace);
+  return {
+    customRooms: [
+      ...new Set([...keptRooms, ...floors.filter((g) => !g.rooms.includes(first)).map((g) => `${g.floor}::${first}`)]),
+    ],
+    hiddenRooms: floors.flatMap((g) => g.rooms.filter((r) => r !== first).map((r) => `${g.floor}::${r}`)),
+  };
 }
 
 /**
@@ -514,6 +529,33 @@ export function actionTypeToLegacySeverity(action: ActionType): DefectSeverity {
 export function getDefectSection(defect: Pick<DefectItem, 'section' | 'category'>): SectionName {
   return normalizeSection(defect.section || defect.category);
 }
+
+/**
+ * What the report shows as «المرجع». The engineer's own text wins. Otherwise safety and function notes name
+ * the Saudi code book of their trade (a general reference, never a clause), and finishing notes say «جودة الأعمال».
+ */
+export function getDefectReference(
+  defect: Pick<DefectItem, 'sbcCode' | 'section' | 'category' | 'component' | 'actionType' | 'severity'>
+): string {
+  const own = (defect.sbcCode || '').trim();
+  // Leftover chat lines pasted from an AI answer are not a reference
+  if (own && !/أخبرني|أرسل لي|أعدّ?لها|فالمكوّن/.test(own)) return own;
+  const action = getDefectActionType(defect);
+  if (action === 'تكميلي') return QUALITY_REFERENCE;
+  if (/تكييف/.test(defect.component || '')) return 'الكود السعودي الميكانيكي SBC 501';
+  switch (getDefectSection(defect)) {
+    case 'كهرباء':
+      return 'الكود السعودي الكهربائي SBC 401';
+    case 'سباكة':
+      return 'الكود السعودي للتمديدات الصحية SBC 701';
+    case 'إنشاء':
+      return 'كود البناء السعودي الإنشائي SBC 304';
+    default:
+      return action === 'طارئ' ? 'الكود السعودي للمباني السكنية SBC 1101' : QUALITY_REFERENCE;
+  }
+}
+
+export const QUALITY_REFERENCE = 'جودة الأعمال والتشطيب';
 
 export function getDefectActionType(defect: Pick<DefectItem, 'actionType' | 'severity'>): ActionType {
   return normalizeActionType(defect.actionType, defect.severity);

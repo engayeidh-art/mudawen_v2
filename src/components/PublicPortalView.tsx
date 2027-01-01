@@ -1,3 +1,5 @@
+import { publicUrl } from '../lib/publicUrl';
+import { sectionLabel } from '../data/notesLibraryV5';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
@@ -26,7 +28,7 @@ import {
   getDefectPhotos,
   groupCleanRoomsByFloor,
 } from '../lib/mudawwinService';
-import { defectLocationLabel, photoLocationLabel } from '../lib/defectLocations';
+import { reportLocationsLabel, photoLocationLabel } from '../lib/defectLocations';
 import { normalizePublicReportMeta } from '../lib/reportDocumentBuilder';
 import { AnnotatedImage } from './AnnotatedImage';
 import { LightboxPhotoItem, PhotoLightboxModal } from './PhotoLightboxModal';
@@ -50,6 +52,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
   const [codeInput, setCodeInput] = useState(initialCode);
   const [loading, setLoading] = useState(Boolean(initialCode));
   const [notFound, setNotFound] = useState(false);
+  const [withdrawn, setWithdrawn] = useState(false);
   const [publicReport, setPublicReport] = useState<PublicReport | null>(null);
   const [verification, setVerification] = useState<PublicVerification | null>(null);
   const [defects, setDefects] = useState<DefectItem[]>([]);
@@ -77,7 +80,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
         id: d.afterPhotoId || undefined,
         url: d.afterPhotoUrl || undefined,
         alt: `${d.title} — بعد الإصلاح`,
-        caption: `${defectLocationLabel(d)} · ${d.title} (بعد الإصلاح)`,
+        caption: `${reportLocationsLabel(d)} · ${d.title} (بعد الإصلاح)`,
       });
     }
     if (items.length === 0) return;
@@ -89,6 +92,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
     if (!clean) return;
     setLoading(true);
     setNotFound(false);
+    setWithdrawn(false);
     try {
       if (targetMode === 'verify') {
         const vRes = await fetchPublicVerificationByCode(clean);
@@ -96,12 +100,17 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
         setDefects([]);
         if (!vRes || !vRes.isValid) {
           setVerification(null);
+          setWithdrawn(Boolean(vRes));
           setNotFound(true);
         } else {
           setVerification(vRes);
         }
       } else {
-        const res = await fetchPublicReportByCode(clean);
+        // A withdrawn report is closed; its code still tells that it was withdrawn
+        const code = await fetchPublicVerificationByCode(clean).catch(() => null);
+        const closed = Boolean(code && !code.isValid);
+        setWithdrawn(closed);
+        const res = closed ? null : await fetchPublicReportByCode(clean);
         setVerification(null);
         if (!res) {
           setPublicReport(null);
@@ -161,7 +170,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
   }, [filteredDefects, grouping]);
 
   const verifyUrl = publicReport
-    ? `${window.location.origin}${window.location.pathname}#verify/${publicReport.verifyCode}`
+    ? publicUrl(`verify/${publicReport.verifyCode}`)
     : '';
 
   const normalizedPublicMeta = useMemo(
@@ -198,7 +207,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
           <div className="text-center space-y-2">
             <h1 className="text-2xl font-display font-bold text-[#0F172A]">التحقق من صحة التقرير</h1>
             <p className="text-sm text-[#475569]">
-              أدخل رمز التحقق المطبوع على التقرير للتأكد من صحة صدوره واسم المهندس وتاريخ الإصدار دون كشف بيانات العميل أو العقار.
+              أدخل الرمز المطبوع على التقرير.
             </p>
           </div>
 
@@ -231,9 +240,13 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
             <div className="bg-white border border-[#DC2626]/30 rounded-2xl p-6 flex items-start gap-3">
               <XCircle className="w-5 h-5 text-[#DC2626] shrink-0 mt-0.5" />
               <div>
-                <h3 className="text-sm font-semibold text-[#0F172A]">لم يتم العثور على تقرير بهذا الرمز</h3>
+                <h3 className="text-sm font-semibold text-[#0F172A]">
+                  {withdrawn ? 'سحب المهندس هذا التقرير' : 'لم يتم العثور على تقرير بهذا الرمز'}
+                </h3>
                 <p className="text-xs text-[#64748B] mt-1">
-                  تأكد من كتابة رمز التحقق بشكل صحيح كما يظهر في التقرير الصادر.
+                  {withdrawn
+                    ? 'لم يعد هذا التقرير ساريًا. تواصل مع المهندس للحصول على النسخة المعتمدة.'
+                    : 'تأكد من كتابة رمز التحقق بشكل صحيح كما يظهر في التقرير الصادر.'}
                 </p>
               </div>
             </div>
@@ -248,7 +261,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
                 <div>
                   <div className="text-xs font-semibold text-[#16A34A]">التقرير مسجّل وصحيح</div>
                   <h2 className="text-lg font-display font-bold text-[#0F172A] mt-0.5">
-                    وثيقة فحص هندسي صادرة عبر منصة مدوّن
+                    تقرير فحص صادر عبر مدوّن
                   </h2>
                   <div className="text-xs text-[#64748B] mt-1">
                     رمز التحقق: <span className="font-mono text-[#0F172A]">{verification.verifyCode}</span>
@@ -271,7 +284,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
               </div>
 
               <p className="text-[11px] text-[#64748B] leading-relaxed">
-                حفاظاً على خصوصية العميل والعقار، تكتفي صفحة التحقق العامة بتأكيد صحة صدور التقرير واسم المهندس وتاريخ الإصدار فقط.
+                لا تُعرض هنا بيانات العميل أو العقار.
               </p>
             </div>
           )}
@@ -347,7 +360,12 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
         ) : notFound || !publicReport ? (
           <div className="bg-white border border-[#E2E8F0] rounded-2xl p-14 text-center space-y-3">
             <XCircle className="w-8 h-8 text-[#DC2626] mx-auto" />
-            <h2 className="text-base font-semibold text-[#0F172A]">التقرير غير متوفر أو الرمز غير صحيح</h2>
+            <h2 className="text-base font-semibold text-[#0F172A]">
+              {withdrawn ? 'سحب المهندس هذا التقرير' : 'التقرير غير متوفر أو الرمز غير صحيح'}
+            </h2>
+            {withdrawn && (
+              <p className="text-sm text-[#64748B]">لم يعد هذا التقرير ساريًا. تواصل مع المهندس للحصول على النسخة المعتمدة.</p>
+            )}
             <button
               type="button"
               onClick={() => onSwitchMode('verify')}
@@ -427,7 +445,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
 
               {publicReport.summaryNote && (
                 <div className="mt-5 pt-5 border-t border-[#E2E8F0]">
-                  <div className="text-xs font-semibold text-[#0F172A] mb-1.5">الملخص الهندسي التنفيذي</div>
+                  <div className="text-xs font-semibold text-[#0F172A] mb-1.5">الملخص</div>
                   <p className="text-sm text-[#334155] leading-relaxed whitespace-pre-line">
                     {publicReport.summaryNote}
                   </p>
@@ -513,7 +531,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
               {groupedSections.map(([sectionTitle, sectionDefects]) => (
                 <section key={sectionTitle} className="space-y-3">
                   <div className="flex items-center justify-between border-b border-[#CBD5E1] pb-2">
-                    <h2 className="text-base font-display font-bold text-[#0F172A]">{sectionTitle}</h2>
+                    <h2 className="text-base font-display font-bold text-[#0F172A]">{sectionLabel(sectionTitle)}</h2>
                     <span className="text-xs font-mono text-[#64748B]">{sectionDefects.length} ملاحظة</span>
                   </div>
 
@@ -560,7 +578,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
                                 <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
                                 <span className="text-[#334155] font-medium">{fType}</span>
                                 <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
-                                <span className="text-[#475569]">{sec}</span>
+                                <span className="text-[#475569]">{sectionLabel(sec)}</span>
                                 {d.component && (
                                   <>
                                     <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
@@ -568,7 +586,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
                                   </>
                                 )}
                                 <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
-                                <span className="text-[#475569]">{defectLocationLabel(d)}</span>
+                                <span className="text-[#475569]">{reportLocationsLabel(d)}</span>
                                 {d.sbcCode && (
                                   <>
                                     <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
@@ -585,7 +603,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
 
                               {d.recommendation && (
                                 <div className="p-3.5 rounded-xl bg-[#F8F9FA] border border-[#E2E8F0]">
-                                  <div className="text-[11px] font-semibold text-[#0F5C4D] mb-1">توصية المعالجة الهندسية</div>
+                                  <div className="text-[11px] font-semibold text-[#0F5C4D] mb-1">التوصية</div>
                                   <p className="text-xs text-[#334155] leading-relaxed whitespace-pre-line">{d.recommendation}</p>
                                 </div>
                               )}
@@ -662,7 +680,7 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
                       فراغات فُحصت بدون ملاحظات
                     </h2>
                     <p className="text-xs text-[#64748B] mt-0.5">
-                      الفراغات التالية تمت معاينتها ميدانياً خلال جولة الفحص ولم يُرصد بها ملاحظات فنية وقت الزيارة.
+                      لم تظهر في هذه الفراغات ملاحظات وقت الزيارة.
                     </p>
                   </div>
                   <span className="text-xs font-mono font-semibold text-[#16A34A] tabular-nums shrink-0">

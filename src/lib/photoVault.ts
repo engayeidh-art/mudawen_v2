@@ -727,15 +727,10 @@ const PATCH_ACK_WAIT_MS = 5000;
 const ITEM_WAIT_MS = 30000;
 /** After this many failed photos in a row, automatic retries stop until the inspector presses sync. */
 const AUTO_STOP_AFTER_FAILURES = 2;
-const FLUSH_CONCURRENCY = 3;
 const AUTO_SYNC_INTERVAL_MS = 30000;
 
 const inFlightUploads = new Map<string, Promise<UploadPhotoResult>>();
 let autoSyncPausedAfterFailures = false;
-
-export function isAutoPhotoSyncPaused(): boolean {
-  return autoSyncPausedAfterFailures;
-}
 
 /** Resolves true if the promise settled (either way) within ms, false on timeout. Never rejects. */
 function settleWithin(p: Promise<unknown>, ms: number): Promise<boolean> {

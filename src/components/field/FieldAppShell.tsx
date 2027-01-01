@@ -68,6 +68,11 @@ import { OfflineIndicator, PWAInstallButton } from '../PWAControls';
 import { SiteFooter } from '../SiteFooter';
 import { FieldTourView } from './FieldTourView';
 import { FieldRevisitView } from './FieldRevisitView';
+import { reportStage } from '../../lib/reportStage';
+import { StageFilter, StageTabs } from '../StageTabs';
+
+// Loaded on demand: it brings the Excel/ZIP writers, which the tour itself never needs
+const PlatformEntryView = React.lazy(() => import('../PlatformEntryView').then((m) => ({ default: m.PlatformEntryView })));
 
 type FieldTab = 'visits' | 'sync' | 'account';
 
@@ -109,6 +114,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
   const [activeReportId, setActiveReportId] = useState<string | null>(null);
   const [revisitReportId, setRevisitReportId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [stageFilter, setStageFilter] = useState<StageFilter>('active');
 
   // High-contrast Daylight default + optional Basement Dark Mode
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -308,13 +314,13 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
       await refreshSyncQueue();
       const left = (await getPendingSyncQueue()).length;
       if (p.total === 0) {
-        onToast(writesSynced ? 'تم — كل شيء متزامن مع السيرفر' : 'فشل: الشبكة ضعيفة، البيانات ما وصلت السيرفر بعد');
+        onToast(writesSynced ? 'تم — كل شيء متزامن مع الخادم' : 'فشل: الشبكة ضعيفة، البيانات ما وصلت السيرفر بعد');
       } else if (left === 0) {
         onToast(`تم رفع ${p.synced} صورة بنجاح ✅`);
       } else if (p.synced > 0) {
-        onToast(`تم رفع ${p.synced} صورة، وفشل الباقي (${left}) — الشبكة ضعيفة، جرّب مرة ثانية`);
+        onToast(`تم رفع ${p.synced} صورة، وفشل الباقي (${left}) — الشبكة ضعيفة، حاول مرة أخرى`);
       } else {
-        onToast(`فشل الرفع — ${left} صورة ما زالت بالجهاز. تأكد من النت وجرّب مرة ثانية`);
+        onToast(`فشل الرفع — ${left} صورة ما زالت في الجهاز. تحقق من الاتصال وحاول مرة أخرى`);
       }
     } finally {
       setSyncingNow(false);
@@ -338,6 +344,31 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
     }
   }, [reports, onToast]);
 
+  // Findings come from the phone's own copy first, so this works offline.
+  const readReportDefects = useCallback(
+    async (reportId: string): Promise<DefectItem[]> => {
+      const defectsCol = collection(db, 'workspaces', workspace.id, 'reports', reportId, 'defects');
+      let snap = await getDocsFromCache(defectsCol).catch(() => null);
+      if ((!snap || snap.empty) && navigator.onLine) {
+        snap = await getDocs(defectsCol);
+      }
+      return (snap?.docs || [])
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<DefectItem, 'id'>) }) as DefectItem)
+        .sort((a, b) => (a.orderIndex || 0) - (b.orderIndex || 0));
+    },
+    [workspace.id]
+  );
+
+  // «تعبئة المنصة»: an issued report's notes under the inspection platform's own items
+  const [platformEntry, setPlatformEntry] = useState<{ report: InspectionReport; defects: DefectItem[] } | null>(null);
+  const openPlatformEntry = async (rep: InspectionReport) => {
+    try {
+      setPlatformEntry({ report: rep, defects: await readReportDefects(rep.id) });
+    } catch {
+      onToast('تعذر فتح ملاحظات التقرير. حاول مرة أخرى.');
+    }
+  };
+
   // Report data ZIP (photos folder per finding + Excel) for any report, draft or issued.
   // Works offline: findings come from the local Firestore cache and photos from the phone's vault.
   const handleExportReportZip = useCallback(
@@ -351,14 +382,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
       setReportZipBusyId(rep.id);
       setReportZipStage('جاري قراءة الملاحظات...');
       try {
-        const defectsCol = collection(db, 'workspaces', workspace.id, 'reports', rep.id, 'defects');
-        let snap = await getDocsFromCache(defectsCol).catch(() => null);
-        if ((!snap || snap.empty) && navigator.onLine) {
-          snap = await getDocs(defectsCol);
-        }
-        const defects = (snap?.docs || [])
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<DefectItem, 'id'>) }) as DefectItem)
-          .sort((a, b) => (a.orderIndex || 0) - (b.orderIndex || 0));
+        const defects = await readReportDefects(rep.id);
         const [{ buildReportDocument, normalizeInspectionReportMeta, resolveAllDocumentPhotos }, { exportPlatformZipBundle }] =
           await Promise.all([import('../../lib/reportDocumentBuilder'), import('../../lib/reportExporters')]);
         const docModel = buildReportDocument(
@@ -382,7 +406,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
         setReportZipStage('');
       }
     },
-    [reportZipBusyId, workspace.id, profile, onToast]
+    [reportZipBusyId, workspace.id, profile, onToast, readReportDefects]
   );
 
   // Keep retrying waiting photos every 30s / on reconnect / when the app comes back to the foreground
@@ -417,7 +441,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
     [reports, revisitReportId]
   );
 
-  const filteredReports = useMemo(() => {
+  const foundReports = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return reports;
     return reports.filter(
@@ -428,6 +452,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
         (r.clientName || '').toLowerCase().includes(q)
     );
   }, [reports, searchQuery]);
+  const filteredReports = foundReports.filter((r) => stageFilter === 'all' || reportStage(r) === stageFilter);
 
   const handleCreateVisit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -608,8 +633,14 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
               </button>
             </div>
 
+            <StageTabs reports={foundReports} value={stageFilter} onChange={setStageFilter} touch />
+
             {/* Visits List */}
-            {filteredReports.length === 0 ? (
+            {filteredReports.length === 0 && reports.length > 0 ? (
+              <p className="py-10 text-center text-sm text-[#64748B] dark:text-[#94A3B8]">
+                {searchQuery.trim() ? 'لا توجد نتائج هنا. جرّب تبويبًا آخر.' : 'لا توجد مشاريع هنا.'}
+              </p>
+            ) : filteredReports.length === 0 ? (
               <div className="bg-white dark:bg-[#131C24] border border-[#E2E8F0] dark:border-[#243240] rounded-2xl p-10 text-center space-y-3">
                 <ClipboardList className="w-10 h-10 text-[#94A3B8] mx-auto" />
                 <h2 className="text-base font-display font-bold">لا توجد زيارات ميدانية بعد</h2>
@@ -668,14 +699,14 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                         </div>
                       </button>
 
-                      <div className="pt-2 border-t border-[#E2E8F0] dark:border-[#243240] flex items-center justify-between gap-2 text-xs">
+                      <div className="pt-2 border-t border-[#E2E8F0] dark:border-[#243240] flex flex-wrap items-center justify-between gap-2 text-xs">
                         <div className="flex items-center gap-2 font-mono tabular-nums text-[#334155] dark:text-[#CBD5E1]">
                           <span>{rep.defectCount || 0} ملاحظة</span>
                           <span aria-hidden="true" className="text-[#CBD5E1] dark:text-[#334155]">·</span>
                           <span className="text-[#16A34A] dark:text-[#4ADE80]">{cleanCount} فراغ سليم</span>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex flex-wrap items-center gap-2">
                           {rep.creditConsumed && rep.verifyCode && (
                           <button
                             type="button"
@@ -691,6 +722,15 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                             )}
                             <span>{reportZipBusyId === rep.id ? reportZipStage || 'جاري التجهيز...' : 'ZIP'}</span>
                           </button>
+                          )}
+                          {rep.creditConsumed && (
+                            <button
+                              type="button"
+                              onClick={() => openPlatformEntry(rep)}
+                              className="px-2.5 py-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#243240] text-[#334155] dark:text-[#CBD5E1] text-[11px] font-bold"
+                            >
+                              تعبئة المنصة
+                            </button>
                           )}
                           {rep.creditConsumed && (
                             <button
@@ -740,7 +780,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                       {!isOnline
                         ? 'بدون إنترنت — السيرفر غير محدّث (محفوظ بالجهاز)'
                         : hasUnsyncedServer
-                          ? 'السيرفر غير محدّث بعد — جاري انتظار إتمام المزامنة'
+                          ? 'الخادم غير محدّث بعد — جاري انتظار إتمام المزامنة'
                           : 'السيرفر محدّث — جميع البيانات والصور متزامنة'}
                     </h2>
                     <p className="text-xs text-[#64748B] dark:text-[#94A3B8] mt-0.5">
@@ -797,7 +837,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                     <span>{exportingPendingZip ? 'جاري تجهيز الملف...' : 'تحميل الصور المعلّقة (ZIP)'}</span>
                   </button>
                   <p className="text-[11px] text-[#64748B] mt-1.5 leading-relaxed">
-                    نسخة احتياطية من الصور اللي ما انرفعت بعد — تشتغل بدون نت، والصور تبقى بالطابور وتنرفع لحالها.
+                    نسخة احتياطية من الصور التي لم تُرفع بعد. تعمل دون اتصال، وتبقى الصور في قائمة الانتظار وتُرفع تلقائياً.
                   </p>
                 </div>
                 {queueRows.map(({ item, previewUrl }) => (
@@ -1248,6 +1288,19 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
             </form>
           </div>
         </div>
+      )}
+
+      {platformEntry && (
+        <React.Suspense fallback={null}>
+          <PlatformEntryView
+            workspaceId={workspace.id}
+            profile={profile}
+            report={platformEntry.report}
+            defects={platformEntry.defects}
+            onClose={() => setPlatformEntry(null)}
+            onToast={onToast}
+          />
+        </React.Suspense>
       )}
 
       <OfflineIndicator positionedForMobile />

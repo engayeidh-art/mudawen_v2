@@ -1,3 +1,4 @@
+import { sectionLabel } from '../../data/notesLibraryV5';
 import React, { useMemo, useState } from 'react';
 import { Check, FolderOpen, ListChecks, X } from 'lucide-react';
 import { SECTION_COLORS, normalizeSection } from '../../data/notesLibraryV5';
@@ -137,7 +138,7 @@ export const FieldReuseNotes: React.FC<FieldReuseNotesProps> = ({
             }`}
           >
             {shown.length === 0 && (
-              <div className="text-[11px] text-center text-[#64748B] py-2">ما فيه نتيجة</div>
+              <div className="text-[11px] text-center text-[#64748B] py-2">لا توجد نتيجة</div>
             )}
             {shown.map((item) => {
               const sec = normalizeSection(item.finding.section);
@@ -163,7 +164,7 @@ export const FieldReuseNotes: React.FC<FieldReuseNotesProps> = ({
                     </span>
                     <span className="block text-[10px] mt-0.5 text-[#64748B] dark:text-[#94A3B8]">
                       <span className="font-bold" style={{ color: color.hex }}>
-                        {sec}
+                        {sectionLabel(sec)}
                       </span>
                       {item.component ? ` · ${item.component}` : ''}
                       {item.count > 1 ? ` · ×${item.count}` : ''}

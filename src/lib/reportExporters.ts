@@ -1,9 +1,11 @@
+import { sectionLabel } from '../data/notesLibraryV5';
 import { toJpeg } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { RESOLUTION_META } from '../data/sbcCatalog';
 import { defectLocations } from './defectLocations';
+import { getReportFontCss, loadReportFonts } from './reportFonts';
 import { BuiltReportDocument, sanitizeZipSegment } from './reportDocumentBuilder';
 
 async function waitForImagesInContainer(container: HTMLElement): Promise<void> {
@@ -43,6 +45,7 @@ export async function exportReportPagesToPdf(
   fileName: string,
   onProgress?: (currentPage: number, totalPages: number) => void
 ): Promise<void> {
+  const [fontEmbedCSS] = await Promise.all([getReportFontCss(), loadReportFonts()]);
   await waitForImagesInContainer(containerEl);
 
   const pageNodes = Array.from(containerEl.querySelectorAll<HTMLElement>('[data-pdf-page="true"]'));
@@ -58,24 +61,29 @@ export async function exportReportPagesToPdf(
   });
 
   const total = pageNodes.length;
+  const isSafari = /^((?!chrome|android|crios|fxios).)*safari/i.test(navigator.userAgent) || /iP(hone|ad|od)/.test(navigator.userAgent);
   for (let i = 0; i < total; i += 1) {
     if (onProgress) onProgress(i + 1, total);
     const node = pageNodes[i];
 
     // Temporarily ensure crisp rendering without scale transforms or drop shadows
-    const imgData = await toJpeg(node, {
+    const options = {
       width: 794,
       height: 1123,
       pixelRatio: 2,
       quality: 0.9,
       backgroundColor: '#FFFFFF',
       cacheBust: false,
+      fontEmbedCSS,
       style: {
         transform: 'none',
         boxShadow: 'none',
         margin: '0',
       },
-    });
+    };
+    // Safari draws the first copy before its fonts and photos are ready; the second one is complete
+    if (isSafari) await toJpeg(node, options);
+    const imgData = await toJpeg(node, options);
 
     if (i > 0) {
       pdf.addPage('a4', 'portrait');
@@ -87,7 +95,7 @@ export async function exportReportPagesToPdf(
   pdf.save(safeName);
 }
 
-function dataUrlToUint8Array(dataUrl: string): Uint8Array | null {
+export function dataUrlToUint8Array(dataUrl: string): Uint8Array | null {
   const parts = dataUrl.split(',');
   if (parts.length < 2) return null;
   try {
@@ -112,7 +120,7 @@ function sanitizeDefectFolderTitle(rawTitle: string): string {
   return cleaned || 'ملاحظة';
 }
 
-async function ensureJpegDataUrl(dataUrl: string): Promise<string> {
+export async function ensureJpegDataUrl(dataUrl: string): Promise<string> {
   if (dataUrl.startsWith('data:image/jpeg') || dataUrl.startsWith('data:image/jpg')) {
     return dataUrl;
   }
@@ -185,7 +193,7 @@ export async function exportPlatformZipBundle(
       الدور: [...new Set(defectLocations(item.defect).map((l) => l.floor))].join('، ') || item.floor,
       الفراغ: [...new Set(defectLocations(item.defect).map((l) => l.room))].join('، ') || item.room,
       المكوّن: item.component || '',
-      القسم: item.section,
+      القسم: sectionLabel(item.section),
       'نوع الإجراء': item.actionType,
       'نوع الملاحظة': item.findingType,
       العنوان: item.defect.title,
@@ -296,25 +304,32 @@ export async function exportPlatformZipBundle(
   const draftPart = docModel.meta.verifyCode ? '' : 'مسودة_';
   const fileName = `حزمة_مدون_${draftPart}${codePart}.zip`;
 
-  // Phones (iOS PWA / app shell) often ignore <a download> for blobs: prefer the share sheet.
-  const file = new File([blob], fileName, { type: 'application/zip' });
+  await deliverFiles([new File([blob], fileName, { type: 'application/zip' })]);
+}
+
+/** Saves files: the share sheet on phones (iOS PWA / app shell often ignore <a download> for blobs), a download elsewhere. */
+export async function deliverFiles(files: File[]): Promise<void> {
   const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean };
   const isTouch = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
-  if (isTouch && nav.share && nav.canShare && nav.canShare({ files: [file] })) {
+  if (isTouch && nav.share && nav.canShare && nav.canShare({ files })) {
     try {
-      await nav.share({ files: [file], title: fileName });
+      await nav.share({ files, title: files[0].name });
       return;
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
     }
   }
 
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  for (const file of files) {
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.name;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    // Browsers drop downloads fired in the same instant
+    if (files.length > 1) await new Promise((r) => setTimeout(r, 250));
+  }
 }

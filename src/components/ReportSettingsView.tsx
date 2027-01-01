@@ -1,16 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { Check, FileText, Lock, RotateCcw, Save, SlidersHorizontal } from 'lucide-react';
-import { NotesLibraryData, ReportTextDefaults, UserCustomization, UserProfile } from '../types/mudawwin';
+import { InspectionReport, NotesLibraryData, ReportTextDefaults, UserCustomization, UserProfile } from '../types/mudawwin';
 import { DEFAULT_REPORT_TEXT_DEFAULTS } from '../data/sbcCatalog';
 import { updateUnlockedProfileFields } from '../lib/mudawwinService';
 import { normalizeCustomization } from '../lib/customization';
 import { ClientProjectsSettings } from './ClientProjectsSettings';
+import { AiConnectSettings } from './AiConnectSettings';
+import { DeletedReports } from './DeletedReports';
 
 interface ReportSettingsViewProps {
   profile: UserProfile;
   onOpenIdentityModal: () => void;
   onToast: (msg: string) => void;
   notesLibrary?: NotesLibraryData;
+  deletedReports: InspectionReport[];
+  canDelete: boolean;
 }
 
 export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
@@ -18,6 +22,8 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
   onOpenIdentityModal,
   onToast,
   notesLibrary,
+  deletedReports,
+  canDelete,
 }) => {
   const [specialty, setSpecialty] = useState(profile.specialty || '');
   const [texts, setTexts] = useState<ReportTextDefaults>({
@@ -93,32 +99,32 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
     {
       key: 'newProjectsWithoutRooms',
       label: 'المشاريع الجديدة بدون غرف',
-      hint: 'كل دور يصير فراغاً واحداً وتُسجَّل الملاحظة على الدور مباشرة. تقدر تغيّرها لكل مشروع عند إنشائه، والمشاريع الحالية ما تتغير.',
+      hint: 'يصبح كل دور فراغاً واحداً وتُسجَّل الملاحظة على الدور مباشرة. يمكن تغييرها لكل مشروع عند إنشائه، ولا تتغير المشاريع الحالية.',
     },
     {
       key: 'showAllLibraryItems',
       label: 'إظهار كل البنود في كل المشاريع',
-      hint: 'كل البنود والمكونات والملاحظات تظهر بنفس هيكلها (مجمّعة حسب الفراغ) في كل غرفة، بدل ما تُخفى حسب نوع الغرفة. تشتغل تلقائياً في المشاريع بدون غرف.',
+      hint: 'كل البنود والمكونات والملاحظات تظهر بنفس هيكلها (مجمّعة حسب الفراغ) في كل غرفة، بدلاً من إخفائها حسب نوع الغرفة. تعمل تلقائياً في المشاريع بدون غرف.',
     },
     {
       key: 'nightTheme',
-      label: 'الثيم الليلي',
+      label: 'الوضع الداكن',
       hint: 'ألوان داكنة مريحة للعين في المكتب، والجوال يفتح على الوضع الداكن. التقرير المطبوع يبقى أبيض.',
     },
     {
       key: 'voiceNotes',
       label: 'الوضع الصوتي',
-      hint: 'بعد ما تحفظ الملاحظة في الجوال يطلع لك مسجّل: تسجيل، إعادة، حفظ. التسجيل ينحفظ مع الملاحظة وتسمعه في المكتب. تقدر تتخطاه.',
+      hint: 'بعد حفظ ملاحظة «أخرى» أو ملاحظة تكتبها بنفسك في الجوال يظهر مسجّل صوتي: تسجيل، إعادة، حفظ، ويمكن تخطيه. الملاحظات الجاهزة لا يظهر لها مسجّل. يُحفظ التسجيل مع الملاحظة ويمكن سماعه في المكتب.',
     },
     {
       key: 'bigButtons',
-      label: 'أزرار كبيرة (يد وحدة)',
+      label: 'أزرار كبيرة (استخدام بيد واحدة)',
       hint: 'خط أكبر وأزرار أعرض في الجوال، أسهل بإصبع واحد وتحت الشمس.',
     },
     {
       key: 'fullCoverage',
-      label: 'التغطية الكاملة (لا تطلع قبل ما تصوّر كل شي)',
-      hint: 'شاشة مستقلة في الجوال تبيّن لكل دور البنود اللي ما سجّلت لها ملاحظة: «باقي تصوّر فتحة الصيانة». تصوّرها سليمة أو تعلّمها «غير موجود»، وينبّهك قبل ما تطلع من الفحص لو باقي شي.',
+      label: 'التغطية الكاملة (تصوير جميع البنود قبل المغادرة)',
+      hint: 'شاشة مستقلة في الجوال تعرض لكل دور البنود التي لم تُسجّل لها ملاحظة، مثل «متبقٍ: فتحة الصيانة». يمكن تصويرها كسليمة أو تعليمها «غير موجود»، ويظهر تنبيه قبل إنهاء الفحص إن بقي بند.',
     },
   ];
 
@@ -161,6 +167,8 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
           طلب تعديل الهوية
         </button>
       </div>
+
+      <AiConnectSettings onToast={onToast} />
 
       {/* Customization (تخصيص) */}
       <div className="bg-white border border-[#E2E8F0] rounded-2xl p-6 space-y-4">
@@ -355,6 +363,8 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
           </button>
         </div>
       </form>
+
+      <DeletedReports reports={deletedReports} canEdit={canDelete} onToast={onToast} />
     </div>
   );
 };

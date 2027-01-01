@@ -52,6 +52,9 @@ export interface LibraryFindingItem {
   reference?: string;
   /** Comes from the linked client project's file, not from the built-in library (never stored). */
   fromProject?: boolean;
+  /** Field notes only (never stored): the fixture it is about, and the kinds of room it suits. */
+  part?: string;
+  where?: string[];
 }
 
 export interface LibraryComponentEntry {
@@ -220,6 +223,16 @@ export interface EngineerSnapshot {
   officeName?: string;
 }
 
+/** Where the engineer keeps a project: open work, set aside, or finished. Separate from being issued. */
+export type ReportStage = 'active' | 'draft' | 'done';
+
+/** Where the engineer is in entering the report on the inspection platform, kept with the report. */
+export interface PlatformEntryState {
+  kind?: 'basic' | 'detailed';
+  done?: string[]; // "basic:a1"
+  moved?: Record<string, string>; // "basic:<defectId>" → item id
+}
+
 export interface InspectionReport {
   id: string;
   workspaceId: string;
@@ -251,6 +264,7 @@ export interface InspectionReport {
   floorOrder?: string[]; // Engineer's own order of floors (field «ترتيب»); the report follows it
   roomOrder?: string[]; // Engineer's own order of rooms, stored as "floor::room"
   roomSpaceTypes?: Record<string, SpaceType>; // Stored as "floor::room" -> SpaceType
+  roomOptions?: Record<string, RoomOptions>; // Stored as "floor::room": what the room holds, chosen when it is added
   inspectedCleanRooms?: string[]; // Stored as "floor::room" for rooms inspected with no defects
   summaryNote?: string;
   reviewerNote?: string;
@@ -265,9 +279,29 @@ export interface InspectionReport {
   engineerSnapshot?: EngineerSnapshot;
   reportTextDefaults?: ReportTextDefaults;
   followUpVisits?: FollowUpVisit[];
+  platformEntry?: PlatformEntryState; // «تعبئة المنصة»: form, finished items, notes moved by hand
   photoTrash?: PhotoTrashEntry[];
+  aiReview?: AiReview | null; // The connected AI assistant left the report ready, with what it wants confirmed
+  stage?: ReportStage;
+  trashedAt?: string; // In «المشاريع المحذوفة» since this time
+  withdrawnAt?: string; // Issued, then withdrawn: the client's link and code are closed
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
+}
+
+/** Hand-over from the connected AI assistant (worker/aiTools.ts), shown above the notes until dismissed. */
+export interface AiReview {
+  at: string;
+  by: string;
+  summary: string;
+  questions: { noteId?: string; text: string }[];
+}
+
+/** What a room holds, so the guide asks only about what is there. */
+export interface RoomOptions {
+  panel?: boolean; // The electrical panel is in this room
+  walls?: 'tile' | 'paint' | 'mixed'; // Bathroom, kitchen and laundry walls
+  cabinets?: boolean; // Cabinets or wardrobes are installed
 }
 
 export type AnnotationShapeType = 'arrow' | 'circle' | 'rect' | 'pin' | 'text';
@@ -347,6 +381,8 @@ export interface DefectItem {
   approved?: boolean;
   approvedAt?: string;
   isCustom?: boolean;
+  aiEditedAt?: string; // Last written by the connected AI assistant; shown until the engineer approves the note
+  fromTour?: boolean; // Saved during the tour under a ready name: joins the others of that name by itself
   orderIndex: number;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;

@@ -1,3 +1,4 @@
+import { sectionLabel } from '../../data/notesLibraryV5';
 import React, { useMemo, useRef, useState } from 'react';
 import { Camera, Check, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import {
@@ -505,7 +506,7 @@ export const FieldQuickDefectSheet: React.FC<FieldQuickDefectSheetProps> = ({
                         : 'text-[#475569] dark:text-[#94A3B8]'
                     }`}
                   >
-                    {s}
+                    {sectionLabel(s)}
                   </button>
                 ))}
               </div>

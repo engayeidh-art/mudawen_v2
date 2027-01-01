@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Camera,
   Check,
-  ChevronDown,
   ClipboardList,
   Flashlight,
   FlashlightOff,
@@ -13,6 +12,7 @@ import {
   SwitchCamera,
   Trash2,
   X,
+  ListChecks,
 } from 'lucide-react';
 import {
   LibraryFindingItem,
@@ -33,6 +33,7 @@ import {
 } from '../../lib/photoVault';
 import { MAX_DEFECT_PHOTOS } from '../../lib/mudawwinService';
 import { AnnotatedImage } from '../AnnotatedImage';
+import { FieldGuide, FieldGuideBar } from './FieldGuideBar';
 import { FieldCameraQuickAddOverlay } from './FieldCameraQuickAddOverlay';
 import { ReuseNote } from '../../lib/clientProjects';
 
@@ -51,6 +52,7 @@ export interface CameraQuickAddConfig {
   /** Show the whole library grouped by space type (projects without rooms / account switch). */
   showAllSpaces?: boolean;
   notesLibrary: NotesLibraryData;
+  searchLibrary?: NotesLibraryData;
   customPhrasebook: PhrasebookTemplate[];
   selectedSection: PickerTab;
   selectedComponent: string;
@@ -60,6 +62,8 @@ export interface CameraQuickAddConfig {
   undoToast: { defectId: string; title: string } | null;
   onSelectFloor: (floor: string) => void;
   onSelectRoom: (room: string) => void;
+  /** Opens the room sheet over the camera. */
+  onAddRoom?: () => void;
   onChangeSection: (section: PickerTab) => void;
   onChangeComponent: (component: string) => void;
   onSavePreset: (
@@ -83,6 +87,8 @@ export interface CameraQuickAddConfig {
   recordedNotes?: ReuseNote[];
   pastNotes?: ReuseNote[];
   pastLabel?: string;
+  /** Guided walk: one item at a time inside the room. */
+  guide?: FieldGuide;
 }
 
 interface ContinuousCameraViewProps {
@@ -145,7 +151,23 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
   // Quick-Add overlay state (opens ONLY when tapping «تم (N)», never after capturing!)
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [savingQuickAdd, setSavingQuickAdd] = useState(false);
-  const [locationPickerOpen, setLocationPickerOpen] = useState(false);
+  const topBarRef = useRef<HTMLDivElement | null>(null);
+  const [topBarHeight, setTopBarHeight] = useState(0);
+  useEffect(() => {
+    const el = topBarRef.current;
+    if (!el) return;
+    const read = () => setTopBarHeight(el.offsetHeight);
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // The floor and the room at hand are always in sight in their rows
+  useEffect(() => {
+    topBarRef.current
+      ?.querySelectorAll('[aria-current="true"]')
+      .forEach((b) => b.scrollIntoView({ block: 'nearest', inline: 'center' }));
+  }, [floor, room]);
 
   // Room/Floor switch confirmation when draft strip has unsaved photos
   const [pendingSwitch, setPendingSwitch] = useState<{
@@ -965,9 +987,10 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
       {/* Clean Minimal Single-Row Top Bar + Collapsible Floor/Room Switcher */}
       <div
         data-camera-control="true"
+        ref={topBarRef}
         className="relative shrink-0 pt-safe bg-[#090D12]/95 border-b border-white/10 z-30"
       >
-        <div className={`px-3 ${isCameraFirst && quickAdd ? 'h-[60px]' : 'h-[48px]'} flex items-center justify-between gap-2`}>
+        <div className="px-3 h-[48px] flex items-center justify-between gap-2">
           {isCameraFirst && quickAdd ? (
             <button
               type="button"
@@ -977,6 +1000,12 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
             >
               <ClipboardList className="w-4 h-4 text-[#34D399]" />
               <span className="font-mono text-xs tabular-nums">{quickAdd.totalDefectsCount}</span>
+              {isServerUnsynced && (
+                <span
+                  className="w-2 h-2 rounded-full bg-[#F59E0B] shrink-0"
+                  title="محفوظ في الجهاز ولم يُرفع بعد"
+                />
+              )}
             </button>
           ) : (
             <button
@@ -989,34 +1018,26 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
             </button>
           )}
 
-          {/* Center Clean Location Pill (tappable to expand Floor & Room selector) */}
+          {/* Floors: always here, one tap to switch */}
           {isCameraFirst && quickAdd ? (
-            <button
-              type="button"
-              onClick={() => setLocationPickerOpen((v) => !v)}
-              className="min-w-0 max-w-[62%] min-h-[48px] px-4 rounded-2xl bg-white/10 hover:bg-white/15 border border-white/20 text-white flex items-center justify-center gap-2 active:scale-[0.98] transition-all"
-              aria-label="تغيير الدور أو الغرفة"
-            >
-              {isServerUnsynced && (
-                <span
-                  className="w-2 h-2 rounded-full bg-[#F59E0B] shrink-0"
-                  title="محفوظ بالجهاز — السيرفر غير محدّث"
-                />
-              )}
-              {floor === room ? (
-                <span className="text-base font-bold truncate leading-tight">{floor}</span>
-              ) : (
-                <span className="min-w-0 flex flex-col items-center leading-tight">
-                  <span className="text-[12px] font-semibold text-white/80 truncate max-w-full">{floor}</span>
-                  <span className="text-base font-bold truncate max-w-full">{room}</span>
-                </span>
-              )}
-              <ChevronDown
-                className={`w-3.5 h-3.5 text-white/75 shrink-0 transition-transform ${
-                  locationPickerOpen ? 'rotate-180' : ''
-                }`}
-              />
-            </button>
+            <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="الدور">
+              {quickAdd.floorRoomTree.map((group) => {
+                const isActive = group.floor === floor;
+                return (
+                  <button
+                    key={group.floor}
+                    type="button"
+                    aria-current={isActive ? 'true' : undefined}
+                    onClick={() => !isActive && handleRequestSwitchFloor(group.floor)}
+                    className={`h-9 px-3 rounded-xl text-[13px] font-bold whitespace-nowrap shrink-0 ${
+                      isActive ? 'bg-[#0F5C4D] text-white' : 'bg-white/10 text-white/85'
+                    }`}
+                  >
+                    {group.floor}
+                  </button>
+                );
+              })}
+            </div>
           ) : (
             <div className="min-w-0 text-center text-white flex-1">
               <div className="text-xs font-bold truncate flex items-center justify-center gap-1.5">
@@ -1070,70 +1091,38 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
           </div>
         </div>
 
-        {/* Expandable Floor & Room Quick-Switch Panel (only shown when tapping the center location pill) */}
-        {isCameraFirst && quickAdd && locationPickerOpen && (
-          <div className="absolute inset-x-0 top-full bg-[#090D12]/96 backdrop-blur-md border-b border-white/15 px-3 py-2.5 space-y-2 shadow-2xl">
-            <div className="space-y-1">
-              <div className="text-[10px] font-semibold text-white/55 px-0.5">الدور</div>
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {quickAdd.floorRoomTree.map((group) => {
-                  const isActive = group.floor === floor;
-                  const cnt = quickAdd.floorDefectCounts[group.floor] || 0;
-                  return (
-                    <button
-                      key={group.floor}
-                      type="button"
-                      onClick={() => {
-                        handleRequestSwitchFloor(group.floor);
-                        if (group.isSingleSpace) setLocationPickerOpen(false);
-                      }}
-                      className={`h-8 px-3 rounded-xl text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1 ${
-                        isActive
-                          ? 'bg-[#0F5C4D] text-white border border-[#34D399]/50'
-                          : 'bg-white/10 text-white/85 border border-white/10'
-                      }`}
-                    >
-                      <span>{group.floor}</span>
-                      {cnt > 0 && (
-                        <span className="font-mono text-[10px] opacity-80">({cnt})</span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {activeFloorObj && !activeFloorObj.isSingleSpace && (
-              <div className="space-y-1">
-                <div className="text-[10px] font-semibold text-white/55 px-0.5">الغرفة / الفراغ</div>
-                <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
-                  {activeFloorObj.rooms.map((rm) => {
-                    const isActive = rm === room;
-                    const cnt = quickAdd.roomDefectCounts[`${floor}::${rm}`] || 0;
-                    return (
-                      <button
-                        key={rm}
-                        type="button"
-                        onClick={() => {
-                          handleRequestSwitchRoom(rm);
-                          setLocationPickerOpen(false);
-                        }}
-                        className={`h-8 px-3 rounded-xl text-[11px] font-semibold whitespace-nowrap transition-colors flex items-center gap-1 ${
-                          isActive
-                            ? 'bg-white text-[#0F172A]'
-                            : 'bg-white/10 text-white/85 border border-white/10'
-                        }`}
-                      >
-                        <span>{rm}</span>
-                        {cnt > 0 && (
-                          <span className="font-mono text-[10px] opacity-75">({cnt})</span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+        {/* Rooms of the floor: always here too */}
+        {isCameraFirst && quickAdd && activeFloorObj && !activeFloorObj.isSingleSpace && (
+          <div className="px-3 pb-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar" role="group" aria-label="الغرفة">
+            {quickAdd.onAddRoom && (
+              <button
+                type="button"
+                // Shots without a note yet belong to the current room: their note comes first
+                disabled={photos.length > 0}
+                onClick={quickAdd.onAddRoom}
+                className="sticky right-0 z-10 h-10 px-3.5 rounded-xl border border-dashed border-[#4ADE80]/70 bg-[#0B1117] text-[#4ADE80] text-sm font-bold whitespace-nowrap shrink-0 disabled:opacity-40"
+              >
+                + غرفة
+              </button>
             )}
+            {activeFloorObj.rooms.map((rm) => {
+              const isActive = rm === room;
+              const cnt = quickAdd.roomDefectCounts[`${floor}::${rm}`] || 0;
+              return (
+                <button
+                  key={rm}
+                  type="button"
+                  aria-current={isActive ? 'true' : undefined}
+                  onClick={() => !isActive && handleRequestSwitchRoom(rm)}
+                  className={`h-10 px-3.5 rounded-xl text-sm font-bold whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+                    isActive ? 'bg-white text-[#0F172A]' : 'bg-white/10 text-white/85'
+                  }`}
+                >
+                  <span>{rm}</span>
+                  {cnt > 0 && <span className="text-xs tabular-nums opacity-70">{cnt}</span>}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
@@ -1255,10 +1244,10 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
                       disabled={reusingPhotos}
                       onClick={() => void handleReuseLastPhotos()}
                       className="h-6 px-2 rounded-lg bg-[#0F5C4D] text-white text-[10.5px] font-semibold flex items-center gap-1 shrink-0 disabled:opacity-60"
-                      title="سجّل ملاحظة ثانية على نفس الصورة"
+                      title="تسجيل ملاحظة أخرى على الصورة نفسها"
                     >
                       <Plus className="w-3 h-3" />
-                      <span>{reusingPhotos ? '...' : 'ملاحظة ثانية لنفس الصورة'}</span>
+                      <span>{reusingPhotos ? '...' : 'ملاحظة أخرى للصورة'}</span>
                     </button>
                   )}
                   <button
@@ -1354,11 +1343,28 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
           className="shrink-0 bg-[#090D12] border-t border-white/10 px-5 pt-3 pb-safe-3"
         >
           {/* One tap = done for this discipline: saves the shots and opens that section's items & notes */}
-          {isCameraFirst && quickAdd && (
+          {isCameraFirst && quickAdd?.guide?.on && (
+            <FieldGuideBar
+              guide={quickAdd.guide}
+              pendingShots={photos.length}
+              onPickNote={() => setQuickAddOpen(true)}
+            />
+          )}
+          {isCameraFirst && quickAdd?.guide && !quickAdd.guide.on && (
+            <button
+              type="button"
+              onClick={() => quickAdd.guide!.onToggle(true)}
+              className="w-full max-w-lg mx-auto mb-2.5 min-h-[44px] rounded-2xl border border-[#4ADE80]/50 text-[#4ADE80] text-sm font-bold flex items-center justify-center gap-2"
+            >
+              <ListChecks className="w-4 h-4" />
+              <span>مود التوجيه: عنصر عنصر</span>
+            </button>
+          )}
+          {isCameraFirst && quickAdd && !quickAdd.guide?.on && (
             <div className="max-w-lg mx-auto grid grid-cols-4 gap-2 mb-3">
               {(
                 [
-                  { label: 'مدني', section: 'تشطيبات' },
+                  { label: 'معماري', section: 'تشطيبات' },
                   { label: 'كهرباء', section: 'كهرباء' },
                   { label: 'سباكة', section: 'سباكة' },
                   { label: 'أخرى', section: 'أخرى' },
@@ -1411,7 +1417,7 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
                   className="min-w-[88px] min-h-[48px] px-3.5 rounded-2xl bg-[#0F5C4D] text-white text-xs font-bold flex items-center justify-center gap-1.5 active:scale-95 transition-transform whitespace-nowrap shadow-md"
                 >
                   <Check className="w-4 h-4 shrink-0" />
-                  <span>تم ({photos.length})</span>
+                  <span>{quickAdd?.guide?.on ? 'الملاحظة' : 'تم'} ({photos.length})</span>
                 </button>
               ) : (
                 <div className="min-w-[88px] min-h-[48px]" aria-hidden="true" />
@@ -1588,7 +1594,10 @@ export const ContinuousCameraView: React.FC<ContinuousCameraViewProps> = ({
           recordedNotes={quickAdd.recordedNotes}
           pastNotes={quickAdd.pastNotes}
           pastLabel={quickAdd.pastLabel}
+          topBar={topBarHeight}
+          guideStep={quickAdd.guide?.on ? quickAdd.guide.steps[quickAdd.guide.at] : undefined}
           notesLibrary={quickAdd.notesLibrary}
+          searchLibrary={quickAdd.searchLibrary}
           customPhrasebook={quickAdd.customPhrasebook}
           photos={photos}
           selectedSection={quickAdd.selectedSection}

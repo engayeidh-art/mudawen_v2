@@ -1,67 +1,13 @@
 import {
-  ActionType,
-  DefectSeverity,
   FindingType,
   FollowUpItemStatus,
-  InspectionCategoryId,
-  PhrasebookTemplate,
   PlatformBillingSettings,
   ReportStatus,
   ReportTextDefaults,
   ResolutionStatus,
-  SectionName,
   SubscriptionPlan,
 } from '../types/mudawwin';
-import {
-  ACTION_TYPE_META,
-  DEFAULT_FLOOR_ROOMS_V5,
-  DEFAULT_NOTES_LIBRARY_V5,
-  SECTIONS,
-  SECTION_META,
-  flattenLibraryToTemplates,
-  normalizeSection,
-} from './notesLibraryV5';
-
-export interface SectionDescriptor {
-  id: SectionName;
-  code: string;
-  name: string;
-  shortName: string;
-  shortcut: string;
-}
-
-// The 4 canonical engineering sections
-export const INSPECTION_CATEGORIES: SectionDescriptor[] = [
-  { id: 'إنشاء', code: 'STR', name: 'إنشاء', shortName: 'إنشاء', shortcut: '1' },
-  { id: 'تشطيبات', code: 'ARC', name: 'تشطيبات', shortName: 'تشطيبات', shortcut: '2' },
-  { id: 'كهرباء', code: 'ELC', name: 'كهرباء', shortName: 'كهرباء', shortcut: '3' },
-  { id: 'سباكة', code: 'MEP', name: 'سباكة', shortName: 'سباكة', shortcut: '4' },
-];
-
-// Supports looking up canonical 4 sections, previous 4-section labels, AND legacy 7-axis keys seamlessly
-export const CATEGORY_MAP: Record<InspectionCategoryId, SectionDescriptor> = {
-  إنشاء: INSPECTION_CATEGORIES[0],
-  تشطيبات: INSPECTION_CATEGORIES[1],
-  كهرباء: INSPECTION_CATEGORIES[2],
-  سباكة: INSPECTION_CATEGORIES[3],
-  'الإنشاء والعزل': INSPECTION_CATEGORIES[0],
-  'معماري / تشطيبات': INSPECTION_CATEGORIES[1],
-  'الكهرباء والسلامة': INSPECTION_CATEGORIES[2],
-  'السباكة والتكييف': INSPECTION_CATEGORIES[3],
-  // Legacy 7-axis automatic mapping
-  structural: INSPECTION_CATEGORIES[0],
-  envelope: INSPECTION_CATEGORIES[0],
-  finishes: INSPECTION_CATEGORIES[1],
-  stairs_roof: INSPECTION_CATEGORIES[1],
-  electrical: INSPECTION_CATEGORIES[2],
-  plumbing: INSPECTION_CATEGORIES[3],
-  hvac: INSPECTION_CATEGORIES[3],
-};
-
-export function getSectionDescriptor(categoryOrSection?: string): SectionDescriptor {
-  const sec = normalizeSection(categoryOrSection);
-  return CATEGORY_MAP[sec] || INSPECTION_CATEGORIES[1];
-}
+import { DEFAULT_FLOOR_ROOMS_V5 } from './notesLibraryV5';
 
 // Default villa floors (5 standard levels, NO basement by default)
 export const DEFAULT_FLOOR_ROOMS = DEFAULT_FLOOR_ROOMS_V5;
@@ -69,34 +15,6 @@ export const DEFAULT_FLOOR_ROOMS = DEFAULT_FLOOR_ROOMS_V5;
 export const PROPERTY_TYPES = ['فيلا سكنية', 'دوبلكس', 'شقة سكنية', 'دور مستقل', 'عمارة سكنية'];
 
 export const SAUDI_CITIES = ['الرياض', 'جدة', 'الدمام', 'الخبر', 'مكة المكرمة', 'المدينة المنورة', 'أبها', 'بريدة', 'الأحساء', 'الطائف', 'تبوك', 'حائل'];
-
-// Mapped to the 3 Action Types (طارئ / لازم / تكميلي) so any legacy reference to SEVERITY_META shows updated labels & colors
-export const SEVERITY_META: Record<
-  DefectSeverity,
-  { label: ActionType; textClass: string; borderClass: string; bgClass: string; hex: string }
-> = {
-  critical: {
-    label: 'طارئ',
-    textClass: ACTION_TYPE_META['طارئ'].textClass,
-    borderClass: ACTION_TYPE_META['طارئ'].borderClass,
-    bgClass: ACTION_TYPE_META['طارئ'].bgClass,
-    hex: ACTION_TYPE_META['طارئ'].hex,
-  },
-  medium: {
-    label: 'لازم',
-    textClass: ACTION_TYPE_META['لازم'].textClass,
-    borderClass: ACTION_TYPE_META['لازم'].borderClass,
-    bgClass: ACTION_TYPE_META['لازم'].bgClass,
-    hex: ACTION_TYPE_META['لازم'].hex,
-  },
-  note: {
-    label: 'تكميلي',
-    textClass: ACTION_TYPE_META['تكميلي'].textClass,
-    borderClass: ACTION_TYPE_META['تكميلي'].borderClass,
-    bgClass: ACTION_TYPE_META['تكميلي'].bgClass,
-    hex: ACTION_TYPE_META['تكميلي'].hex,
-  },
-};
 
 export const RESOLUTION_META: Record<ResolutionStatus, { label: string; textClass: string }> = {
   open: { label: 'مفتوح', textClass: 'text-[#DC2626]' },
@@ -106,17 +24,12 @@ export const RESOLUTION_META: Record<ResolutionStatus, { label: string; textClas
 };
 
 export const REPORT_STATUS_META: Record<ReportStatus, { label: string; textClass: string }> = {
-  draft: { label: 'مسودة', textClass: 'text-[#475569]' },
-  in_review: { label: 'مسودة', textClass: 'text-[#475569]' },
-  changes_requested: { label: 'مسودة', textClass: 'text-[#475569]' },
-  approved: { label: 'مسودة', textClass: 'text-[#475569]' },
+  draft: { label: 'لم يصدر', textClass: 'text-[#475569]' },
+  in_review: { label: 'لم يصدر', textClass: 'text-[#475569]' },
+  changes_requested: { label: 'لم يصدر', textClass: 'text-[#475569]' },
+  approved: { label: 'لم يصدر', textClass: 'text-[#475569]' },
   published: { label: 'صادر للعميل', textClass: 'text-[#16A34A]' },
 };
-
-// Default built-in phrasebook flattened from v5 notes library
-export const BUILTIN_SBC_PHRASEBOOK: PhrasebookTemplate[] = flattenLibraryToTemplates(DEFAULT_NOTES_LIBRARY_V5);
-
-export { SECTIONS, SECTION_META };
 
 export const DEFAULT_PLANS_SEED: Omit<SubscriptionPlan, 'updatedAt'>[] = [
   {
@@ -168,13 +81,15 @@ export const DEFAULT_BILLING_SETTINGS: Omit<PlatformBillingSettings, 'updatedAt'
 export const DEFAULT_REPORT_TEXT_DEFAULTS: ReportTextDefaults = {
   defaultTitle: 'تقرير فحص فني شامل',
   introduction:
-    'تم إعداد هذا التقرير بناءً على الفحص البصري والميداني الظاهري لعناصر العقار وقت الزيارة، بهدف توثيق الملاحظات الفنية وتصنيف أولويتها وتقديم توصيات المعالجة المناسبة وفق الممارسات الهندسية المعتمدة.',
-  closingNote:
-    'تم إعداد هذا التقرير بأمانة ومهنية هندسية وفق ما تمت معاينته فعلياً في الموقع بتاريخ الفحص، ونوصي بمعالجة الملاحظات الطارئة واللازمة قبل الاستلام النهائي.',
+    'يوثق هذا التقرير ملاحظات الفحص الميداني بالصور، ويصنفها حسب الأولوية، مع توصية لمعالجة كل منها.',
+  closingNote: 'نوصي بمعالجة الملاحظات الطارئة فورًا، ثم اللازمة، وإعادة الفحص بعد الإصلاح.',
   termsAndScope: [
-    'يقتصر هذا التقرير على الفحص البصري والظاهري للعناصر المتاحة وقت الزيارة الميدانية، ولا يشمل الفحوصات الإتلافية أو الاختبارات المخبرية للتربة أو الخرسانة أو التمديدات المخفية خلف الجدران والأسقف ما لم يُذكر خلاف ذلك صراحة.',
-    'تُعد التوصيات الواردة في التقرير مرشداً فنياً للمعالجة، ويتحمل المقاول المنفذ مسؤولية تنفيذ الإصلاحات وفق الأصول الفنية واشتراطات كود البناء السعودي.',
-    'البيانات والصور الموثقة في هذا التقرير تعكس الحالة الفعلية للعقار في تاريخ الزيارة الميدانية فقط، ويحق للعميل التحقق من صحة وسلامة التقرير عبر رمز الاستجابة السريعة (QR) المرفق.',
+    'يشمل الفحص العناصر الظاهرة والمتاحة وقت الزيارة، ولا يشمل ما خلف الجدران والأسقف ولا الاختبارات الإتلافية والمخبرية.',
+    'تعكس النتائج حالة العقار في تاريخ الزيارة فقط.',
+    'التوصيات إرشادية، وتنفيذ الإصلاحات مسؤولية المقاول وفق كود البناء السعودي.',
+    'لا يُعد التقرير ضمانًا للعقار ولا شهادة استلام، ولا يغني عن الفحوصات المتخصصة، ولا يتحمل المهندس الفاحص مسؤولية العيوب المخفية أو التي تظهر بعد تاريخ الفحص.',
+    'التقرير خاص بالعميل، ولا يحق لغيره الاعتماد عليه دون موافقة المهندس الفاحص.',
+    'تُقدم ملاحظات العميل على التقرير خلال 7 أيام من استلامه.',
   ].join('\n'),
 };
 

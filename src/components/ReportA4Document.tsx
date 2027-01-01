@@ -1,12 +1,15 @@
+import { publicUrl } from '../lib/publicUrl';
+import { sectionLabel } from '../data/notesLibraryV5';
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { formatLocationLabel } from '../lib/defectLocations';
+import { defectLocations, formatLocationLabel, hasNamedPlaces } from '../lib/defectLocations';
 import { ActionType, FollowUpItemStatus } from '../types/mudawwin';
 import { DEFAULT_REPORT_TEXT_DEFAULTS } from '../data/sbcCatalog';
 import {
   BuiltReportDocument,
   ContentsRow,
   NumberedDefect,
+  NumberedPhoto,
   PhotoAppendixItem,
 } from '../lib/reportDocumentBuilder';
 
@@ -138,10 +141,10 @@ const PageFrame: React.FC<{
     >
       {!isCover && (
         <header className="h-[52px] px-[40px] border-b border-[#E2E8F0] flex items-center justify-between gap-3 shrink-0 bg-[#FFFFFF]">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1 whitespace-nowrap">
             <span className="text-[11px] font-bold tracking-wide text-[#0F5C4D] shrink-0">مدوّن</span>
             <span className="text-[#CBD5E1] shrink-0">|</span>
-            <span className={`font-semibold text-[#334155] break-words ${headerSizeClass}`}>
+            <span className={`min-w-0 flex-1 truncate pb-[3px] -mb-[3px] font-semibold text-[#334155] ${headerSizeClass}`}>
               {resolvedHeaderText}
             </span>
           </div>
@@ -173,6 +176,182 @@ const FOLLOWUP_BADGE_COLORS: Record<FollowUpItemStatus, { bg: string; border: st
   not_done: { bg: '#FEE2E2', border: '#DC2626', text: '#B91C1C' },
 };
 
+/** A photo that fills its frame. Landscape and marked-up photos are shown whole so nothing is cut off. */
+const FramedPhoto: React.FC<{
+  photo: NumberedPhoto;
+  src: string;
+  label: string;
+  className: string;
+  small?: boolean;
+}> = ({ photo, src, label, className, small }) => {
+  const [whole, setWhole] = useState(false);
+  const marked = Boolean(photo.annotations?.length);
+  return (
+    <div className={`relative rounded-[8px] overflow-hidden border border-[#CBD5E1] bg-[#F1F3F5] ${className}`}>
+      <img
+        src={src}
+        alt={`صورة ${photo.code}`}
+        onLoad={(e) => setWhole(e.currentTarget.naturalWidth > e.currentTarget.naturalHeight)}
+        className={`w-full h-full block ${whole || marked ? 'object-contain' : 'object-cover'}`}
+      />
+      <div className="absolute bottom-0 inset-x-0 px-[7px] py-[3px] bg-[#0F172A]/85 text-[#FFFFFF] flex items-center justify-between gap-[6px]">
+        <span className={`min-w-0 font-semibold leading-[1.35] ${small ? 'text-[8.5px] line-clamp-2' : 'text-[9.5px]'}`}>
+          {label}
+        </span>
+        <span dir="ltr" className={`shrink-0 font-mono font-bold ${small ? 'text-[9px]' : 'text-[10px]'}`}>
+          {photo.code}
+        </span>
+      </div>
+    </div>
+  );
+};
+
+/** Finding card of the first report: one-line header, text with no gap, a large photo and up to three beside it. */
+const FindingCard: React.FC<{
+  item: NumberedDefect;
+  photoDataMap: Map<string, string>;
+  appendixPages?: [number, number];
+}> = ({ item, photoDataMap, appendixPages }) => {
+  const colors = ACTION_COLORS[item.actionType];
+  const mainSrc = item.mainPhoto ? photoDataMap.get(item.mainPhoto.id) || '' : '';
+  const others = item.inlineRowPhotos
+    .map((ph) => ({ ph, src: photoDataMap.get(ph.id) || '' }))
+    .filter((p) => Boolean(p.src));
+  const rest = item.overflowPhotos;
+  const description = (item.defect.description || '').trim();
+  const recommendation =
+    (item.defect.recommendation || '').trim();
+  const long = description.length + recommendation.length > 380;
+  const places = defectLocations(item.defect).length;
+  const named = hasNamedPlaces(item.defect);
+
+  return (
+    <article className="h-[480px] border border-[#CBD5E1] rounded-[10px] bg-[#FFFFFF] px-[16px] py-[14px] flex flex-col overflow-hidden">
+      <div className="flex items-center gap-[10px] pb-[9px] border-b border-[#E2E8F0] shrink-0">
+        <div
+          className="w-[30px] h-[30px] rounded-[7px] flex items-center justify-center font-mono font-bold text-[13px] tabular-nums shrink-0"
+          style={{ border: `2px solid ${colors.border}`, color: colors.text, backgroundColor: colors.softBg }}
+        >
+          {item.defectNumber}
+        </div>
+        <h3
+          className={`flex-1 min-w-0 font-bold text-[#0F172A] leading-[1.45] line-clamp-2 pb-[5px] -mb-[5px] ${
+            item.defect.title.length > 48 ? 'text-[12px]' : 'text-[14px]'
+          }`}
+        >
+          {item.defect.title}
+        </h3>
+        <span className="text-[11px] text-[#475569] truncate max-w-[270px] shrink-0">
+          {named ? (places === 2 ? 'مكانان' : `${places} أماكن`) : item.locationLabel}
+          {item.component ? ` › ${item.component}` : ''}
+        </span>
+        <span
+          className="text-[11px] font-bold px-[8px] py-[2px] rounded-[4px] shrink-0"
+          style={{ color: colors.text, backgroundColor: colors.softBg, border: `1px solid ${colors.border}` }}
+        >
+          {colors.label}
+        </span>
+      </div>
+
+      <div className="flex-1 min-h-0 pt-[11px] flex gap-[14px]">
+        <div className="flex-1 min-w-0 min-h-0 flex flex-col">
+          <div className="shrink-0">
+            {description && (
+              <>
+            <div className="text-[10px] font-bold text-[#64748B] mb-[2px]">الوصف</div>
+            <p
+              className={`text-[#1E293B] whitespace-pre-line ${
+                long ? 'text-[10.5px] leading-[1.55] line-clamp-6' : 'text-[12px] leading-[1.65] line-clamp-5'
+              }`}
+            >
+              {description}
+            </p>
+              </>
+            )}
+            <div className="mt-[8px] rounded-[7px] bg-[#F8FAFC] border border-[#E2E8F0] px-[11px] py-[8px]">
+              {recommendation && (
+                <>
+              <div className="text-[10px] font-bold text-[#0F5C4D] mb-[2px]">التوصية</div>
+              <p
+                className={`text-[#334155] ${
+                  long ? 'text-[10.5px] leading-[1.5] line-clamp-5' : 'text-[11.5px] leading-[1.6] line-clamp-5'
+                }`}
+              >
+                {recommendation}
+              </p>
+                </>
+              )}
+              <div className="mt-[6px] pt-[5px] border-t border-[#E2E8F0] flex items-center justify-between gap-2 text-[10px] font-semibold text-[#334155]">
+                <span className="shrink-0 whitespace-nowrap">
+                  القسم: <span className="text-[#0F172A]">{sectionLabel(item.section)}</span>
+                </span>
+                <span className="min-w-0 truncate text-[#475569]">
+                  المرجع: <span className="text-[#0F5C4D]">{item.reference || '—'}</span>
+                </span>
+              </div>
+            </div>
+            {named && (
+              <div className="mt-[7px] text-[10.5px] leading-[1.6] text-[#334155]">
+                <span className="font-bold text-[#0F172A]">الأماكن:</span> {item.locationLabel}
+              </div>
+            )}
+            {rest.length > 0 && (
+              <div className="mt-[6px] text-[10.5px] font-semibold text-[#0F5C4D]">
+                {rest.length > 1 ? (
+                  <>
+                    بقية الصور ({rest.length}): من <bdi className="font-bold">{rest[0].code}</bdi> إلى{' '}
+                    <bdi className="font-bold">{rest[rest.length - 1].code}</bdi>
+                  </>
+                ) : (
+                  <>
+                    بقية الصور: صورة <bdi className="font-bold">{rest[0].code}</bdi>
+                  </>
+                )}{' '}
+                — راجع ملحق الصور
+                {appendixPages
+                  ? appendixPages[0] === appendixPages[1]
+                    ? `، صفحة ${appendixPages[0]}`
+                    : `، الصفحات ${appendixPages[0]} إلى ${appendixPages[1]}`
+                  : ''}
+              </div>
+            )}
+          </div>
+
+          {others.length > 0 && (
+            <div className="flex-1 min-h-0 mt-[9px] flex items-end">
+              <div
+                className={`w-full h-full grid gap-[8px] ${
+                  others.length > 2 ? 'max-h-[186px] grid-cols-3' : 'max-h-[250px] grid-cols-2'
+                }`}
+              >
+                {others.map(({ ph, src }) => (
+                  <FramedPhoto
+                    key={ph.id}
+                    photo={ph}
+                    src={src}
+                    label={ph.room || ph.floor}
+                    className="h-full min-h-0"
+                    small
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {item.mainPhoto && mainSrc && (
+          <FramedPhoto
+            photo={item.mainPhoto}
+            src={mainSrc}
+            label={formatLocationLabel(item.mainPhoto.floor, item.mainPhoto.room)}
+            className={`shrink-0 h-full ${others.length > 0 ? 'w-[248px]' : 'w-[292px]'}`}
+          />
+        )}
+      </div>
+    </article>
+  );
+};
+
 const FixedDefectCard: React.FC<{
   item: NumberedDefect;
   photoDataMap: Map<string, string>;
@@ -183,10 +362,6 @@ const FixedDefectCard: React.FC<{
   const mainSrc = item.mainPhoto ? photoDataMap.get(item.mainPhoto.id) || '' : '';
   const hasMainPhoto = Boolean(item.mainPhoto && mainSrc);
   const afterSrc = item.followUpAfterPhoto ? photoDataMap.get(item.followUpAfterPhoto.id) || '' : '';
-  const inlinePhotos = item.inlineRowPhotos
-    .map((ph) => ({ ph, src: photoDataMap.get(ph.id) || '' }))
-    .filter((p) => Boolean(p.src));
-  const overflowCount = item.overflowPhotos.length;
   const fuStatus = item.followUpStatus || 'not_done';
   const fuBadge = FOLLOWUP_BADGE_COLORS[fuStatus];
 
@@ -297,7 +472,7 @@ const FixedDefectCard: React.FC<{
             <div className="overflow-hidden">
               <div className="text-[10px] font-bold text-[#64748B] mb-[2px]">وصف الملاحظة الأصلية</div>
               <p className="text-[11px] leading-[1.55] text-[#1E293B] line-clamp-2">
-                {item.defect.description || 'تم رصد الملاحظة في زيارة الفحص الأولى.'}
+                {item.defect.description || item.defect.title}
               </p>
             </div>
             <div className="rounded-[7px] bg-[#F8FAFC] border border-[#E2E8F0] px-[10px] py-[7px] flex items-center justify-between gap-3 text-[10.5px]">
@@ -313,93 +488,11 @@ const FixedDefectCard: React.FC<{
                       ? 'تم التحقق ميدانياً من اكتمال المعالجة.'
                       : 'الملاحظة لا تزال قائمة وتحتاج استكمال المعالجة.')}
               </div>
-              <span className="text-[#475569] shrink-0">القسم: <strong>{item.section}</strong></span>
+              <span className="text-[#475569] shrink-0">القسم: <strong>{sectionLabel(item.section)}</strong></span>
             </div>
           </div>
         </div>
-      ) : (
-        <>
-          {/* Middle Area: Text beside Fixed 3:4 Portrait Photo Frame (or Full-Width Text if No Photo) */}
-          <div className="flex-1 min-h-0 py-[10px] flex items-stretch gap-[14px]">
-            <div className="flex-1 min-w-0 flex flex-col justify-between min-h-0 gap-[8px]">
-              <div className="min-h-0 overflow-hidden">
-                <div className="text-[10px] font-bold text-[#64748B] mb-[3px]">الوصف الفني</div>
-                <p className="text-[11.5px] leading-[1.6] text-[#1E293B] line-clamp-5 whitespace-pre-line">
-                  {item.defect.description || 'تم رصد الملاحظة ميدانياً وتوثيقها بالصور المرفقة.'}
-                </p>
-              </div>
-
-              {/* Recommendation Box with Section (Right) & Reference (Left) on the SAME line */}
-              <div className="rounded-[7px] bg-[#F8FAFC] border border-[#E2E8F0] p-[10px] shrink-0">
-                <div className="text-[10px] font-bold text-[#0F5C4D] mb-[3px]">التوصية والمعالجة</div>
-                <p className="text-[11px] leading-[1.5] text-[#334155] line-clamp-3">
-                  {item.defect.recommendation || 'معالجة الملاحظة وفق الأصول الفنية والمواصفات الهندسية المعتمدة.'}
-                </p>
-                <div className="mt-[7px] pt-[6px] border-t border-[#E2E8F0] flex items-center justify-between gap-2 text-[10px]">
-                  <span className="text-[#334155] font-semibold">
-                    القسم: <span className="text-[#0F172A]">{item.section}</span>
-                  </span>
-                  <span className="text-[#475569] font-mono">
-                    المرجع: <span className="text-[#0F5C4D] font-semibold">{item.reference || '—'}</span>
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {hasMainPhoto && item.mainPhoto && (
-              <div className="shrink-0 flex items-center justify-center">
-                <div className="relative w-[180px] h-[240px] rounded-[8px] overflow-hidden border border-[#CBD5E1] bg-[#F1F3F5] flex items-center justify-center">
-                  <img
-                    src={mainSrc}
-                    alt={`صورة ${item.mainPhoto.code}`}
-                    className="w-full h-full object-contain block"
-                  />
-                  <div className="absolute bottom-0 inset-x-0 px-[7px] py-[4px] bg-[#0F172A]/85 text-[#FFFFFF] flex items-center justify-between gap-[6px]">
-                    <span className="min-w-0 text-[9.5px] font-semibold leading-[1.35]">
-                      {formatLocationLabel(item.mainPhoto.floor, item.mainPhoto.room)}
-                    </span>
-                    <span dir="ltr" className="shrink-0 text-[10px] font-mono font-bold">
-                      {item.mainPhoto.code}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Bottom Row: Up to 4 Fixed 3:4 Portrait Inline Photos in ONE single row + Overflow line */}
-          {(inlinePhotos.length > 0 || overflowCount > 0) && (
-            <div className="pt-[8px] border-t border-[#E2E8F0] shrink-0 space-y-[5px]">
-              {inlinePhotos.length > 0 && (
-                <div className="flex items-center gap-[10px]">
-                  {inlinePhotos.map(({ ph, src }) => (
-                    <div key={ph.id} className="flex-1 max-w-[25%] min-w-0 flex items-center gap-[7px]">
-                    <div className="relative w-[66px] h-[88px] shrink-0 rounded-[6px] overflow-hidden border border-[#CBD5E1] bg-[#F1F3F5] flex items-center justify-center">
-                      <img src={src} alt={`صورة ${ph.code}`} className="w-full h-full object-contain block" />
-                      <span
-                        dir="ltr"
-                        className="absolute bottom-[3px] left-[3px] px-[4px] py-[1px] rounded-[3px] bg-[#0F172A]/85 text-[#FFFFFF] text-[9px] font-mono font-bold"
-                      >
-                        {ph.code}
-                      </span>
-                    </div>
-                    <div className="min-w-0 text-[9.5px] leading-[1.45] text-[#334155]">
-                      <div className="font-bold line-clamp-3">{ph.room || ph.floor}</div>
-                      {ph.room && <div className="text-[#64748B] line-clamp-2">{ph.floor}</div>}
-                    </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              {overflowCount > 0 && (
-                <div className="text-[10.5px] font-semibold text-[#0F5C4D] text-left">
-                  +{overflowCount} — راجع ملحق الصور
-                </div>
-              )}
-            </div>
-          )}
-        </>
-      )}
+      ) : null}
     </article>
   );
 };
@@ -414,8 +507,8 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
 
   const verifyUrl = meta.verifyCode
-    ? `${window.location.origin}${window.location.pathname}#verify/${meta.verifyCode}`
-    : `${window.location.origin}${window.location.pathname}#verify`;
+    ? publicUrl(`verify/${meta.verifyCode}`)
+    : publicUrl('verify');
 
   useEffect(() => {
     let active = true;
@@ -467,6 +560,19 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
     (hasCleanRoomsPage ? 1 : 0) + // Clean Rooms
     appendixPages.length + // Photo Appendix
     1; // Terms & End of Report
+
+  // First and last photo-appendix pages that hold a finding's remaining photos
+  const appendixPagesOf = (item: NumberedDefect): [number, number] | undefined => {
+    const first = item.overflowPhotos[0];
+    const at = first
+      ? docModel.appendixItems.findIndex(
+          (ap) => ap.defectNumber === item.defectNumber && ap.photo.code === first.code
+        )
+      : -1;
+    if (at < 0 || appendixPages.length === 0) return undefined;
+    const start = totalPages - appendixPages.length;
+    return [start + Math.floor(at / 6), start + Math.floor((at + item.overflowPhotos.length - 1) / 6)];
+  };
 
   let currentPageNo = 0;
   const nextPage = () => {
@@ -557,7 +663,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
                   <div className="w-[64px] h-[3px] bg-[#0F5C4D] mb-4" />
                   <div className="text-[15px] font-bold text-[#0F172A]">{meta.title}</div>
                   <div className="text-[12px] text-[#64748B] mt-2">
-                    {addressSummaryLine || 'توثيق فني ميداني شامل لفراغات العقار'}
+                    {addressSummaryLine || 'تقرير فحص'}
                   </div>
                 </div>
               )}
@@ -565,7 +671,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
 
             {/* Bottom Property & Verification QR Strip (Engineer details live in Page 2 & Final Page) */}
             <div className="pt-[22px] mt-[12px] border-t border-[#CBD5E1] flex items-end justify-between gap-6">
-              <div className="space-y-[5px] text-[12px]">
+              <div className="space-y-[5px] text-[12px] min-w-0 flex-1">
                 <div className="text-[10.5px] font-semibold text-[#0F5C4D]">بيانات العقار</div>
                 <div className="text-[14px] font-bold text-[#0F172A]">{propertySummaryLine || meta.propertyType || 'مبنى سكني'}</div>
                 {addressSummaryLine && <div className="text-[#475569]">{addressSummaryLine}</div>}
@@ -573,11 +679,10 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
 
               <div className="flex items-center gap-[14px] p-[10px] rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC]">
                 <div className="text-left space-y-[3px]">
-                  <div className="text-[10px] font-semibold text-[#0F5C4D]">التحقق من صحة التقرير</div>
+                  <div className="text-[10px] font-semibold text-[#0F5C4D]">امسح للتحقق</div>
                   <div className="text-[10.5px] font-mono font-bold text-[#0F172A]" dir="ltr">
                     {meta.verifyCode || '—'}
                   </div>
-                  <div className="text-[9.5px] text-[#64748B]">امسح الرمز للتحقق من الإصدار</div>
                 </div>
                 {qrDataUrl ? (
                   <img
@@ -726,7 +831,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
                 {(meta.summaryNote || meta.reportTextDefaults?.introduction) && (
                   <div className="mt-[20px] p-[14px] rounded-[8px] bg-[#F8FAFC] border border-[#E2E8F0]">
                     <div className="text-[11.5px] font-bold text-[#0F5C4D] mb-[4px]">
-                      {meta.summaryNote ? 'الملخص الهندسي التنفيذي' : 'مقدمة التقرير'}
+                      {meta.summaryNote ? 'الملخص' : 'المقدمة'}
                     </div>
                     <p className="text-[11.5px] leading-[1.7] text-[#334155] whitespace-pre-line">
                       {meta.summaryNote || meta.reportTextDefaults?.introduction}
@@ -759,9 +864,6 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
                   المحتويات {contentsChunks.length > 1 ? `(${chunkIdx + 1}/${contentsChunks.length})` : ''}
                 </h2>
               </div>
-              <span className="text-[11px] text-[#64748B] whitespace-nowrap shrink-0">
-                التجميع: {docModel.groupingMode === 'room' ? 'حسب الدور والفراغ' : 'حسب الأقسام الهندسية الأربعة'}
-              </span>
             </div>
 
             <div className="mt-[14px] flex-1 min-h-0">
@@ -819,19 +921,19 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
                   <div className="p-[10px] rounded-[7px] border border-[#DC2626]/40 bg-[#FEF2F2]">
                     <div className="font-bold text-[#DC2626] mb-[3px]">طارئ</div>
                     <p className="text-[#475569] leading-[1.5]">
-                      ملاحظات تؤثر على السلامة أو تسبب ضرراً مباشراً للمبنى وتستدعي معالجة فورية.
+                      خطر على السلامة أو المبنى، ويُعالج فورًا.
                     </p>
                   </div>
                   <div className="p-[10px] rounded-[7px] border border-[#EA580C]/40 bg-[#FFF7ED]">
                     <div className="font-bold text-[#C2410C] mb-[3px]">لازم</div>
                     <p className="text-[#475569] leading-[1.5]">
-                      ملاحظات تنفيذية أو وظيفية يلزم إصلاحها ومعالجتها قبل الاستلام أو السكن.
+                      عيب يلزم إصلاحه قبل الاستلام أو السكن.
                     </p>
                   </div>
                   <div className="p-[10px] rounded-[7px] border border-[#2563EB]/40 bg-[#EFF6FF]">
                     <div className="font-bold text-[#1D4ED8] mb-[3px]">تكميلي</div>
                     <p className="text-[#475569] leading-[1.5]">
-                      ملاحظات تحسينية أو جمالية يُوصى باستكمالها لرفع جودة التشطيب النهائي.
+                      تحسين لجودة التشطيب.
                     </p>
                   </div>
                 </div>
@@ -892,7 +994,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
                         <td className="px-[10px] py-[8px]">
                           <div className="font-bold text-[#0F172A]">{item.defect.title}</div>
                           <div className="text-[10px] text-[#64748B]">
-                            {item.locationLabel} · {item.section}
+                            {item.locationLabel} · {sectionLabel(item.section)}
                           </div>
                         </td>
                         <td className="text-center px-[8px] py-[8px]">
@@ -935,16 +1037,25 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
             reportTitle={meta.title}
             verifyCode={meta.verifyCode}
           >
-            <div className="flex-1 flex flex-col gap-[16px]">
-              {pair.map((item) => (
-                <FixedDefectCard
-                  key={item.defect.id}
-                  item={item}
-                  photoDataMap={photoDataMap}
-                  isFollowUp={isFollowUp}
-                  followUpReason={docModel.followUpVisit?.records?.[item.defect.id]?.reason}
-                />
-              ))}
+            <div className={`flex-1 flex flex-col ${isFollowUp ? 'gap-[16px]' : 'gap-[14px]'}`}>
+              {pair.map((item) =>
+                isFollowUp ? (
+                  <FixedDefectCard
+                    key={item.defect.id}
+                    item={item}
+                    photoDataMap={photoDataMap}
+                    isFollowUp
+                    followUpReason={docModel.followUpVisit?.records?.[item.defect.id]?.reason}
+                  />
+                ) : (
+                  <FindingCard
+                    key={item.defect.id}
+                    item={item}
+                    photoDataMap={photoDataMap}
+                    appendixPages={appendixPagesOf(item)}
+                  />
+                )
+              )}
             </div>
           </PageFrame>
         );
@@ -971,7 +1082,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
               </div>
 
               <p className="text-[12px] text-[#475569] leading-[1.7] mt-[14px] mb-[18px]">
-                تمت معاينة الفراغات التالية ميدانياً خلال جولة الفحص الهندسي ولم تُرصد بها ملاحظات فنية ظاهرة وقت الزيارة:
+                لم تظهر في هذه الفراغات ملاحظات وقت الزيارة.
               </p>
 
               <div className="grid grid-cols-2 gap-[14px]">
@@ -1011,10 +1122,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
             verifyCode={meta.verifyCode}
           >
             <div className="flex items-baseline justify-between pb-[12px] border-b-2 border-[#0F172A] mb-[16px]">
-              <h2 className="text-[18px] font-bold text-[#0F172A]">ملحق الصور الإضافية</h2>
-              <span className="text-[11px] text-[#64748B]">
-                استكمال ترقيم صور الملاحظات دون تكرار
-              </span>
+              <h2 className="text-[18px] font-bold text-[#0F172A]">ملحق الصور</h2>
             </div>
 
             <div className="grid grid-cols-2 grid-rows-3 gap-[14px] flex-1 min-h-0">
@@ -1069,7 +1177,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
         );
       })}
 
-      {/* ==================== FINAL PAGE: شروط ونطاق التقرير ونهاية التقرير ==================== */}
+      {/* ==================== FINAL PAGE: شروط التقرير ونهاية التقرير ==================== */}
       {(() => {
         const pNo = nextPage();
         return (
@@ -1077,12 +1185,12 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
             key="page-terms-end"
             pageNumber={pNo}
             totalPages={totalPages}
-            headerTitle="شروط ونطاق التقرير"
+            headerTitle="شروط التقرير"
             reportTitle={meta.title}
             verifyCode={meta.verifyCode}
           >
             <div className="pb-[14px] border-b-2 border-[#0F172A]">
-              <h2 className="text-[20px] font-bold text-[#0F172A]">شروط ونطاق التقرير</h2>
+              <h2 className="text-[20px] font-bold text-[#0F172A]">شروط التقرير</h2>
             </div>
 
             <div className="mt-[18px] space-y-[12px] text-[12px] leading-[1.8] text-[#334155]">
@@ -1102,7 +1210,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
 
               {(meta.reportTextDefaults?.closingNote || DEFAULT_REPORT_TEXT_DEFAULTS.closingNote) && (
                 <div className="p-[13px] rounded-[8px] bg-[#ECFDF5]/60 border border-[#0F5C4D]/25">
-                  <div className="font-bold text-[#0F5C4D] mb-[3px] text-[11.5px]">الملاحظة الختامية</div>
+                  <div className="font-bold text-[#0F5C4D] mb-[3px] text-[11.5px]">الخاتمة</div>
                   <p className="text-[#1E293B]">
                     {meta.reportTextDefaults?.closingNote || DEFAULT_REPORT_TEXT_DEFAULTS.closingNote}
                   </p>
@@ -1112,7 +1220,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
 
             {/* Sign-off Card */}
             <div className="mt-[28px] p-[20px] rounded-[10px] border border-[#CBD5E1] bg-[#FFFFFF] flex items-center justify-between gap-6">
-              <div className="space-y-[6px] text-[12px]">
+              <div className="space-y-[6px] text-[12px] min-w-0 flex-1">
                 <div className="text-[11px] text-[#64748B]">المهندس الفاحص</div>
                 <div className="text-[16px] font-bold text-[#0F172A]">م. {meta.engineerName}</div>
                 <div className="text-[#475569]">
@@ -1140,9 +1248,9 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
             {/* End of Report Marker */}
             <div className="mt-auto pt-[32px] pb-[12px] flex flex-col items-center justify-center gap-[10px]">
               <div className="w-[120px] h-[2px] bg-[#0F5C4D]" />
-              <div className="text-[14px] font-bold text-[#0F172A] tracking-wide">نهاية التقرير</div>
-              <div className="text-[10.5px] text-[#64748B]">
-                صدر عبر منصة مدوّن، والمحتوى الفني بمسؤولية المهندس المُعِد
+              <div className="w-full text-center text-[14px] font-bold text-[#0F172A]">نهاية التقرير</div>
+              <div className="w-full text-center text-[10.5px] text-[#64748B]">
+                صدر عبر مدوّن، والمحتوى الفني مسؤولية المهندس الفاحص
               </div>
             </div>
           </PageFrame>

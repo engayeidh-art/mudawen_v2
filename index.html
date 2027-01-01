@@ -16,9 +16,6 @@
     <meta name="apple-mobile-web-app-title" content="مدوّن" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Readex+Pro:wght@500;600;700&display=swap" rel="stylesheet" />
     <script>
       // After a new deploy, a page loaded from an older index.html may ask for
       // /assets/* files that no longer exist (white page). Reload once to pick up
@@ -31,7 +28,27 @@
             if (Date.now() - last < 30000) return;
             sessionStorage.setItem(KEY, String(Date.now()));
           } catch (e) {}
-          location.reload();
+          dropBadFiles().then(function () { location.reload(); });
+        }
+        // Offline copies of app files that are really an HTML page: remove those only, so the reload fetches the real file.
+        function dropBadFiles() {
+          if (!window.caches) return Promise.resolve();
+          var work = caches.keys().then(function (names) {
+            return Promise.all(names.map(function (name) {
+              return caches.open(name).then(function (cache) {
+                return cache.keys().then(function (reqs) {
+                  return Promise.all(reqs.map(function (req) {
+                    if (req.url.indexOf('/assets/') === -1) return null;
+                    return cache.match(req).then(function (res) {
+                      var type = (res && res.headers.get('content-type')) || '';
+                      return type.indexOf('text/html') === -1 ? null : cache.delete(req);
+                    });
+                  }));
+                });
+              });
+            }));
+          }).catch(function () {});
+          return Promise.race([work, new Promise(function (r) { setTimeout(r, 4000); })]);
         }
         window.addEventListener('error', function (ev) {
           var t = ev && ev.target;
