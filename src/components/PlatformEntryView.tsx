@@ -265,8 +265,12 @@ export const PlatformEntryView: React.FC<PlatformEntryViewProps> = ({ workspaceI
               </div>
             )}
 
-            {current.notes.map((n) => (
-              <article key={n.nd.defect.id} className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-5">
+            {current.notes.map((n, i) => (
+              <React.Fragment key={n.nd.defect.id}>
+              {n.group !== (current.notes[i - 1]?.group ?? '') && (
+                <h4 className="pt-2 text-sm font-display font-bold text-[#0F5C4D]">{n.group || (/بلاط/.test(current.item.name) ? 'غير محدد: أرضيات أو جدران' : 'غيرها')}</h4>
+              )}
+              <article className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-5">
                 <div className="pb-3">
                   <h4 className="text-sm font-bold">
                     {n.nd.defectNumber}. {n.nd.defect.title}
@@ -344,6 +348,7 @@ export const PlatformEntryView: React.FC<PlatformEntryViewProps> = ({ workspaceI
                   )}
                 </label>
               </article>
+              </React.Fragment>
             ))}
           </div>
         </main>

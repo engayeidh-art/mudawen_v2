@@ -1,6 +1,15 @@
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
-import { PLATFORM_FORMS, PlatformForm, PlatformItem, PlatformKind, platformItemFor } from '../data/platformItems';
+import {
+  PLATFORM_FORMS,
+  PLATFORM_GROUPS,
+  PlatformForm,
+  PlatformGroup,
+  PlatformItem,
+  PlatformKind,
+  platformGroupFor,
+  platformItemFor,
+} from '../data/platformItems';
 import { PlatformEntryState } from '../types/mudawwin';
 import { defectLocations, locationsLabel } from './defectLocations';
 import { BuiltReportDocument, NumberedDefect, sanitizeZipSegment } from './reportDocumentBuilder';
@@ -14,6 +23,7 @@ export interface PlatformNote {
   floor: string;
   action: string;
   places: string; // where it really is, as written in Mudawen
+  group: PlatformGroup; // floors or walls, in the items that hold both
   check: boolean; // the item is a guess: the engineer should look at it
 }
 
@@ -82,11 +92,17 @@ export function buildPlatformEntries(
       ...platformPlace(kind, nd),
       action: nd.actionType === 'تكميلي' ? 'اجراء تكميلي' : 'اجراء لازم',
       places: locationsLabel(defectLocations(nd.defect)),
+      group: platformGroupFor(kind, target.item.id, {
+        component: nd.defect.component || '',
+        title: nd.defect.title,
+        description: nd.defect.description || '',
+      }),
       check: auto.check && !(moved && byId.has(moved)),
     });
   }
   for (const e of entries) {
     if (e.notes.length) {
+      e.notes.sort((a, b) => PLATFORM_GROUPS.indexOf(a.group) - PLATFORM_GROUPS.indexOf(b.group));
       e.status = e.notes.some((n) => n.nd.actionType === 'طارئ') ? 'ملاحظة رئيسية' : 'ملاحظة ثانوية';
     }
   }
@@ -141,6 +157,7 @@ export async function exportPlatformEntryZip(
     if (!e.notes.length) {
       rows.push({
         ...base,
+        'أرضيات / جدران': '',
         'رقم الملاحظة': '',
         الملاحظة: SOUND_VALUES.note,
         'نوع الغرفة': SOUND_VALUES.room,
@@ -153,8 +170,9 @@ export async function exportPlatformEntryZip(
       continue;
     }
     const tabNo = form.tabs.findIndex((t) => t.id === e.tabId) + 1;
-    const dir = `${two(tabNo)} ${seg(e.tabName)}/${two(e.item.order)} ${seg(e.item.name)}`;
+    const dir = `${two(tabNo)} ${seg(e.tabName)}/${two(e.item.order)} ${seg(e.item.name.replace(/\(.*/, ''))}`;
     for (const n of e.notes) {
+      const noteDir = n.group ? `${dir}/${n.group}` : dir;
       const names: string[] = [];
       for (const ph of n.nd.allPhotos) {
         const bytes = await jpegBytes(photoMap.get(ph.id));
@@ -162,11 +180,12 @@ export async function exportPlatformEntryZip(
           missing += 1;
           continue;
         }
-        zip.file(`${dir}/${ph.code}.jpg`, bytes);
+        zip.file(`${noteDir}/${ph.code}.jpg`, bytes);
         names.push(`${ph.code}.jpg`);
       }
       rows.push({
         ...base,
+        'أرضيات / جدران': n.group,
         'رقم الملاحظة': n.nd.defectNumber,
         الملاحظة: n.note,
         'نوع الغرفة': n.room,
@@ -182,7 +201,7 @@ export async function exportPlatformEntryZip(
   const wb = XLSX.utils.book_new();
   wb.Workbook = { Views: [{ RTL: true }] };
   const ws = XLSX.utils.json_to_sheet(rows);
-  ws['!cols'] = [26, 9, 44, 20, 12, 46, 16, 14, 16, 46, 28, 26].map((wch) => ({ wch }));
+  ws['!cols'] = [26, 9, 44, 20, 14, 12, 46, 16, 14, 16, 46, 28, 26].map((wch) => ({ wch }));
   XLSX.utils.book_append_sheet(wb, ws, form.name);
   zip.file('ملاحظات_حسب_بنود_المنصة.xlsx', XLSX.write(wb, { bookType: 'xlsx', type: 'array' }));
 
