@@ -93,7 +93,7 @@ export const PICKER_TAB_META: Record<
   أخرى: { label: 'أخرى', hex: '#7587A0', soft: '#7587A01F' },
 };
 
-const OTHER_TAB_COMPONENTS = new Set(['الواجهات', 'الدواليب', 'التيار الخفيف', 'التكييف', 'الشفاط']);
+const OTHER_TAB_COMPONENTS = new Set(['التكييف', 'الشفاط', 'الدواليب', 'تعذر الفحص']);
 
 export function getPickerTab(component: string, section?: string): PickerTab {
   if (OTHER_TAB_COMPONENTS.has((component || '').trim())) return 'أخرى';
