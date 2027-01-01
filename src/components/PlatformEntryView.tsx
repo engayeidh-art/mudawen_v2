@@ -72,7 +72,7 @@ export const PlatformEntryView: React.FC<PlatformEntryViewProps> = ({ workspaceI
   const save = (next: PlatformEntryState) => {
     setState(next);
     updateReportFields(workspaceId, report.id, { platformEntry: next }).catch(() =>
-      onToast('ما انحفظ التقدم. تأكد من الاتصال وحاول مرة ثانية.')
+      onToast('لم يُحفظ التقدم. تأكد من الاتصال وحاول مرة أخرى.')
     );
   };
 
@@ -108,7 +108,7 @@ export const PlatformEntryView: React.FC<PlatformEntryViewProps> = ({ workspaceI
       const total = note.nd.allPhotos.length;
       onToast(saved === total ? `تم حفظ ${saved} صورة` : `انحفظ ${saved} من ${total} صورة، والباقي ما انفتح`);
     } catch {
-      onToast('تعذر حفظ الصور. حاول مرة ثانية.');
+      onToast('تعذر حفظ الصور. حاول مرة أخرى.');
     } finally {
       setBusy('');
     }
@@ -123,7 +123,7 @@ export const PlatformEntryView: React.FC<PlatformEntryViewProps> = ({ workspaceI
       const missing = await exportPlatformEntryZip(kind, docModel, entries, map);
       onToast(missing ? `الملف جاهز، وناقصه ${missing} صورة ما انفتحت` : 'تم تجهيز ملف البنود والصور');
     } catch {
-      onToast('تعذر تجهيز الملف. حاول مرة ثانية.');
+      onToast('تعذر تجهيز الملف. حاول مرة أخرى.');
     } finally {
       setBusy('');
       setStage('');
@@ -197,14 +197,14 @@ export const PlatformEntryView: React.FC<PlatformEntryViewProps> = ({ workspaceI
           </select>
           <label className="flex items-center gap-2 text-xs text-[#334155] min-h-8">
             <input type="checkbox" checked={onlyNotes} onChange={(e) => setOnlyNotes(e.target.checked)} className="w-4 h-4 accent-[#0F5C4D]" />
-            البنود اللي عليها ملاحظات فقط
+            البنود التي عليها ملاحظات فقط
           </label>
         </div>
 
         <nav aria-label="بنود المنصة" className="hidden md:block w-80 lg:w-96 shrink-0 overflow-y-auto bg-white border-l border-[#E2E8F0] p-3">
           <label className="flex items-center gap-2 px-2 text-xs text-[#334155] min-h-9">
             <input type="checkbox" checked={onlyNotes} onChange={(e) => setOnlyNotes(e.target.checked)} className="w-4 h-4 accent-[#0F5C4D]" />
-            البنود اللي عليها ملاحظات فقط
+            البنود التي عليها ملاحظات فقط
           </label>
           {form.tabs.map((t) => {
             const list = shown.filter((e) => e.tabId === t.id);
@@ -250,13 +250,13 @@ export const PlatformEntryView: React.FC<PlatformEntryViewProps> = ({ workspaceI
                 حالة البند: <strong>{current.status}</strong>
               </div>
               {form.photoRequired && !current.notes.some((n) => n.nd.allPhotos.length) && (
-                <p className="mt-2 text-xs text-[#B45309]">الفحص التفصيلي يطلب صورة لهذا البند، وما له صورة في التقرير.</p>
+                <p className="mt-2 text-xs text-[#B45309]">الفحص التفصيلي يطلب صورة لهذا البند، ولا توجد له صورة في التقرير.</p>
               )}
             </div>
 
             {current.notes.length === 0 && (
               <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4 sm:p-5">
-                <p className="text-sm text-[#334155] pb-3">ما سجلت ملاحظة على هذا البند. إذا فحصته وهو سليم، هذي القيم الجاهزة:</p>
+                <p className="text-sm text-[#334155] pb-3">لا توجد ملاحظة مسجلة على هذا البند. إذا فحصته وهو سليم، فهذه القيم الجاهزة:</p>
                 <Field label="الملاحظة" value={SOUND_VALUES.note} onCopy={copy} />
                 <Field label="نوع الغرفة" value={SOUND_VALUES.room} onCopy={copy} />
                 <Field label="الطابق" value={SOUND_VALUES.floor} onCopy={copy} />
@@ -285,7 +285,7 @@ export const PlatformEntryView: React.FC<PlatformEntryViewProps> = ({ workspaceI
 
                 <div className="py-3 border-t border-[#E2E8F0]">
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs text-[#64748B]">{n.nd.allPhotos.length ? `الصور (${n.nd.allPhotos.length})` : 'ما لها صور'}</span>
+                    <span className="text-xs text-[#64748B]">{n.nd.allPhotos.length ? `الصور (${n.nd.allPhotos.length})` : 'لا توجد صور'}</span>
                     {n.nd.allPhotos.length > 0 && (
                       <button
                         type="button"
@@ -375,7 +375,7 @@ export const PlatformEntryView: React.FC<PlatformEntryViewProps> = ({ workspaceI
           }`}
         >
           <Check className="w-4 h-4" />
-          {currentDone ? 'إلغاء التأشير' : 'دخّلته'}
+          {currentDone ? 'إلغاء التأشير' : 'تم الإدخال'}
         </button>
         <button
           type="button"

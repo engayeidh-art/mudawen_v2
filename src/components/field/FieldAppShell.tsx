@@ -365,7 +365,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
     try {
       setPlatformEntry({ report: rep, defects: await readReportDefects(rep.id) });
     } catch {
-      onToast('تعذر فتح ملاحظات التقرير. حاول مرة ثانية.');
+      onToast('تعذر فتح ملاحظات التقرير. حاول مرة أخرى.');
     }
   };
 
