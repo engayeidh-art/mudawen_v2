@@ -49,6 +49,8 @@ import { FeedbackPrompt } from './components/FeedbackPrompt';
 import { SELLING_PAGES, SiteFooter } from './components/SiteFooter';
 import { ReportSettingsView } from './components/ReportSettingsView';
 import { setAccountCustomization } from './lib/customization';
+import { isLibraryEdit } from './lib/myLibrary';
+import { setMyNotes } from './lib/useMyLibrary';
 import { getAccountPlan, planLabel, setBillingState, useCatalog } from './lib/subscription';
 import { PublicInfoPageId, PublicInfoPages } from './components/PublicInfoPages';
 
@@ -132,7 +134,7 @@ function MudawwinAppShell() {
   const [reportsHasPendingWrites, setReportsHasPendingWrites] = useState(false);
   const [pendingReportIds, setPendingReportIds] = useState<Set<string>>(() => new Set());
   const [clients, setClients] = useState<ClientRecord[]>([]);
-  const [customPhrasebook, setCustomPhrasebook] = useState<PhrasebookTemplate[]>([]);
+  const [savedPhrasebook, setSavedPhrasebook] = useState<PhrasebookTemplate[]>([]);
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [offers, setOffers] = useState<PromoOffer[]>([]);
   const [billingSettings, setBillingSettings] = useState<PlatformBillingSettings | null>(null);
@@ -382,9 +384,9 @@ function MudawwinAppShell() {
 
     const phrPath = `workspaces/${activeWorkspaceId}/phrasebook`;
     const unsubPhr = onSnapshot(
-      query(collection(db, phrPath), limit(100)),
+      query(collection(db, phrPath), limit(500)),
       (snap) =>
-        setCustomPhrasebook(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PhrasebookTemplate, 'id'>) }))),
+        setSavedPhrasebook(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PhrasebookTemplate, 'id'>) }))),
       (err) => handleFirestoreError(err, OperationType.LIST, phrPath)
     );
 
@@ -392,8 +394,14 @@ function MudawwinAppShell() {
       unsubRep();
       unsubCli();
       unsubPhr();
+      // Never lay one account's wording over the next one's library
+      setSavedPhrasebook([]);
     };
   }, [authReady, user, activeWorkspaceId]);
+
+  // The engineer's wording of library notes is laid over the library; only notes of his own are listed as such
+  useEffect(() => setMyNotes(savedPhrasebook), [savedPhrasebook]);
+  const customPhrasebook = useMemo(() => savedPhrasebook.filter((t) => !isLibraryEdit(t)), [savedPhrasebook]);
 
   const activeWorkspace = useMemo(
     () => allWorkspaces.find((w) => w.id === activeWorkspaceId) || allWorkspaces[0] || null,
@@ -730,8 +738,9 @@ function MudawwinAppShell() {
           ) : activeTab === 'phrasebook' ? (
             <PhrasebookView
               workspace={activeWorkspace}
-              customTemplates={customPhrasebook}
+              savedNotes={savedPhrasebook}
               notesLibrary={notesLibrary}
+              onOpenBilling={() => setActiveTab('billing')}
               onToast={showToast}
             />
           ) : activeTab === 'billing' && !isIosApp ? (

@@ -52,6 +52,10 @@ export interface LibraryFindingItem {
   reference?: string;
   /** Comes from the linked client project's file, not from the built-in library (never stored). */
   fromProject?: boolean;
+  /** One of the engineer's own notes (never stored). */
+  mine?: boolean;
+  /** The engineer reworded this library note: its title in the shared library (never stored). */
+  libraryTitle?: string;
   /** Field notes only (never stored): the fixture it is about, and the kinds of room it suits. */
   part?: string;
   where?: string[];
@@ -478,6 +482,11 @@ export interface PhrasebookTemplate {
   recommendation: string;
   isBuiltIn?: boolean;
   isCustom?: boolean;
+  shortTitle?: string;
+  /** The engineer's version of the library note with this title, not a note of his own. */
+  libraryTitle?: string;
+  /** With `libraryTitle`: he doesn't want this library note in his lists. */
+  hidden?: boolean;
   createdAt?: Timestamp | null;
 }
 

@@ -1,5 +1,6 @@
 import { LibraryFindingItem, NotesLibraryData, RoomOptions, SpaceType } from '../types/mudawwin';
 import { APPROVED_ITEMS, currentItem, isApprovedTitle } from '../data/approvedLists';
+import { libraryTitleOf } from './myLibrary';
 import {
   getAllLibraryComponentNames,
   getComponentsForSpaceType,
@@ -673,10 +674,11 @@ const HIDE: [component: string, kinds: RoomKind[], words: string[]][] = [
 
 function fits(component: string, finding: LibraryFindingItem, kind: RoomKind): boolean {
   if (finding.where) return finding.where.includes(kind);
-  const title = normalizeArabicSearch(finding.title);
+  const title = normalizeArabicSearch(libraryTitleOf(finding));
   return (
     ONLY_IN.every(([words, kinds]) => kinds.includes(kind) || !has(title, words)) &&
-    HIDE.every(([c, kinds, words]) => currentItem(c) !== component || !kinds.includes(kind) || !has(title, words))
+    // He chose the item of his own note himself
+    (finding.mine || HIDE.every(([c, kinds, words]) => currentItem(c) !== component || !kinds.includes(kind) || !has(title, words)))
   );
 }
 
@@ -726,7 +728,12 @@ export function buildGuideSteps(
   const plan = planOf(kind || 'floor', room, options);
 
   const all = getAllLibraryComponentNames(library).flatMap((component) =>
-    getFindingsForComponent(library, component).map((finding) => ({ component, finding, key: normalizeArabicSearch(finding.title) }))
+    getFindingsForComponent(library, component).map((finding) => ({
+      component,
+      finding,
+      // The plans know a library note by its own title, also after the engineer reworded it
+      key: normalizeArabicSearch(libraryTitleOf(finding)),
+    }))
   );
   const byTitle = new Map<string, GuideNote>();
   // The library's own note wins over a client project's of the same name
@@ -741,8 +748,8 @@ export function buildGuideSteps(
   const shown = new Set<string>();
   const once = (notes: GuideNote[], component: string) =>
     notes.filter((n) => {
-      const k = normalizeArabicSearch(n.finding.title);
-      if (WIRES.includes(n.finding.title) && component !== PLUG) return false;
+      const k = normalizeArabicSearch(libraryTitleOf(n.finding));
+      if (WIRES.includes(libraryTitleOf(n.finding)) && component !== PLUG) return false;
       return !shown.has(k) && Boolean(shown.add(k));
     });
   const steps = plan.map(([label, groups]): GuideStep => {
@@ -767,6 +774,20 @@ export function buildGuideSteps(
       );
     });
     if (own.length) items.push({ name: 'ملاحظات المشروع', component: own[0].component, notes: own, more: [] });
+    // The engineer's own notes, at the first stop about their item
+    const mine = groups.flatMap(([name, component, titles, more]) => {
+      const about = new Set([currentItem(component, name), ...find([...titles, ...more]).map((n) => n.component)]);
+      return all.filter(
+        (n) =>
+          n.finding.mine &&
+          about.has(n.component) &&
+          !taken.has(n.key) &&
+          !placed.has(n.key) &&
+          (!kind || fits(n.component, n.finding, kind)) &&
+          Boolean(taken.add(n.key))
+      );
+    });
+    if (mine.length) items.push({ name: 'ملاحظاتي', component: mine[0].component, notes: mine, more: [] });
     return { label, component: items[0].component, groups: items.filter((g) => g.notes.length + g.more.length > 0) };
   });
   // An item added to the library later, that no plan knows, gets its own stop where the library puts it
@@ -805,7 +826,7 @@ export function libraryForPlace(
       .map((c) => ({
         ...c,
         findings: c.findings.filter((f) =>
-          isApprovedTitle(f.title) ? titles.has(normalizeArabicSearch(f.title)) : !kind || fits(c.component, f, kind)
+          isApprovedTitle(libraryTitleOf(f)) ? titles.has(normalizeArabicSearch(libraryTitleOf(f))) : !kind || fits(c.component, f, kind)
         ),
       }))
       .filter((c) => c.findings.length > 0),

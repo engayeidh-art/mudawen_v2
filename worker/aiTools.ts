@@ -19,6 +19,7 @@ import {
   normalizeArabicSearch,
 } from '../src/data/notesLibraryV5';
 import { withApprovedLists } from '../src/data/approvedLists';
+import { libraryTitleOf, withMyNotes } from '../src/lib/myLibrary';
 import { withFieldNotes } from '../src/data/fieldNotes';
 import { withTourNotes } from '../src/data/tourNotes';
 import { MAX_DEFECT_PHOTOS, getDefectPhotos } from '../src/lib/defectPhotos';
@@ -40,7 +41,7 @@ import {
   sortNotes,
 } from '../src/lib/officeNotes';
 import { ANSWER_CHARS, PhotoDetail, loadPhoto } from './aiPhotos';
-import { AiError, CONFLICT, isDraft, listChanges, ownReport, ownReports, recentChangeTimes, reportNotes, saveChange, undoChange } from './aiStore.js';
+import { AiError, CONFLICT, isDraft, listChanges, memberWorkspaces, ownReport, ownReports, recentChangeTimes, reportNotes, saveChange, undoChange } from './aiStore.js';
 
 export interface Caller {
   uid: string;
@@ -95,8 +96,7 @@ async function load(env: any, who: Caller, reportId: string): Promise<Loaded> {
 
 let libraryMemo: { at: number; library: NotesLibraryData } | null = null;
 
-/** The same lists the engineer picks from. */
-async function library(env: any): Promise<NotesLibraryData> {
+async function sharedLibrary(env: any): Promise<NotesLibraryData> {
   const head = await env.DB.prepare("SELECT updated_at FROM docs WHERE path = 'platformSettings/notes_library'").first();
   const at = head?.updated_at ?? 0;
   if (libraryMemo?.at !== at) {
@@ -105,6 +105,21 @@ async function library(env: any): Promise<NotesLibraryData> {
     libraryMemo = { at, library: withApprovedLists(withTourNotes(withFieldNotes(stored))) };
   }
   return libraryMemo!.library;
+}
+
+/** The same lists the engineer picks from, in his wording: the assistant comes with «محترف», as his own library does. */
+async function library(env: any, who: Caller, workspaceId?: string): Promise<NotesLibraryData> {
+  let ws = workspaceId;
+  if (!ws) {
+    const mine: { id: string }[] = await memberWorkspaces(env.DB, who.uid);
+    const user = await env.DB.prepare('SELECT data FROM docs WHERE path = ?').bind(`users/${who.uid}`).first();
+    const active = user && JSON.parse(user.data).activeWorkspaceId;
+    ws = (mine.find((w) => w.id === active) || mine[0])?.id;
+  }
+  const shared = await sharedLibrary(env);
+  if (!ws) return shared;
+  const res = await env.DB.prepare("SELECT id, data FROM docs WHERE parent = ? AND col = 'phrasebook' LIMIT 500").bind(`workspaces/${ws}`).all();
+  return withMyNotes(shared, res.results.map((r: { id: string; data: string }) => ({ ...JSON.parse(r.data), id: r.id })));
 }
 
 function reportHead(r: { id: string; updated_at: number; data: InspectionReport }) {
@@ -240,7 +255,7 @@ function words(v: unknown, max: number, label: string): string {
 function findReady(lib: NotesLibraryData, title: string): { component: string; finding: LibraryFindingItem } {
   const q = normalizeArabicSearch(title);
   for (const c of lib.components) {
-    const finding = c.findings.find((f) => normalizeArabicSearch(f.title) === q);
+    const finding = c.findings.find((f) => [f.title, libraryTitleOf(f)].some((t) => normalizeArabicSearch(t) === q));
     if (finding) return { component: c.component, finding };
   }
   throw new AiError(`لا توجد في المكتبة ملاحظة بعنوان «${title.slice(0, 100)}». ابحث في المكتبة وانسخ العنوان كما هو.`);
@@ -422,8 +437,8 @@ export const TOOLS: Tool[] = [
     title: 'البحث في مكتبة الملاحظات',
     description: 'الملاحظات المعتمدة بنصوصها. بدون query ولا item تظهر البنود وعناوينها.',
     inputSchema: obj({ query: str('كلمات من العنوان أو الوصف، مثل: تشققات جدار'), item: str('بند واحد، مثل: الأبواب') }),
-    run: async (env, _who, a) => {
-      const lib = await library(env);
+    run: async (env, who, a) => {
+      const lib = await library(env, who);
       const q = normalizeArabicSearch(String(a.query || '')).split(/\s+/).filter(Boolean);
       const item = String(a.item || '').trim();
       if (!q.length && !item) {
@@ -467,7 +482,7 @@ export const TOOLS: Tool[] = [
       const l = await load(env, who, a.report_id);
       mustEdit(l);
       checkVersions(l, a.notes);
-      const lib = await library(env);
+      const lib = await library(env, who, l.report.workspace_id);
       const by = new Map<string, Args>(a.notes.map((n: Args) => [n.note_id, n]));
       const notes = l.notes.map((d) => (by.has(d.id) ? withTexts(d, by.get(d.id)!, lib) : d));
       const n = notes.filter((d, i) => d !== l.notes[i]).length;
@@ -497,7 +512,7 @@ export const TOOLS: Tool[] = [
       if (new Set(all.flatMap((d) => getDefectPhotos(d).map((p) => p.id))).size > MAX_DEFECT_PHOTOS) {
         throw new AiError(`مجموع الصور يتجاوز ${MAX_DEFECT_PHOTOS} صورة، وهو حد الملاحظة الواحدة.`);
       }
-      const lib = await library(env);
+      const lib = await library(env, who, l.report.workspace_id);
       const main = withTexts(need(l, a.main_note_id), a, lib);
       const merged = mergeNotes(
         { notes: l.notes.map((d) => (d.id === main.id ? main : d)), trash: l.report.data.photoTrash || [] },
@@ -547,7 +562,7 @@ export const TOOLS: Tool[] = [
       if (r.full) throw new AiError(`الملاحظة لا تتسع لأكثر من ${MAX_DEFECT_PHOTOS} صورة.`);
       const left = new Set(r.state.notes.map((d) => d.id));
       if (from.some((d) => d.voiceNote && !left.has(d.id))) throw new AiError('ملاحظة منها ستخلو من الصور وفيها تسجيل صوتي للمهندس. أبقِ فيها صورة.');
-      const lib = await library(env);
+      const lib = await library(env, who, l.report.workspace_id);
       const notes = r.state.notes.map((d) => (d.id === r.targetId ? withTexts(d, a, lib) : d));
       const to = notes.find((d) => d.id === r.targetId)!;
       const done = await save(env, who, l, { ...r.state, notes }, `${a.copy ? 'نسخ' : 'نقل'} ${nPhotos(r.count)} إلى ${isNew ? 'ملاحظة جديدة' : 'ملاحظة'} «${noteTitle(to).slice(0, 80)}»`);

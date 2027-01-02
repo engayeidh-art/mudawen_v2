@@ -6,7 +6,6 @@ import {
   LibraryComponentEntry,
   LibraryFindingItem,
   NotesLibraryData,
-  PhrasebookTemplate,
   SectionName,
   SpaceType,
 } from '../types/mudawwin';
@@ -688,32 +687,6 @@ export function getPickerComponents(
 export function getFindingsForComponent(library: NotesLibraryData, componentName: string): LibraryFindingItem[] {
   const entry = library.components.find((c) => c.component === componentName);
   return entry ? entry.findings : [];
-}
-
-export function flattenLibraryToTemplates(library: NotesLibraryData): PhrasebookTemplate[] {
-  const list: PhrasebookTemplate[] = [];
-  library.components.forEach((comp, cIdx) => {
-    comp.findings.forEach((f, fIdx) => {
-      const section = normalizeSection(f.section);
-      const actionType = normalizeActionType(f.actionType);
-      const findingType = normalizeFindingType(f.findingType);
-      list.push({
-        id: `lib_${cIdx}_${fIdx}`,
-        component: comp.component,
-        category: section,
-        section,
-        actionType,
-        findingType,
-        severity: actionTypeToLegacySeverity(actionType),
-        title: f.title,
-        description: f.description,
-        recommendation: f.recommendation,
-        sbcCode: f.reference || '',
-        isBuiltIn: true,
-      });
-    });
-  });
-  return list;
 }
 
 export const DEFAULT_NOTES_LIBRARY_V5: NotesLibraryData = {
