@@ -167,7 +167,7 @@ test('the page hides when «محترف» ends and comes back with it', async () 
   const state = (until, pro = until) => engineer('eng', 'أحمد سالم', { monthlyCreditsExpireAt: Date.now() + until, proUntil: Date.now() + pro });
   await state(DAY);
   assert.equal((await open('/e/ahmad')).status, 200);
-  await state(DAY, -DAY); // «عادي»
+  await state(DAY, -DAY); // «انطلاقة»
   assert.equal((await open('/e/ahmad')).status, 404);
   assert.equal(await ofReport(), null);
   assert.equal((await save()).code, 'pro_only');

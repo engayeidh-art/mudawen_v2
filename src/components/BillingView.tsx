@@ -187,7 +187,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
                 : `انتهى اشتراكك في ${formatExpiryDate(account.expiresAtMs)}`}
               {account.tier === 'pro' &&
                 account.proUntilMs < account.expiresAtMs &&
-                `، منها «محترف» حتى ${formatExpiryDate(account.proUntilMs)} ثم «عادي»`}
+                `، منها «محترف» حتى ${formatExpiryDate(account.proUntilMs)} ثم «انطلاقة»`}
             </div>
           )}
           <div className="text-xs text-[#64748B] mt-1">
