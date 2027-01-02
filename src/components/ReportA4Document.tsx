@@ -17,6 +17,8 @@ interface ReportA4DocumentProps {
   document: BuiltReportDocument;
   photoDataMap: Map<string, string>;
   coverPhotoDataUrl?: string | null;
+  /** The engineer's public page, '' when there is none to show. */
+  engineerPageUrl?: string;
   containerRef?: React.RefObject<HTMLDivElement | null>;
 }
 
@@ -501,6 +503,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
   document: docModel,
   photoDataMap,
   coverPhotoDataUrl,
+  engineerPageUrl,
   containerRef,
 }) => {
   const { meta } = docModel;
@@ -1244,6 +1247,12 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
                 {meta.engineerPhone && (
                   <div className="text-[#475569]">
                     الجوال: <span className="font-mono text-[#0F172A]" dir="ltr">{meta.engineerPhone}</span>
+                  </div>
+                )}
+                {engineerPageUrl && (
+                  <div className="text-[#475569]">
+                    صفحة المهندس:{' '}
+                    <span className="font-semibold text-[#0F5C4D]" dir="ltr">{engineerPageUrl.replace(/^https?:\/\//, '')}</span>
                   </div>
                 )}
               </div>
