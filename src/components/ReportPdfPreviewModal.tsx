@@ -9,6 +9,7 @@ import {
 } from '../lib/reportDocumentBuilder';
 import { exportReportPagesToPdf } from '../lib/reportExporters';
 import { compressImageFile } from '../lib/photoVault';
+import { askForFeedback } from '../lib/feedback';
 import { ReportA4Document } from './ReportA4Document';
 
 interface ReportPdfPreviewModalProps {
@@ -107,6 +108,9 @@ export const ReportPdfPreviewModal: React.FC<ReportPdfPreviewModalProps> = ({
         (current, total) => setPdfProgress({ current, total })
       );
       onToast?.('تم توليد وتحميل ملف التقرير PDF بنجاح');
+      // The client's public page opens this too, without a workspace: only the engineer is asked
+      const { workspaceId, reportId } = photoContext;
+      if (workspaceId && reportId) askForFeedback({ workspaceId, reportId, source: 'pdf' });
     } catch (err) {
       onToast?.(err instanceof Error ? err.message : 'تعذر إنشاء ملف PDF');
     } finally {
@@ -117,8 +121,9 @@ export const ReportPdfPreviewModal: React.FC<ReportPdfPreviewModalProps> = ({
 
   useEffect(() => {
     if (autoDownloadOnReady && !loadingPhotos && !autoTriggered && exportContainerRef.current) {
-      setAutoTriggered(true);
       const timer = setTimeout(() => {
+        // Marked only now: marking it earlier re-ran this effect, whose cleanup cancelled the download
+        setAutoTriggered(true);
         handleDownloadPdf();
       }, 350);
       return () => clearTimeout(timer);

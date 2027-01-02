@@ -1,5 +1,6 @@
 import React from 'react';
 import { Workspace } from '../types/mudawwin';
+import { isIosApp } from '../lib/nativeApp';
 import { getAccountPlan, useCatalog } from '../lib/subscription';
 
 const DAYS_BEFORE = 7;
@@ -19,7 +20,7 @@ export const TrialNotice: React.FC<{ workspace: Workspace; onOpenBilling?: () =>
           {plan.monthlyCredits > 0 ? '، وينتهي ما بقي من التقارير المجانية' : ''}. تقاريرك الصادرة وكل بياناتك تبقى.
         </p>
       </div>
-      {onOpenBilling ? (
+      {isIosApp ? null : onOpenBilling ? (
         <button
           type="button"
           onClick={onOpenBilling}

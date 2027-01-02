@@ -58,7 +58,7 @@ export const DeleteAccount = () => {
             <ul className="list-disc pr-5 space-y-1.5 text-sm leading-relaxed text-[#475569] dark:text-[#CBD5E1]">
               <li>تُحذف كل تقاريرك وصورها وعملاؤك ونصوصك.</li>
               <li>تتوقف روابط التقارير ورموز التحقق التي مع عملائك.</li>
-              <li>يضيع الرصيد المتبقي.</li>
+              <li>يضيع ما بقي من الاشتراك والرصيد.</li>
               <li>لا يمكن استرجاع شيء بعد الحذف.</li>
             </ul>
             <label className="block text-sm font-semibold">

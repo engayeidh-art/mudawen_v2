@@ -420,7 +420,7 @@ async function canGetDoc(ctx, parsed, docData) {
     }
     if (col === 'platformSettings') {
       if (id === 'adminGate') return await ctx.isAdmin();
-      if (auth && (id === 'billing' || id === 'notes_library')) return true;
+      if (auth && (id === 'billing' || id === 'notes_library' || id === 'feedback')) return true;
       return false;
     }
     return false;
@@ -470,7 +470,7 @@ async function canListCollection(ctx, parsedCol) {
 
   if (seg.length === 1) {
     const [col] = seg;
-    if (col === 'admins' || col === 'users' || col === 'publicVerifications' || col === 'publicReports') {
+    if (col === 'admins' || col === 'users' || col === 'publicVerifications' || col === 'publicReports' || col === 'feedback') {
       return (await ctx.isAdmin()) ? 'allow' : 'deny';
     }
     if (col === 'plans' || col === 'offers') {
@@ -760,11 +760,27 @@ async function canWriteDoc(ctx, parsed, opKind, before, after) {
       if (opKind === 'create' || opKind === 'update') {
         return (
           (await ctx.isAdmin()) &&
-          ['adminGate', 'billing', 'notes_library'].includes(id) &&
+          ['adminGate', 'billing', 'notes_library', 'feedback'].includes(id) &&
           ctx.isReqTime(after.updatedAt)
         );
       }
       return false;
+    }
+
+    // An engineer's rating after exporting a report: one per engineer per report, read by admins only
+    if (col === 'feedback') {
+      if (opKind === 'delete' || !verified) return false;
+      const keys = ['userId', 'userName', 'workspaceId', 'reportId', 'source', 'rating', 'comment', 'createdAt'];
+      if (!hasAll(after, keys) || !hasOnly(Object.keys(after), keys)) return false;
+      if (after.userId !== auth.uid || id !== `${auth.uid}_${after.reportId}`) return false;
+      if (!Number.isInteger(after.rating) || after.rating < 1 || after.rating > 5) return false;
+      if (typeof after.comment !== 'string' || after.comment.length > 500) return false;
+      if (after.source !== 'pdf' && after.source !== 'zip') return false;
+      if (!ctx.isReqTime(after.createdAt)) return false;
+      if (typeof after.workspaceId !== 'string' || !(await ctx.isMember(after.workspaceId))) return false;
+      const report = await ctx.getBefore(`workspaces/${after.workspaceId}/reports/${after.reportId}`);
+      const user = await ctx.getBefore('users/' + auth.uid);
+      return Boolean(report && report.creditConsumed === true && user && after.userName === user.fullName);
     }
 
     return false;

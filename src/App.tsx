@@ -40,11 +40,12 @@ import { ReportsDashboard } from './components/ReportsDashboard';
 import { ReportStudio } from './components/ReportStudio';
 import { ClientsView, PhrasebookView } from './components/ClientsAndPhrasebook';
 import { BillingView } from './components/BillingView';
-import { isIosApp } from './lib/nativeApp';
+import { isIosApp, withoutSelling } from './lib/nativeApp';
 import { PlatformAdminConsole } from './components/PlatformAdminConsole';
 import { PublicPortalView } from './components/PublicPortalView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { FieldAppShell } from './components/field/FieldAppShell';
+import { FeedbackPrompt } from './components/FeedbackPrompt';
 import { SELLING_PAGES, SiteFooter } from './components/SiteFooter';
 import { ReportSettingsView } from './components/ReportSettingsView';
 import { setAccountCustomization } from './lib/customization';
@@ -147,7 +148,8 @@ function MudawwinAppShell() {
   const [reqReason, setReqReason] = useState('');
   const [submittingIdReq, setSubmittingIdReq] = useState(false);
 
-  const showToast = (msg: string) => {
+  const showToast = (text: string) => {
+    const msg = withoutSelling(text);
     setToast(msg);
     setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 3200);
   };
@@ -542,6 +544,7 @@ function MudawwinAppShell() {
             {toast}
           </div>
         )}
+        <FeedbackPrompt profile={profile} />
       </>
     );
   }
@@ -878,6 +881,7 @@ function MudawwinAppShell() {
         </div>
       )}
 
+      <FeedbackPrompt profile={profile} />
       <OfflineIndicator />
     </div>
   );

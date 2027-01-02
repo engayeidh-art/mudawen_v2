@@ -1,8 +1,9 @@
 // مدوّن — an engineer deletes his own account from inside the app (privacy page §3, App Store rule 5.1.1).
 //
 // Everything that is his goes: his workspace with its reports, clients and phrases, the clients' report
-// links, photos and voice notes on R2, connected AI assistants, and his profile. Bank-transfer requests stay,
-// because they are the record of money that was paid. His sign-in itself is removed by the app right after.
+// links, photos and voice notes on R2, connected AI assistants, his ratings, and his profile. Bank-transfer requests stay,
+// because they are the record of money that was paid, and so do the `trialClaims` fingerprints, so that the
+// free month is not given twice. His sign-in itself is removed by the app right after.
 
 /** The engineer must have signed in again just before: a stolen session can't delete an account. */
 const FRESH_SIGN_IN_S = 10 * 60;
@@ -80,6 +81,7 @@ export async function handleAccountDelete(body, auth, isAdmin, env) {
   stmts.push(
     db.prepare(`DELETE FROM docs WHERE parent = '' AND col = 'profileChangeRequests' AND json_extract(data, '$.userId') = ?`).bind(uid)
   );
+  stmts.push(db.prepare(`DELETE FROM docs WHERE parent = '' AND col = 'feedback' AND json_extract(data, '$.userId') = ?`).bind(uid));
   if (await hasTable(db, 'rescue')) stmts.push(db.prepare('DELETE FROM rescue WHERE uid = ?').bind(uid));
   if (await hasTable(db, 'ai_connections')) {
     stmts.push(

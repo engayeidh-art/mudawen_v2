@@ -20,6 +20,14 @@ const w = (typeof window === 'undefined' ? undefined : window) as
 
 /** Inside the iPhone app (any version): no prices, no bank transfer, no «install» button. */
 export const isIosApp = w?.MUDAWEN_NATIVE?.platform === 'ios';
+
+/** The iPhone app sells nothing, so its messages say what is missing without «اشترك» or where to buy. */
+export function withoutSelling(message: string): string {
+  if (!isIosApp) return message;
+  const kept = message.split(/(?<=[.؟])\s+/).filter((s) => !/اشترك|اشترِ|جدد الاشتراك|شحن|الاشتراك والرصيد/.test(s));
+  return kept.join(' ') || 'هذا غير متاح في حسابك حاليًا.';
+}
+
 export const hasNativeBridge = isIosApp && (w?.MUDAWEN_NATIVE?.api || 0) >= 2 && Boolean(w?.webkit?.messageHandlers?.native);
 export const hasAppleSignIn = hasNativeBridge && w?.MUDAWEN_NATIVE?.apple === true;
 

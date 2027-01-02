@@ -11,7 +11,8 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test:ai": "node --test --test-force-exit scripts/test-ai.mjs",
-    "test:account": "node --test --test-force-exit scripts/test-account.mjs"
+    "test:account": "node --test --test-force-exit scripts/test-account.mjs",
+    "test:feedback": "node --test --test-force-exit scripts/test-feedback.mjs"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

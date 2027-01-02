@@ -113,6 +113,7 @@ import {
   resolveAllDocumentPhotos,
 } from '../lib/reportDocumentBuilder';
 import { exportPlatformZipBundle } from '../lib/reportExporters';
+import { askForFeedback } from '../lib/feedback';
 import {
   AiDefectProposal,
   AiUndoSnapshotEntry,
@@ -1419,7 +1420,8 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   const openFollowUpPdf = async (visit: FollowUpVisit) => {
     const cost = revisitCost(workspace, report, visit.id, getCatalog(), Date.now());
     if (cost === 'none') {
-      if (window.confirm(`تقرير زيارة المراجعة بسعر ${getCatalog().revisitPriceSar} ريال، ولا يوجد لديك رصيد زيارات. فتح صفحة الشراء؟`)) onNavigateBilling();
+      if (isIosApp) onToast('لا يوجد لديك رصيد زيارات مراجعة.');
+      else if (window.confirm(`تقرير زيارة المراجعة بسعر ${getCatalog().revisitPriceSar} ريال، ولا يوجد لديك رصيد زيارات. فتح صفحة الشراء؟`)) onNavigateBilling();
       return;
     }
     if (cost !== 'issued') {
@@ -1554,6 +1556,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
       );
       await exportPlatformZipBundle(docModel, photoMap, (stage) => setZipStage(stage));
       onToast('تم تحميل حزمة المنصة (ZIP) بنجاح');
+      askForFeedback({ workspaceId: workspace.id, reportId: report.id, source: 'zip' });
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر إنشاء حزمة ZIP');
     } finally {

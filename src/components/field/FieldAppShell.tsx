@@ -26,6 +26,7 @@ import {
 import { auth } from '../../lib/firebase';
 import { collection, db, getDocs, getDocsFromCache } from '../../lib/db';
 import { subscribeClientProjects } from '../../lib/clientProjects';
+import { askForFeedback } from '../../lib/feedback';
 import {
   ClientProject,
   ClientRecord,
@@ -411,6 +412,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
         );
         await exportPlatformZipBundle(docModel, photoMap, (stage) => setReportZipStage(stage));
         onToast(`تم تجهيز ملف ZIP للتقرير (${defects.length} ملاحظة)`);
+        askForFeedback({ workspaceId: workspace.id, reportId: rep.id, source: 'zip' });
       } catch (err) {
         onToast(err instanceof Error ? err.message : 'تعذّر تجهيز ملف ZIP للتقرير');
       } finally {

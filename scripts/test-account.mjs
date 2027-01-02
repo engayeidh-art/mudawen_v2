@@ -63,6 +63,8 @@ before(async () => {
   await put('publicVerifications/CODE1', { workspaceId: 'ws1' });
   await put('publicReports/CODE2', { workspaceId: 'ws10' });
   await put('profileChangeRequests/p1', { userId: 'eng' });
+  await put('feedback/eng_r1', { userId: 'eng', userName: 'eng', rating: 5 });
+  await put('feedback/engineer2_r2', { userId: 'engineer2', userName: 'other', rating: 4 });
   await put('paymentRequests/pay1', { workspaceId: 'ws1' });
   await put('admins/boss', {});
   await db.prepare("INSERT INTO ai_connections VALUES ('c1','eng','x','Claude',1,1,1,NULL)").run();
@@ -88,7 +90,7 @@ test('refused, with nothing deleted', async () => {
 test('only what belongs to the engineer goes', async () => {
   assert.equal((await del(idToken('eng'))).status, 200);
   assert.deepEqual(await paths(), [
-    'admins/boss', 'paymentRequests/pay1', 'publicReports/CODE2', 'users/engineer2', 'workspaces/team', 'workspaces/ws10', 'workspaces/ws10/reports/r2',
+    'admins/boss', 'feedback/engineer2_r2', 'paymentRequests/pay1', 'publicReports/CODE2', 'users/engineer2', 'workspaces/team', 'workspaces/ws10', 'workspaces/ws10/reports/r2',
   ]);
   const ws10 = JSON.parse((await db.prepare("SELECT data FROM docs WHERE path = 'workspaces/ws10'").first()).data);
   assert.deepEqual([ws10.memberIds, ws10.memberRoles], [['engineer2'], { engineer2: 'owner' }]);
@@ -96,4 +98,25 @@ test('only what belongs to the engineer goes', async () => {
   assert.equal(await db.prepare('SELECT COUNT(*) AS n FROM ai_tokens').first('n'), 0);
   // Again, e.g. after a lost reply: still fine
   assert.equal((await del(idToken('eng'))).status, 200);
+});
+
+test('deleting the account does not bring the free month back', async () => {
+  await put('plans/pro', { name: 'محترف', tier: 'pro', billingPeriod: 'monthly', priceSar: 99, creditsIncluded: 10, active: true });
+  const t = { __serverTimestamp: true };
+  const signUp = async (uid, email, sce) => {
+    const ops = [
+      { type: 'set', path: `workspaces/ws_${uid}`, data: { name: 'م. جديد', type: 'solo', ownerId: uid, memberIds: [uid], memberRoles: { [uid]: 'owner' }, invitedEmails: [], invitedRoles: {}, planId: 'starter_trial', planName: 'الباقة التجريبية المجانية', reportCredits: 2, maxMembers: 1, subscriptionExpiresAt: '', createdAt: t, updatedAt: t } },
+      { type: 'set', path: `users/${uid}`, data: { uid, email, fullName: 'مهندس جديد', sceNumber: sce, phone: '0500000000', identityLocked: true, specialty: 'مدني', officeName: '', stampDataUrl: '', activeWorkspaceId: `ws_${uid}`, createdAt: t, updatedAt: t } },
+    ];
+    const r = await mf.dispatchFetch('https://mudawen.test/api/db/write', {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${idToken(uid, 5, email)}` }, body: JSON.stringify({ ops }),
+    });
+    assert.equal(r.status, 200, await r.text());
+    return JSON.parse((await db.prepare('SELECT data FROM docs WHERE path = ?').bind(`workspaces/ws_${uid}`).first()).data).reportCredits;
+  };
+  assert.equal(await signUp('new1', 'new@example.com', '777'), 10);
+  assert.equal((await del(idToken('new1', 5, 'new@example.com'))).status, 200);
+  assert.ok(!(await paths()).some((p) => p.includes('new1')));
+  assert.equal(await signUp('new2', 'new@example.com', '888'), 0, 'same mailbox');
+  assert.equal(await signUp('new3', 'other@example.com', '777'), 0, 'same membership number');
 });
