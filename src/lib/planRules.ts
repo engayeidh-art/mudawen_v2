@@ -1,5 +1,5 @@
 /**
- * The plans «عادي» and «محترف», and everything a payment or the free month changes in an account.
+ * The plans «ممارس» and «محترف», and everything a payment or the free month changes in an account.
  * Used by the app and by the server (worker/api.js), so both always give the same answer.
  *
  * - Each plan, extra report and review visit is a document in `plans`, edited from the admin console.
@@ -10,7 +10,7 @@
 
 export type PlanTier = 'basic' | 'pro';
 
-export const TIER_LABEL: Record<PlanTier, string> = { basic: 'عادي', pro: 'محترف' };
+export const TIER_LABEL: Record<PlanTier, string> = { basic: 'ممارس', pro: 'محترف' };
 
 export const DAY_MS = 86400000;
 export const PERIOD_MS = 30 * DAY_MS;
@@ -127,7 +127,7 @@ export function accountPlan(ws: AccountDoc | null | undefined, catalog: Catalog,
 
 /**
  * One more period of a plan. Paid days are never lost: renewing early adds to the end, moving up to «محترف»
- * starts its 30 days now, and buying «عادي» during «محترف» adds its days after it.
+ * starts its 30 days now, and buying «ممارس» during «محترف» adds its days after it.
  */
 export function addPeriod(ws: AccountDoc, catalog: Catalog, tier: PlanTier, reports: number, now: number, ms = PERIOD_MS) {
   const cur = accountPlan(ws, catalog, now);

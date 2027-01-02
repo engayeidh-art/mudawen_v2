@@ -1677,7 +1677,7 @@ export async function adminEndPlan(workspaceId: string): Promise<void> {
 }
 
 /**
- * Admin: puts «عادي» و«محترف» with the extra report and the review visit on sale, and takes every older plan off sale.
+ * Admin: puts «ممارس» و«محترف» with the extra report and the review visit on sale, and takes every older plan off sale.
  * Nothing about the two levels applies to anyone before this.
  */
 export async function adminLaunchPlans(plans: SubscriptionPlan[]): Promise<void> {
