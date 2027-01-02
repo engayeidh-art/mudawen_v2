@@ -219,7 +219,7 @@ export interface Workspace {
   monthlyCredits?: number;
   /** End of the current 30-day period. */
   monthlyCreditsExpireAt?: Timestamp | null;
-  /** «محترف» until then; the rest of the period, if any, is «عادي». */
+  /** «محترف» until then; the rest of the period, if any, is «انطلاقة». */
   proUntil?: Timestamp | null;
   /** Paid review visits left (they never end). */
   revisitCredits?: number;

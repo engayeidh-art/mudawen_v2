@@ -7,7 +7,7 @@ import { SubscriptionPlan } from '../types/mudawwin';
 export const LAUNCH_PLANS: Omit<SubscriptionPlan, 'updatedAt' | 'startsAt'>[] = [
   {
     id: 'basic_monthly',
-    name: 'عادي',
+    name: 'انطلاقة',
     audience: 'تقارير جاهزة بقالب مدوّن',
     priceSar: 49,
     billingPeriod: 'monthly',
@@ -37,7 +37,7 @@ export const LAUNCH_PLANS: Omit<SubscriptionPlan, 'updatedAt' | 'startsAt'>[] = 
     maxMembers: 1,
     features: [
       '10 تقارير PDF كل شهر بشعارك واسم مكتبك',
-      'كل ما في «عادي»',
+      'كل ما في «انطلاقة»',
       'مكتبة ملاحظات خاصة بك: تعديل الصياغة وإضافة ملاحظاتك وإخفاء ما لا تحتاجه',
       'صفحة تعريفية برابط باسمك تشاركها مع عملائك',
       'التسجيل الصوتي للملاحظات',

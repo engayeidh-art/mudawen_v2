@@ -1,4 +1,4 @@
-// «عادي» و«محترف», extra reports, review visits and the free month, on a throwaway local database (never the live one).
+// «انطلاقة» و«محترف», extra reports, review visits and the free month, on a throwaway local database (never the live one).
 //   npm run test:plans
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -47,7 +47,7 @@ const ms = (v) => (typeof v === 'number' ? v : Date.parse(v));
 const near = (v, days) => assert.ok(Math.abs(ms(v) - Date.now() - days * DAY) < 60000, `${v} is not in ${days} days`);
 
 const PLANS = {
-  basic_monthly: { name: 'عادي', tier: 'basic', billingPeriod: 'monthly', priceSar: 49, creditsIncluded: 5 },
+  basic_monthly: { name: 'انطلاقة', tier: 'basic', billingPeriod: 'monthly', priceSar: 49, creditsIncluded: 5 },
   pro_monthly: { name: 'محترف', tier: 'pro', billingPeriod: 'monthly', priceSar: 99, creditsIncluded: 10, freeRevisits: 1 },
   extra_report: { name: 'تقرير إضافي', unit: 'report', billingPeriod: 'pack', priceSar: 25, creditsIncluded: 1 },
   revisit_visit: { name: 'زيارة مراجعة', unit: 'revisit', billingPeriod: 'pack', priceSar: 15, creditsIncluded: 1, startsAt: Date.now() - 2 * DAY },
@@ -207,7 +207,7 @@ test('review visits: first free with «محترف», then paid once each', async
   const both = await Promise.all([visitIssue('v', 'v2'), visitIssue('v', 'v2')]);
   assert.equal(both.filter((r) => r.cost === 'paid').length, 1);
   assert.equal((await ws()).revisitCredits, 1);
-  // «عادي» pays from the first visit
+  // «انطلاقة» pays from the first visit
   await account({ revisitCredits: 1 });
   await buy('basic_monthly');
   await report('v3', { ...base, followUpVisits: [visit('v1', 1)] });

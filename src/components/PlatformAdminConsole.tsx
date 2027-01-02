@@ -70,7 +70,7 @@ import {
 /** What a plan document sells, as one choice in the editor. */
 type PlanKind = 'basic' | 'pro' | 'report' | 'revisit' | 'monthly' | 'pack';
 const PLAN_KINDS: { id: PlanKind; label: string; set: Pick<SubscriptionPlan, 'billingPeriod' | 'tier' | 'unit'> }[] = [
-  { id: 'basic', label: 'باقة «عادي»', set: { billingPeriod: 'monthly', tier: 'basic', unit: undefined } },
+  { id: 'basic', label: 'باقة «انطلاقة»', set: { billingPeriod: 'monthly', tier: 'basic', unit: undefined } },
   { id: 'pro', label: 'باقة «محترف»', set: { billingPeriod: 'monthly', tier: 'pro', unit: undefined } },
   { id: 'report', label: 'تقرير إضافي', set: { billingPeriod: 'pack', tier: undefined, unit: 'report' } },
   { id: 'revisit', label: 'زيارة مراجعة', set: { billingPeriod: 'pack', tier: undefined, unit: 'revisit' } },
@@ -447,7 +447,7 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
           {!catalog.live && (
             <div className="bg-white border border-[#0F5C4D] rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
               <div className="text-xs text-[#475569] leading-relaxed max-w-2xl">
-                <h2 className="text-sm font-display font-semibold text-[#0F172A]">باقتا «عادي» و«محترف» جاهزتان وغير مفعّلتين</h2>
+                <h2 className="text-sm font-display font-semibold text-[#0F172A]">باقتا «انطلاقة» و«محترف» جاهزتان وغير مفعّلتين</h2>
                 <p>
                   {LAUNCH_PLANS.map((p) => `${p.name} ${p.priceSar} ريال`).join('، ')}. عند التفعيل تتوقف الباقات الحالية عن البيع ولا تُحذف.
                 </p>
