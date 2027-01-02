@@ -29,6 +29,7 @@ import {
   groupCleanRoomsByFloor,
 } from '../lib/mudawwinService';
 import { reportLocationsLabel, photoLocationLabel } from '../lib/defectLocations';
+import { pageUrlOfReport } from '../lib/engineerPage';
 import { normalizePublicReportMeta } from '../lib/reportDocumentBuilder';
 import { AnnotatedImage } from './AnnotatedImage';
 import { LightboxPhotoItem, PhotoLightboxModal } from './PhotoLightboxModal';
@@ -143,6 +144,16 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
       setNotFound(false);
     }
   }, [initialCode, mode]);
+
+  const [engineerPage, setEngineerPage] = useState('');
+  useEffect(() => {
+    let active = true;
+    setEngineerPage('');
+    pageUrlOfReport(publicReport?.verifyCode).then((url) => active && setEngineerPage(url));
+    return () => {
+      active = false;
+    };
+  }, [publicReport?.verifyCode]);
 
   const filteredDefects = useMemo(() => {
     return defects.filter((d) => {
@@ -423,6 +434,11 @@ export const PublicPortalView: React.FC<PublicPortalViewProps> = ({
                   <span className="font-semibold text-[#0F172A] text-sm">م. {publicReport.engineerName}</span>
                   {publicReport.engineerSpecialty && (
                     <span className="text-[#64748B] block mt-0.5">{publicReport.engineerSpecialty}</span>
+                  )}
+                  {engineerPage && (
+                    <a href={engineerPage} target="_blank" rel="noopener" className="inline-block mt-1 font-semibold text-[#0F5C4D] underline underline-offset-4">
+                      صفحة المهندس
+                    </a>
                   )}
                 </div>
                 <div>

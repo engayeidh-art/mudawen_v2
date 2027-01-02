@@ -6,6 +6,7 @@ import { updateUnlockedProfileFields } from '../lib/mudawwinService';
 import { PRO_CUSTOM_KEYS, normalizeCustomization } from '../lib/customization';
 import { PRO_ONLY_MSG, useCatalog, useProOpen } from '../lib/subscription';
 import { CompanyBrandSettings } from './CompanyBrandSettings';
+import { EngineerPageSettings } from './EngineerPageSettings';
 import { ProLock } from './ProLock';
 import { ClientProjectsSettings } from './ClientProjectsSettings';
 import { AiConnectSettings } from './AiConnectSettings';
@@ -244,6 +245,8 @@ export const ReportSettingsView: React.FC<ReportSettingsViewProps> = ({
       {live && (
         <CompanyBrandSettings workspace={workspace} profile={profile} open={proOpen} onToast={onToast} onOpenBilling={onOpenBilling} />
       )}
+
+      <EngineerPageSettings workspace={workspace} profile={profile} open={proOpen} onToast={onToast} onOpenBilling={onOpenBilling} />
 
       {/* Report Texts Defaults Form */}
       <form onSubmit={handleSave} className="bg-white border border-[#E2E8F0] rounded-2xl p-6 space-y-5">

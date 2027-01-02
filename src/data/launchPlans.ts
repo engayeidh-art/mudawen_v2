@@ -38,6 +38,7 @@ export const LAUNCH_PLANS: Omit<SubscriptionPlan, 'updatedAt' | 'startsAt'>[] = 
     features: [
       '10 تقارير PDF كل شهر بشعارك واسم مكتبك',
       'كل ما في «عادي»',
+      'صفحة تعريفية برابط باسمك تشاركها مع عملائك',
       'التسجيل الصوتي للملاحظات',
       'ربط Claude وChatGPT بفحوصاتك',
       'مشاريع العملاء وملاحظاتها السابقة',

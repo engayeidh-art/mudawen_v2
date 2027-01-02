@@ -8,6 +8,7 @@ import {
   sanitizeZipSegment,
 } from '../lib/reportDocumentBuilder';
 import { exportReportPagesToPdf } from '../lib/reportExporters';
+import { pageUrlOfReport } from '../lib/engineerPage';
 import { compressImageFile } from '../lib/photoVault';
 import { ReportA4Document } from './ReportA4Document';
 
@@ -42,6 +43,8 @@ export const ReportPdfPreviewModal: React.FC<ReportPdfPreviewModalProps> = ({
   const [pdfProgress, setPdfProgress] = useState<{ current: number; total: number } | null>(null);
   const [autoTriggered, setAutoTriggered] = useState(false);
 
+  const [engineerPage, setEngineerPage] = useState('');
+
   const exportContainerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -53,11 +56,15 @@ export const ReportPdfPreviewModal: React.FC<ReportPdfPreviewModalProps> = ({
   useEffect(() => {
     let active = true;
     setLoadingPhotos(true);
-    resolveAllDocumentPhotos(docModel, photoContext, (done, total) => {
-      if (active) setPhotoProgress({ done, total });
-    })
-      .then((map) => {
+    Promise.all([
+      resolveAllDocumentPhotos(docModel, photoContext, (done, total) => {
+        if (active) setPhotoProgress({ done, total });
+      }),
+      pageUrlOfReport(docModel.meta.verifyCode),
+    ])
+      .then(([map, pageUrl]) => {
         if (active) {
+          setEngineerPage(pageUrl);
           setPhotoDataMap(map);
           setLoadingPhotos(false);
         }
@@ -257,6 +264,7 @@ export const ReportPdfPreviewModal: React.FC<ReportPdfPreviewModalProps> = ({
               document={docModel}
               photoDataMap={photoDataMap}
               coverPhotoDataUrl={effectiveCoverDataUrl}
+              engineerPageUrl={engineerPage}
               containerRef={exportContainerRef}
             />
           </div>
