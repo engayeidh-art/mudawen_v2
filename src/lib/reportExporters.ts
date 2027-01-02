@@ -4,9 +4,10 @@ import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
 import * as XLSX from 'xlsx';
 import { RESOLUTION_META } from '../data/sbcCatalog';
-import { defectLocations } from './defectLocations';
+import { defectLocationLabel, defectLocations } from './defectLocations';
 import { getReportFontCss, loadReportFonts } from './reportFonts';
 import { BuiltReportDocument, sanitizeZipSegment } from './reportDocumentBuilder';
+import { groupByItem } from './reportItems';
 
 async function waitForImagesInContainer(container: HTMLElement): Promise<void> {
   if ('fonts' in document) {
@@ -110,16 +111,6 @@ export function dataUrlToUint8Array(dataUrl: string): Uint8Array | null {
   }
 }
 
-function sanitizeDefectFolderTitle(rawTitle: string): string {
-  const cleaned = (rawTitle || '')
-    .replace(/[/\\:*?"<>|]/g, '-')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 60)
-    .trim();
-  return cleaned || 'ملاحظة';
-}
-
 export async function ensureJpegDataUrl(dataUrl: string): Promise<string> {
   if (dataUrl.startsWith('data:image/jpeg') || dataUrl.startsWith('data:image/jpg')) {
     return dataUrl;
@@ -150,9 +141,10 @@ export async function ensureJpegDataUrl(dataUrl: string): Promise<string> {
 }
 
 /**
- * Generates the single Platform Delivery ZIP bundle containing:
- * 1) `الصور/<رقم الملاحظة> - <عنوان الملاحظة منظّف>/<رقم الملاحظة>.<رقم الصورة>.jpg` (with annotations baked in)
- * 2) `تقرير_الملاحظات.xlsx` (Arabic Excel workbook matching every finding and photo filename)
+ * The report's ZIP, one folder per library item:
+ * 1) `01 الأرضيات/3.1.jpg` (note number . photo number, markup baked in)
+ * 2) `01 الأرضيات/الملاحظات.txt`: the item's notes, ready to copy
+ * 3) `تقرير_الملاحظات.xlsx`: every note, in the same order
  */
 export async function exportPlatformZipBundle(
   docModel: BuiltReportDocument,
@@ -160,50 +152,64 @@ export async function exportPlatformZipBundle(
   onProgress?: (stage: string) => void
 ): Promise<void> {
   const zip = new JSZip();
-  const photosRoot = zip.folder('الصور');
 
-  if (onProgress) onProgress('تنظيم مجلد الصور...');
+  if (onProgress) onProgress('تنظيم الصور حسب البنود...');
 
   const excelRows: Record<string, string | number>[] = [];
-  const padWidth = docModel.numberedDefects.length >= 100 ? 3 : 2;
+  const groups = groupByItem(docModel.numberedDefects);
 
-  for (const item of docModel.numberedDefects) {
-    const numPrefix = String(item.defectNumber).padStart(padWidth, '0');
-    const defectDir = `${numPrefix} - ${sanitizeDefectFolderTitle(item.defect.title)}`;
-    const photoPaths: string[] = [];
+  for (const [index, { item: itemName, notes }] of groups.entries()) {
+    const dir = `${String(index + 1).padStart(2, '0')} ${sanitizeZipSegment(itemName)}`;
+    const texts: string[] = [];
 
-    for (let photoIdx = 0; photoIdx < item.allPhotos.length; photoIdx += 1) {
-      const ph = item.allPhotos[photoIdx];
-      const rawDataUrl = photoDataMap.get(ph.id);
-      const fileName = `${item.defectNumber}.${photoIdx + 1}.jpg`;
-      const relPath = `الصور/${defectDir}/${fileName}`;
-
-      if (rawDataUrl && photosRoot) {
-        const jpegDataUrl = await ensureJpegDataUrl(rawDataUrl);
-        const bytes = dataUrlToUint8Array(jpegDataUrl);
+    for (const item of notes) {
+      const saved: string[] = [];
+      const missing: string[] = [];
+      for (let photoIdx = 0; photoIdx < item.allPhotos.length; photoIdx += 1) {
+        const rawDataUrl = photoDataMap.get(item.allPhotos[photoIdx].id);
+        const name = `${item.defectNumber}.${photoIdx + 1}`;
+        const bytes = rawDataUrl ? dataUrlToUint8Array(await ensureJpegDataUrl(rawDataUrl)) : null;
         if (bytes) {
-          photosRoot.file(`${defectDir}/${fileName}`, bytes);
-          photoPaths.push(relPath);
+          zip.file(`${dir}/${name}.jpg`, bytes);
+          saved.push(name);
+        } else {
+          missing.push(name);
         }
       }
-    }
 
-    excelRows.push({
-      'رقم الملاحظة': item.defectNumber,
-      الدور: [...new Set(defectLocations(item.defect).map((l) => l.floor))].join('، ') || item.floor,
-      الفراغ: [...new Set(defectLocations(item.defect).map((l) => l.room))].join('، ') || item.room,
-      المكوّن: item.component || '',
-      القسم: sectionLabel(item.section),
-      'نوع الإجراء': item.actionType,
-      'نوع الملاحظة': item.findingType,
-      العنوان: item.defect.title,
-      'الوصف الفني': item.defect.description || '',
-      'التوصية والمعالجة': item.defect.recommendation || '',
-      المرجع: item.reference || '',
-      'حالة المتابعة': RESOLUTION_META[item.defect.resolutionStatus]?.label || 'مفتوح',
-      'عدد الصور': item.allPhotos.length,
-      'ملفات الصور': photoPaths.join(' | '),
-    });
+      texts.push(
+        [
+          `${item.defectNumber}. ${item.defect.title}`,
+          `المكان: ${defectLocationLabel(item.defect)}`,
+          `نوع الإجراء: ${item.actionType}`,
+          item.defect.description && `الوصف: ${item.defect.description.trim()}`,
+          item.defect.recommendation && `التوصية: ${item.defect.recommendation.trim()}`,
+          saved.length > 0 && `الصور: ${saved.join('، ')}`,
+          missing.length > 0 && `صور تعذر تحميلها: ${missing.join('، ')}`,
+        ]
+          .filter(Boolean)
+          .join('\r\n')
+      );
+
+      excelRows.push({
+        'رقم الملاحظة': item.defectNumber,
+        البند: itemName,
+        الدور: [...new Set(defectLocations(item.defect).map((l) => l.floor))].join('، ') || item.floor,
+        الفراغ: [...new Set(defectLocations(item.defect).map((l) => l.room))].join('، ') || item.room,
+        القسم: sectionLabel(item.section),
+        'نوع الإجراء': item.actionType,
+        'نوع الملاحظة': item.findingType,
+        العنوان: item.defect.title,
+        'الوصف الفني': item.defect.description || '',
+        'التوصية والمعالجة': item.defect.recommendation || '',
+        المرجع: item.reference || '',
+        'حالة المتابعة': RESOLUTION_META[item.defect.resolutionStatus]?.label || 'مفتوح',
+        'عدد الصور': item.allPhotos.length,
+        'ملفات الصور': saved.map((n) => `${dir}/${n}.jpg`).join(' | '),
+      });
+    }
+    // The mark at the start lets older Windows editors read the Arabic
+    zip.file(`${dir}/الملاحظات.txt`, `\uFEFF${texts.join('\r\n\r\n')}\r\n`);
   }
 
   if (onProgress) onProgress('تجهيز ملف Excel للملاحظات...');
@@ -217,9 +223,9 @@ export async function exportPlatformZipBundle(
       : [
           {
             'رقم الملاحظة': '',
+            البند: '',
             الدور: '',
             الفراغ: '',
-            المكوّن: '',
             القسم: '',
             'نوع الإجراء': '',
             'نوع الملاحظة': '',
@@ -235,8 +241,8 @@ export async function exportPlatformZipBundle(
   );
   wsDefects['!cols'] = [
     { wch: 13 },
+    { wch: 24 },
     { wch: 16 },
-    { wch: 18 },
     { wch: 18 },
     { wch: 18 },
     { wch: 12 },

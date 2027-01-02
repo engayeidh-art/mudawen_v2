@@ -226,7 +226,7 @@ export interface EngineerSnapshot {
 /** Where the engineer keeps a project: open work, set aside, or finished. Separate from being issued. */
 export type ReportStage = 'active' | 'draft' | 'done';
 
-/** Where the engineer is in entering the report on the inspection platform, kept with the report. */
+/** Left by «تعبئة المنصة», a screen removed in January 2027. Nothing reads it now; older reports still hold it. */
 export interface PlatformEntryState {
   kind?: 'basic' | 'detailed';
   done?: string[]; // "basic:a1"
