@@ -232,7 +232,7 @@ export function buildRecordedNotes(defects: DefectItem[], library: NotesLibraryD
 }
 
 /** Item names used before the current library, still found in files exported from older reports. */
-const OLD_ITEM_NAMES: Record<string, string | ((title: string) => string)> = {
+export const OLD_ITEM_NAMES: Record<string, string | ((title: string) => string)> = {
   'الأرضيات والوزرات': 'الأرضيات',
   'البلاط (أرضيات وجدران)': (title) => (title.includes('ارضي') ? 'الأرضيات' : 'الجدران'),
   'أرضيات الفناء': 'الأرضيات',
