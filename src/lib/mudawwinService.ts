@@ -1,3 +1,4 @@
+import { withoutSelling } from './nativeApp';
 import {
   callWorkerApi,
   collection,
@@ -789,7 +790,7 @@ export function runDeterministicQACheck(
     detail: needsCredit
       ? hasCredit
         ? `سيُخصم 1 رصيد عند أول إصدار (المتوفر حالياً: ${usableCredits})`
-        : 'رصيد التقارير 0 — يرجى شحن الرصيد عبر الباقات قبل أول إصدار.'
+        : withoutSelling('رصيد التقارير 0. يرجى شحن الرصيد عبر الباقات قبل أول إصدار.')
       : `الإصدار رقم ${(report.revisionNumber || 1) + 1} — إعادة الإصدار والتحديث مجانية (0 رصيد).`,
   });
 
