@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Download, Share, Smartphone, WifiOff, X } from 'lucide-react';
+import { isIosApp } from '../lib/nativeApp';
 import { useOnlineStatus, usePWAInstall } from '../hooks/usePWA';
 
 export const PWAInstallButton: React.FC<{
@@ -9,7 +10,7 @@ export const PWAInstallButton: React.FC<{
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
 
-  if (isInstalled) return null;
+  if (isInstalled || isIosApp) return null;
 
   const isField = variant === 'field';
   const installLabel = isField

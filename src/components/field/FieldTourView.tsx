@@ -60,6 +60,7 @@ import {
   normalizeSection,
 } from '../../data/notesLibraryV5';
 import { useAccountCustomization, useShowAllLibrary } from '../../lib/customization';
+import { PRO_ONLY_MSG, useProOpen } from '../../lib/subscription';
 import { auth } from '../../lib/firebase';
 import {
   ReuseNote,
@@ -89,6 +90,7 @@ import { bindQueuedPhotoToDefect } from '../../lib/photoVault';
 import { withFieldNotes } from '../../data/fieldNotes';
 import { withTourNotes } from '../../data/tourNotes';
 import { withApprovedLists } from '../../data/approvedLists';
+import { useMyLibrary } from '../../lib/useMyLibrary';
 import { FieldRoomSheet } from './FieldRoomSheet';
 import { defectLocations, photoLocationLabel } from '../../lib/defectLocations';
 import { GuideProgress, buildGuideSteps, libraryForPlace, nextOpenStop, readGuide, roomOptionsOf, writeGuide } from '../../lib/fieldGuide';
@@ -236,10 +238,12 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
 
   // Voice mode (الإعدادات ← تخصيص): recorder pops up after a note of the engineer's own («أخرى» or typed), never after a ready library note
   const accountCustom = useAccountCustomization();
+  const proOpen = useProOpen();
   const [voiceTarget, setVoiceTarget] = useState<{ id: string; title: string; autoStart?: boolean } | null>(null);
   const [voiceSaving, setVoiceSaving] = useState(false);
   const promptVoiceFor = (defectId: string, title: string, force = false) => {
-    if (force || accountCustom.voiceNotes) setVoiceTarget({ id: defectId, title, autoStart: force });
+    if (force && !proOpen) onToast(PRO_ONLY_MSG);
+    else if (force || accountCustom.voiceNotes) setVoiceTarget({ id: defectId, title, autoStart: force });
   };
   const handleSaveVoice = async (blob: Blob, mimeType: string, durationSec: number) => {
     if (!voiceTarget) return;
@@ -267,10 +271,12 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     () => clientProjects.find((p) => p.id === report.clientProjectId) || null,
     [clientProjects, report.clientProjectId]
   );
+  const sharedLibrary = useMemo(() => withApprovedLists(withTourNotes(withFieldNotes(baseLibrary))), [baseLibrary]);
+  const myLibrary = useMyLibrary(sharedLibrary);
   // The linked project's notes show among the library's own, under the same items
   const { library: notesLibrary, rest: pastNotes } = useMemo(
-    () => mergeProjectNotes(withApprovedLists(withTourNotes(withFieldNotes(baseLibrary))), linkedProject),
-    [baseLibrary, linkedProject]
+    () => mergeProjectNotes(myLibrary, linkedProject),
+    [myLibrary, linkedProject]
   );
 
   // Lightbox state

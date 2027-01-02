@@ -1,5 +1,6 @@
 import React from 'react';
 import { Mail } from 'lucide-react';
+import { isIosApp } from '../lib/nativeApp';
 
 interface SiteFooterProps {
   maxWidthClass?: string;
@@ -9,13 +10,16 @@ interface SiteFooterProps {
 
 export const CONTACT_EMAIL = 'info@mudawen.app';
 
+/** Plans are bought on the website only: the iPhone app shows no prices (App Store rule 3.1.1). */
+export const SELLING_PAGES: readonly string[] = isIosApp ? ['pricing', 'refund'] : [];
+
 const FOOTER_PUBLIC_LINKS = [
   { href: '#pricing', label: 'الأسعار' },
   { href: '#terms', label: 'الشروط والأحكام' },
   { href: '#refund', label: 'سياسة الاسترجاع' },
   { href: '#privacy', label: 'سياسة الخصوصية' },
   { href: '#contact', label: 'تواصل معنا' },
-] as const;
+].filter((l) => !SELLING_PAGES.includes(l.href.slice(1)));
 
 export const SiteFooter: React.FC<SiteFooterProps> = ({
   maxWidthClass = 'max-w-[1360px]',

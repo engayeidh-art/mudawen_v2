@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Bot, Copy, RotateCcw, Unplug } from 'lucide-react';
 import { AiChange, AiConnection, aiErrorText, disconnectAi, isAiNotEnabled, loadAiConnections, undoAiChange } from '../lib/aiConnect';
+import { useProOpen } from '../lib/subscription';
+import { ProLock } from './ProLock';
 
 const SMALL = 'shrink-0 inline-flex items-center gap-1.5 h-9 px-3 rounded-xl border border-[#CBD5E1] text-xs font-medium text-[#0F172A] hover:bg-[#F8F9FA] disabled:opacity-50';
 const when = (ms: number) => new Date(ms).toLocaleString('ar-SA-u-nu-latn-ca-gregory', { dateStyle: 'medium', timeStyle: 'short' });
@@ -11,7 +13,8 @@ const STEPS = [
 ];
 
 /** The engineer connects his own AI assistant, sees what it changed, takes a change back, or ends the connection. */
-export const AiConnectSettings: React.FC<{ onToast: (msg: string) => void }> = ({ onToast }) => {
+export const AiConnectSettings: React.FC<{ onToast: (msg: string) => void; onOpenBilling?: () => void }> = ({ onToast, onOpenBilling }) => {
+  const proOpen = useProOpen();
   const [url, setUrl] = useState('');
   const [connections, setConnections] = useState<AiConnection[]>([]);
   const [changes, setChanges] = useState<AiChange[]>([]);
@@ -81,7 +84,7 @@ export const AiConnectSettings: React.FC<{ onToast: (msg: string) => void }> = (
 
       {url && (
         <>
-          <div className="space-y-3">
+          {!proOpen ? <ProLock text="ربط الذكاء الاصطناعي في باقة «محترف»." onOpenBilling={onOpenBilling} /> : <div className="space-y-3">
             <div className="flex items-center gap-2">
               <code dir="ltr" className="flex-1 min-w-0 truncate select-all px-3.5 h-9 leading-9 rounded-xl bg-[#F1F4F6] text-xs text-[#0F172A]">
                 {url}
@@ -102,7 +105,7 @@ export const AiConnectSettings: React.FC<{ onToast: (msg: string) => void }> = (
             <p className="text-xs text-[#475569]">
               بعد الربط اكتب له مثلاً: «جهّز تقرير فيلا النرجس للتدقيق».
             </p>
-          </div>
+          </div>}
 
           {connections.length > 0 && (
             <div className="space-y-2">

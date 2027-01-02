@@ -17,6 +17,8 @@ interface ReportA4DocumentProps {
   document: BuiltReportDocument;
   photoDataMap: Map<string, string>;
   coverPhotoDataUrl?: string | null;
+  /** The engineer's public page, '' when there is none to show. */
+  engineerPageUrl?: string;
   containerRef?: React.RefObject<HTMLDivElement | null>;
 }
 
@@ -501,6 +503,7 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
   document: docModel,
   photoDataMap,
   coverPhotoDataUrl,
+  engineerPageUrl,
   containerRef,
 }) => {
   const { meta } = docModel;
@@ -616,12 +619,23 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
           >
             {/* Top Architectural Accent Bar */}
             <div className="flex items-center justify-between pb-[20px] border-b-2 border-[#0F5C4D]">
-              <div>
-                <div className="text-[13px] font-bold text-[#0F5C4D] tracking-wide">مدوّن</div>
+              <div className="flex items-center gap-[14px]">
+                {meta.companyLogoUrl && (
+                  <img
+                    src={meta.companyLogoUrl}
+                    alt={meta.companyName || 'شعار الشركة'}
+                    className="max-h-[54px] max-w-[150px] object-contain block"
+                  />
+                )}
+                <div>
+                <div className="text-[13px] font-bold text-[#0F5C4D] tracking-wide">
+                  {meta.companyLogoUrl || meta.companyName ? meta.companyName || '' : 'مدوّن'}
+                </div>
                 <div className="text-[11px] text-[#64748B] mt-[2px]">
                   {docModel.followUpVisit
                     ? `تقرير زيارة المتابعة رقم ${docModel.followUpVisit.visitNumber}`
                     : 'تقرير فحص مبنى سكني'}
+                </div>
                 </div>
               </div>
               <div className="text-left text-[11px] text-[#475569] font-mono">
@@ -1233,6 +1247,12 @@ export const ReportA4Document: React.FC<ReportA4DocumentProps> = ({
                 {meta.engineerPhone && (
                   <div className="text-[#475569]">
                     الجوال: <span className="font-mono text-[#0F172A]" dir="ltr">{meta.engineerPhone}</span>
+                  </div>
+                )}
+                {engineerPageUrl && (
+                  <div className="text-[#475569]">
+                    صفحة المهندس:{' '}
+                    <span className="font-semibold text-[#0F5C4D]" dir="ltr">{engineerPageUrl.replace(/^https?:\/\//, '')}</span>
                   </div>
                 )}
               </div>

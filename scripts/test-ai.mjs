@@ -257,6 +257,20 @@ test('writing, approval and undo', async () => {
   assert.match((await e.tool('update_notes', { report_id: 'rep1', notes: [{ ...n1, approved: true }] })).error, /غير معروف/, 'no way to approve');
 });
 
+test('the library is in the engineer\'s own wording, and only his', async () => {
+  const e = await client('eng');
+  const ready = (await e.tool('search_library', { query: 'تشققات' })).notes[0];
+  const own = { workspaceId: 'ws1', component: ready.item, section: 'تشطيبات', actionType: 'لازم', findingType: 'عيب', shortTitle: '', sbcCode: '', recommendation: 'توصيتي' };
+  await put('workspaces/ws1/phrasebook/lib_1', { ...own, libraryTitle: ready.library_title, hidden: false, title: 'شروخ بصياغتي', description: 'وصفي' });
+  await put('workspaces/ws1/phrasebook/phr_1', { ...own, title: 'ملاحظة أضفتها', description: 'نصها' });
+  assert.equal((await e.tool('search_library', { query: 'شروخ بصياغتي' })).notes[0].description, 'وصفي');
+  assert.equal((await e.tool('search_library', { query: 'ملاحظة أضفتها' })).notes[0].item, ready.item);
+  const b = await client('boss');
+  assert.equal((await b.tool('search_library', { query: 'شروخ بصياغتي' })).notes?.length || 0, 0);
+  assert.equal((await b.tool('search_library', { query: 'تشققات' })).notes[0].library_title, ready.library_title);
+  await db.prepare("DELETE FROM docs WHERE col = 'phrasebook'").run();
+});
+
 test('merge, move, remove, arrange: nothing is lost and all can be undone', async () => {
   await seed();
   const e = await client('eng');

@@ -3,6 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { Check, FolderOpen, ListChecks, X } from 'lucide-react';
 import { SECTION_COLORS, normalizeSection } from '../../data/notesLibraryV5';
 import { ReuseNote, filterReuseNotes } from '../../lib/clientProjects';
+import { useProOpen } from '../../lib/subscription';
 
 export type ReuseTab = 'recorded' | 'past' | null;
 
@@ -31,9 +32,9 @@ interface FieldReuseNotesProps {
  */
 export const FieldReuseNotes: React.FC<FieldReuseNotesProps> = ({
   recorded,
-  past,
+  past: pastNotes,
   pastLabel,
-  projects = [],
+  projects: clientProjects = [],
   onLinkProject,
   tab,
   onTab,
@@ -44,6 +45,10 @@ export const FieldReuseNotes: React.FC<FieldReuseNotesProps> = ({
   compact = false,
 }) => {
   const [filter, setFilter] = useState('');
+  // Client projects come with «محترف»; «تم رصدها» is for everyone
+  const proOpen = useProOpen();
+  const past = proOpen ? pastNotes : [];
+  const projects = proOpen ? clientProjects : [];
   const items = tab === 'recorded' ? recorded : tab === 'past' ? past : [];
   const shown = useMemo(() => filterReuseNotes(items, filter), [items, filter]);
 

@@ -14,6 +14,18 @@ import {
   updateDoc,
 } from './db';
 import { fetchCloudMediaDataUrl, fetchPublicMediaDataUrl, uploadMediaToCloud } from './mediaStore';
+import { auth } from './firebase';
+import {
+  hasNativeBridge,
+  listNativeMedia,
+  onNativeMediaUploaded,
+  readNativeMedia,
+  removeNativeMedia,
+  saveNativeMedia,
+  updateNativeMedia,
+  uploadNativeMedia,
+  type NativeMediaMeta,
+} from './nativeApp';
 import { DefectItem, DefectPhoto, PhotoSyncState } from '../types/mudawwin';
 
 const DB_NAME = 'mudawwin_photo_vault_v1';
@@ -245,6 +257,7 @@ export async function getPendingSyncQueue(): Promise<SyncQueueItem[]> {
  */
 export async function deleteReportLocalPhotos(reportId: string): Promise<void> {
   if (!reportId) return;
+  if (hasNativeBridge) await removeNativeMedia({ reportId }).catch(() => {});
   try {
     const database = await openVault();
     const stores = database.objectStoreNames.contains(STORE_CAMERA_DRAFTS)
@@ -543,6 +556,7 @@ export async function bindQueuedPhotoToDefect(
       defectId,
       slot,
     });
+    if (hasNativeBridge) void updateNativeMedia(photoId, { defectId, slot }).catch(() => {});
   }
   const local = await getLocalPhoto(photoId);
   if (local && (local.syncState === 'synced' || local.syncState === 'fallback_synced') && local.downloadUrl) {
@@ -556,6 +570,103 @@ export async function bindQueuedPhotoToDefect(
     }).catch(() => {});
   }
   return local;
+}
+
+async function currentToken(): Promise<string | null> {
+  try {
+    return (await auth.currentUser?.getIdToken()) || null;
+  } catch {
+    return null; // offline with an expired sign-in: the upload starts later
+  }
+}
+
+/**
+ * Keeps a new photo or clip on the device and queues it. In the iPhone app it is also a file of the
+ * app's own, which iOS never clears and which uploads while the phone is locked.
+ */
+async function keepNewMedia(record: StoredLocalPhoto, ctx?: PhotoQueueContext): Promise<void> {
+  let onFile = false;
+  if (hasNativeBridge) {
+    const meta: NativeMediaMeta = {
+      id: record.id,
+      workspaceId: record.workspaceId,
+      reportId: record.reportId,
+      fileName: record.fileName,
+      storagePath: record.storagePath,
+      createdAt: record.createdAt,
+      ...(ctx?.defectId ? { defectId: ctx.defectId } : {}),
+      ...(ctx?.slot ? { slot: ctx.slot } : {}),
+    };
+    try {
+      await saveNativeMedia(meta, record.dataUrl, await currentToken());
+      onFile = true;
+    } catch (err) {
+      console.warn('Photo file not written, kept in the page storage only:', err);
+    }
+  }
+  try {
+    await putLocalPhoto(record);
+    await enqueuePhotoSync({
+      photoId: record.id,
+      workspaceId: record.workspaceId,
+      reportId: record.reportId,
+      storagePath: record.storagePath,
+      fileName: record.fileName,
+      defectId: ctx?.defectId,
+      slot: ctx?.slot,
+      attempts: 0,
+    });
+  } catch (err) {
+    // Page storage full or cleared: the file is safe and restoreNativeMedia() queues it again
+    if (!onFile) throw err;
+    console.warn('Photo kept as a file only:', err);
+  }
+}
+
+/** Puts back photos that are still files in the iPhone app but are gone from the page's storage. */
+async function restoreNativeMedia(): Promise<void> {
+  if (!hasNativeBridge) return;
+  for (const m of await listNativeMedia()) {
+    if (await getQueueItem(m.id)) continue;
+    const stored = await getLocalPhoto(m.id);
+    if (stored?.syncState === 'synced') {
+      await removeNativeMedia({ ids: [m.id] }); // finished, but the app closed before it could say so
+      continue;
+    }
+    if (!stored) {
+      const dataUrl = await readNativeMedia(m.id);
+      if (!dataUrl) continue;
+      await putLocalPhoto({
+        id: m.id,
+        workspaceId: m.workspaceId,
+        reportId: m.reportId,
+        fileName: m.fileName,
+        dataUrl,
+        storagePath: m.storagePath,
+        syncState: 'local',
+        createdAt: m.createdAt,
+      });
+    }
+    await enqueuePhotoSync({
+      photoId: m.id,
+      workspaceId: m.workspaceId,
+      reportId: m.reportId,
+      storagePath: m.storagePath,
+      fileName: m.fileName,
+      defectId: m.defectId,
+      slot: m.slot,
+      attempts: 0,
+      createdAt: m.createdAt,
+    });
+  }
+}
+
+/** True when the iPhone app itself sent the file. */
+async function uploadFromNative(id: string): Promise<boolean> {
+  if (!hasNativeBridge) return false;
+  const token = await currentToken();
+  if (!token) throw new Error('signed_out');
+  return (await uploadNativeMedia(id, token)).state === 'done';
 }
 
 /**
@@ -586,17 +697,7 @@ export async function saveCapturedDataUrlAndUpload(
     createdAt: Date.now(),
   };
 
-  await putLocalPhoto(localRecord);
-  await enqueuePhotoSync({
-    photoId,
-    workspaceId,
-    reportId,
-    storagePath,
-    fileName: resolvedName,
-    defectId: queueContext?.defectId,
-    slot: queueContext?.slot,
-    attempts: 0,
-  });
+  await keepNewMedia(localRecord, queueContext);
 
   if (navigator.onLine) {
     startQueuedUpload(localRecord, queueContext)
@@ -637,8 +738,7 @@ export async function saveLocalMediaAndUpload(
     syncState: navigator.onLine ? 'uploading' : 'local',
     createdAt: Date.now(),
   };
-  await putLocalPhoto(localRecord);
-  await enqueuePhotoSync({ photoId: mediaId, workspaceId, reportId, storagePath, fileName, attempts: 0 });
+  await keepNewMedia(localRecord);
   if (navigator.onLine) {
     startQueuedUpload(localRecord).catch((err) => console.warn('Media upload will retry from queue:', err));
   }
@@ -787,6 +887,7 @@ async function writeMediaDoc(record: StoredLocalPhoto): Promise<void> {
   } catch {
     // not in local cache — upload below
   }
+  if (await uploadFromNative(record.id)) return;
   // Photos and voice notes go to R2 (Cloudflare); Firestore keeps only text.
   const outcome = await uploadMediaToCloud(
     record.workspaceId,
@@ -861,6 +962,7 @@ function startQueuedUpload(record: StoredLocalPhoto, fallbackContext?: PhotoQueu
         await syncResultBackToDefectDoc(record.workspaceId, record.reportId, targetDefectId, targetSlot, res);
       }
       await removePhotoFromQueue(record.id);
+      if (hasNativeBridge) void removeNativeMedia({ ids: [record.id] }).catch(() => {});
     } else {
       notifyQueueListeners();
     }
@@ -966,6 +1068,7 @@ export async function forcePhotoSyncNow(
 }
 
 let autoSyncUsers = 0;
+let stopNativeUploads: (() => void) | null = null;
 let autoSyncTimer: ReturnType<typeof setInterval> | null = null;
 const autoSyncCallbacks = new Set<(count: number) => void>();
 
@@ -997,7 +1100,15 @@ export function startAutoPhotoSync(onSynced?: (count: number) => void): () => vo
     window.addEventListener('focus', runAutoSyncTick);
     window.addEventListener('pageshow', runAutoSyncTick);
     document.addEventListener('visibilitychange', runAutoSyncTick);
-    runAutoSyncTick();
+    if (hasNativeBridge) {
+      // Files the app uploaded by itself (e.g. with the phone locked): point their notes at them
+      stopNativeUploads = onNativeMediaUploaded(() => runAutoSyncTick());
+      restoreNativeMedia()
+        .catch((err) => console.warn('Photo files check:', err))
+        .finally(() => runAutoSyncTick());
+    } else {
+      runAutoSyncTick();
+    }
   }
   return () => {
     if (onSynced) autoSyncCallbacks.delete(onSynced);
@@ -1005,6 +1116,8 @@ export function startAutoPhotoSync(onSynced?: (count: number) => void): () => vo
     if (autoSyncUsers === 0 && typeof window !== 'undefined') {
       if (autoSyncTimer) clearInterval(autoSyncTimer);
       autoSyncTimer = null;
+      stopNativeUploads?.();
+      stopNativeUploads = null;
       window.removeEventListener('online', runAutoSyncTick);
       window.removeEventListener('focus', runAutoSyncTick);
       window.removeEventListener('pageshow', runAutoSyncTick);

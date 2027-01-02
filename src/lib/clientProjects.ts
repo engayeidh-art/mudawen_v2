@@ -24,6 +24,7 @@ import {
   normalizeSection,
 } from '../data/notesLibraryV5';
 import { currentItem, isApprovedTitle } from '../data/approvedLists';
+import { libraryTitleOf } from './myLibrary';
 
 /** Limits keep one project document well under Firestore's 1 MB. */
 export const MAX_PROJECT_FINDINGS = 400;
@@ -196,7 +197,9 @@ export async function parseClientProjectExcel(
  */
 export function buildRecordedNotes(defects: DefectItem[], library: NotesLibraryData): ReuseNote[] {
   const ready = new Set(
-    library.components.flatMap((c) => c.findings.map((f) => normalizeArabicSearch(f.title)))
+    library.components.flatMap((c) =>
+      c.findings.flatMap((f) => [f.title, libraryTitleOf(f)]).map(normalizeArabicSearch)
+    )
   );
   const map = new Map<string, ReuseNote>();
   const sorted = [...defects].sort((a, b) => (b.orderIndex || 0) - (a.orderIndex || 0));
@@ -232,7 +235,7 @@ export function buildRecordedNotes(defects: DefectItem[], library: NotesLibraryD
 }
 
 /** Item names used before the current library, still found in files exported from older reports. */
-const OLD_ITEM_NAMES: Record<string, string | ((title: string) => string)> = {
+export const OLD_ITEM_NAMES: Record<string, string | ((title: string) => string)> = {
   'الأرضيات والوزرات': 'الأرضيات',
   'البلاط (أرضيات وجدران)': (title) => (title.includes('ارضي') ? 'الأرضيات' : 'الجدران'),
   'أرضيات الفناء': 'الأرضيات',
@@ -270,7 +273,9 @@ export function mergeProjectNotes(
   const past = buildPastNotes(project);
   if (past.length === 0) return { library, rest: [] };
   const has = (c: string) => library.components.some((x) => x.component === c);
-  const seen = new Set(library.components.flatMap((c) => c.findings.map((f) => normalizeArabicSearch(f.title))));
+  const seen = new Set(
+    library.components.flatMap((c) => c.findings.flatMap((f) => [f.title, libraryTitleOf(f)]).map(normalizeArabicSearch))
+  );
   const known = new Map(library.components.map((c) => [normalizeArabicSearch(c.component), c.component]));
   const added = new Map<string, LibraryFindingItem[]>();
   const rest: ReuseNote[] = [];

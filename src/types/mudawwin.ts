@@ -52,6 +52,10 @@ export interface LibraryFindingItem {
   reference?: string;
   /** Comes from the linked client project's file, not from the built-in library (never stored). */
   fromProject?: boolean;
+  /** One of the engineer's own notes (never stored). */
+  mine?: boolean;
+  /** The engineer reworded this library note: its title in the shared library (never stored). */
+  libraryTitle?: string;
   /** Field notes only (never stored): the fixture it is about, and the kinds of room it suits. */
   part?: string;
   where?: string[];
@@ -211,6 +215,18 @@ export interface Workspace {
   reportCredits: number;
   maxMembers: number;
   subscriptionExpiresAt?: string;
+  /** Reports from the monthly plan (part of reportCredits); they expire at monthlyCreditsExpireAt. */
+  monthlyCredits?: number;
+  /** End of the current 30-day period. */
+  monthlyCreditsExpireAt?: Timestamp | null;
+  /** «محترف» until then; the rest of the period, if any, is «عادي». */
+  proUntil?: Timestamp | null;
+  /** Paid review visits left (they never end). */
+  revisitCredits?: number;
+  /** Company logo on the report cover («محترف»), small PNG/JPEG data URL. */
+  companyLogoDataUrl?: string;
+  /** Name shown next to the logo on the report cover. */
+  companyName?: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
@@ -226,7 +242,7 @@ export interface EngineerSnapshot {
 /** Where the engineer keeps a project: open work, set aside, or finished. Separate from being issued. */
 export type ReportStage = 'active' | 'draft' | 'done';
 
-/** Where the engineer is in entering the report on the inspection platform, kept with the report. */
+/** Left by «تعبئة المنصة», a screen removed in January 2027. Nothing reads it now; older reports still hold it. */
 export interface PlatformEntryState {
   kind?: 'basic' | 'detailed';
   done?: string[]; // "basic:a1"
@@ -279,6 +295,8 @@ export interface InspectionReport {
   engineerSnapshot?: EngineerSnapshot;
   reportTextDefaults?: ReportTextDefaults;
   followUpVisits?: FollowUpVisit[];
+  /** Review visits issued to the client (set by the server only), by visit id. */
+  issuedVisits?: Record<string, { at?: string; free?: boolean }>;
   platformEntry?: PlatformEntryState; // «تعبئة المنصة»: form, finished items, notes moved by hand
   photoTrash?: PhotoTrashEntry[];
   aiReview?: AiReview | null; // The connected AI assistant left the report ready, with what it wants confirmed
@@ -415,6 +433,8 @@ export interface PublicReport {
   engineerPhone?: string;
   engineerSpecialty?: string;
   officeName?: string;
+  companyLogoDataUrl?: string;
+  companyName?: string;
   defectCount?: number;
   criticalCount?: number;
   resolvedCount?: number;
@@ -462,6 +482,11 @@ export interface PhrasebookTemplate {
   recommendation: string;
   isBuiltIn?: boolean;
   isCustom?: boolean;
+  shortTitle?: string;
+  /** The engineer's version of the library note with this title, not a note of his own. */
+  libraryTitle?: string;
+  /** With `libraryTitle`: he doesn't want this library note in his lists. */
+  hidden?: boolean;
   createdAt?: Timestamp | null;
 }
 
@@ -474,6 +499,16 @@ export interface SubscriptionPlan {
   creditsIncluded: number;
   maxMembers: number;
   features?: string[];
+  /** Level of a monthly plan. Older plans have none. */
+  tier?: 'basic' | 'pro';
+  /** Sold one by one: an extra report or a review visit. */
+  unit?: 'report' | 'revisit';
+  /** Small words next to the price, e.g. «سعر الإطلاق». */
+  priceNote?: string;
+  /** «محترف»: free review visits for each report. */
+  freeRevisits?: number;
+  /** When it first went on sale. */
+  startsAt?: Timestamp | null;
   active: boolean;
   sortOrder: number;
   updatedAt?: Timestamp | null;
@@ -502,6 +537,7 @@ export interface PaymentRequest {
   planId: string;
   planName: string;
   creditsToAdd: number;
+  quantity?: number;
   maxMembersToSet?: number;
   basePriceSar?: number;
   discountSar?: number;
@@ -522,8 +558,10 @@ export interface CreditLedgerEntry {
   id: string;
   workspaceId: string;
   reportId?: string;
-  type: 'initial_publish' | 'reissue_free' | 'purchase_approved' | 'admin_adjustment' | 'trial_grant';
+  type: 'initial_publish' | 'reissue_free' | 'purchase_approved' | 'admin_adjustment' | 'trial_grant' | 'monthly_expired' | 'revisit_issue';
   delta: number;
+  /** What delta counts; missing = reports. */
+  unit?: 'revisit';
   description: string;
   actorUid: string;
   createdAt?: Timestamp | null;

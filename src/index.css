@@ -179,3 +179,12 @@ html.big-ui input.h-9, html.big-ui input.h-10 { height: 2.75rem; }
 /* No page zoom anywhere in the app (no pinch on the screens, no zoom when typing).
  * The photo viewer has its own zoom and is not affected. */
 html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+/* iPhone app: the camera picture is drawn behind the page, so what covers it is cleared or hidden (lib/nativeApp.ts) */
+[data-native-cam='clear'],
+[data-native-cam='clear'] .native-cam-clear {
+  background: transparent !important;
+}
+[data-native-cam='hidden'] {
+  visibility: hidden !important;
+}

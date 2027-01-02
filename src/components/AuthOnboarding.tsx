@@ -1,8 +1,11 @@
 import React, { useState } from 'react';
-import { signInWithPopup, User } from 'firebase/auth';
+import type { User } from 'firebase/auth';
 import { Check, Lock, Search, ShieldCheck } from 'lucide-react';
-import { auth, googleProvider } from '../lib/firebase';
+import { hasAppleSignIn, isIosApp } from '../lib/nativeApp';
+import { signIn, type SignInProvider } from '../lib/signIn';
 import { completeEngineerOnboarding } from '../lib/mudawwinService';
+import { TRIAL } from '../lib/planRules';
+import { useCatalog } from '../lib/subscription';
 import { SAMPLE_IMAGES } from '../data/sbcCatalog';
 import { UserProfile, Workspace } from '../types/mudawwin';
 import { PWAInstallButton } from './PWAControls';
@@ -16,16 +19,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenVerify }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const handleGoogleSignIn = async () => {
+  const handleSignIn = async (provider: SignInProvider) => {
     setError('');
     setLoading(true);
     try {
-      await signInWithPopup(auth, googleProvider);
+      await signIn(provider);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (!msg.includes('popup-closed-by-user')) {
-        setError('تعذر تسجيل الدخول بحساب Google. تأكد من السماح بالنوافذ المنبثقة وحاول مجدداً.');
-      }
+      console.error('Sign-in failed', err);
+      setError(
+        isIosApp
+          ? 'تعذر تسجيل الدخول. تأكد من اتصال الجوال بالإنترنت وحاول مرة أخرى.'
+          : 'تعذر تسجيل الدخول بحساب Google. تأكد من السماح بالنوافذ المنبثقة وحاول مجدداً.'
+      );
     } finally {
       setLoading(false);
     }
@@ -47,14 +52,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenVerify }) => {
           </button>
           <PWAInstallButton compact />
         </nav>
-        <button
-          type="button"
-          onClick={handleGoogleSignIn}
-          disabled={loading}
-          className="px-4 py-2 rounded-xl bg-[#0F5C4D] text-white text-xs font-medium hover:bg-[#0B463B] transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
-        >
-          {loading ? 'جاري الدخول...' : 'دخول المهندسين'}
-        </button>
+        {!isIosApp && (
+          <button
+            type="button"
+            onClick={() => void handleSignIn('google')}
+            disabled={loading}
+            className="px-4 py-2 rounded-xl bg-[#0F5C4D] text-white text-xs font-medium hover:bg-[#0B463B] transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+          >
+            {loading ? 'جاري الدخول...' : 'دخول المهندسين'}
+          </button>
+        )}
       </header>
 
       <main className="flex-1 w-full max-w-[1360px] mx-auto px-6 md:px-10 py-10 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
@@ -78,10 +85,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenVerify }) => {
               <Check className="w-4 h-4 text-[#0F5C4D] mt-1 shrink-0" />
               <span>محرر تأشير غير متلف على الصور، مع رفع خلفي تلقائي للسحابة.</span>
             </div>
-            <div className="flex items-start gap-3">
-              <Check className="w-4 h-4 text-[#0F5C4D] mt-1 shrink-0" />
-              <span>خصم رصيد لمرة واحدة عند أول إصدار، وإعادة إصدار مجانية بعد التعديل أو المتابعة.</span>
-            </div>
+            {!isIosApp && (
+              <div className="flex items-start gap-3">
+                <Check className="w-4 h-4 text-[#0F5C4D] mt-1 shrink-0" />
+                <span>خصم رصيد لمرة واحدة عند أول إصدار، وتعديل التقرير وإعادة إصداره مجانًا.</span>
+              </div>
+            )}
           </div>
 
           {error && (
@@ -93,13 +102,26 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenVerify }) => {
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              onClick={handleGoogleSignIn}
+              onClick={() => void handleSignIn('google')}
               disabled={loading}
               className="flex items-center justify-center gap-3 px-6 py-3 rounded-xl bg-[#0F5C4D] text-white text-sm font-medium hover:bg-[#0B463B] transition-colors whitespace-nowrap disabled:opacity-60"
             >
               <ShieldCheck className="w-4 h-4" />
               <span>{loading ? 'جاري التحقق من الحساب...' : 'تسجيل الدخول بحساب Google'}</span>
             </button>
+            {hasAppleSignIn && (
+              <button
+                type="button"
+                onClick={() => void handleSignIn('apple')}
+                disabled={loading}
+                className="flex items-center justify-center gap-3 px-6 py-3 rounded-xl bg-black text-white text-sm font-medium whitespace-nowrap disabled:opacity-60"
+              >
+                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="currentColor" aria-hidden="true">
+                  <path d="M16.37 12.9c.02 2.6 2.28 3.47 2.3 3.48-.02.06-.36 1.23-1.19 2.44-.72 1.05-1.46 2.09-2.63 2.11-1.15.02-1.52-.68-2.84-.68-1.31 0-1.73.66-2.82.7-1.13.04-1.99-1.13-2.71-2.18-1.48-2.14-2.61-6.04-1.09-8.68a4.2 4.2 0 0 1 3.55-2.15c1.11-.02 2.16.75 2.84.75.68 0 1.95-.92 3.29-.79.56.02 2.13.23 3.14 1.7-.08.05-1.87 1.1-1.84 3.3M14.21 6.5c.6-.73 1-1.74.89-2.75-.86.03-1.91.58-2.53 1.3-.55.64-1.04 1.67-.91 2.66.96.07 1.95-.49 2.55-1.21" />
+                </svg>
+                <span>تسجيل الدخول بحساب Apple</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenVerify}
@@ -147,6 +169,7 @@ interface OnboardingScreenProps {
 }
 
 export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ user, onComplete }) => {
+  const catalog = useCatalog();
   const [fullName, setFullName] = useState(user.displayName || '');
   const [sceNumber, setSceNumber] = useState('');
   const [phone, setPhone] = useState('05');
@@ -275,7 +298,13 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ user, onComp
 
           <div className="flex items-center justify-between pt-3">
             <span className="text-xs text-[#475569]">
-              يحصل حسابك الجديد تلقائياً على <strong className="font-mono tabular-nums text-[#0F172A]">2</strong> رصيد تقارير تجريبي
+              {catalog.live ? (
+                `كل مهندس جديد يبدأ بشهر «محترف» مجاني فيه ${TRIAL.reports} تقارير`
+              ) : (
+                <>
+                  يحصل حسابك الجديد تلقائياً على <strong className="font-mono tabular-nums text-[#0F172A]">2</strong> رصيد تقارير تجريبي
+                </>
+              )}
             </span>
             <button
               type="submit"

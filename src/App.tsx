@@ -40,13 +40,18 @@ import { ReportsDashboard } from './components/ReportsDashboard';
 import { ReportStudio } from './components/ReportStudio';
 import { ClientsView, PhrasebookView } from './components/ClientsAndPhrasebook';
 import { BillingView } from './components/BillingView';
+import { isIosApp, withoutSelling } from './lib/nativeApp';
 import { PlatformAdminConsole } from './components/PlatformAdminConsole';
 import { PublicPortalView } from './components/PublicPortalView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAControls';
 import { FieldAppShell } from './components/field/FieldAppShell';
-import { SiteFooter } from './components/SiteFooter';
+import { FeedbackPrompt } from './components/FeedbackPrompt';
+import { SELLING_PAGES, SiteFooter } from './components/SiteFooter';
 import { ReportSettingsView } from './components/ReportSettingsView';
 import { setAccountCustomization } from './lib/customization';
+import { isLibraryEdit } from './lib/myLibrary';
+import { setMyNotes } from './lib/useMyLibrary';
+import { getAccountPlan, planLabel, setBillingState, useCatalog } from './lib/subscription';
 import { PublicInfoPageId, PublicInfoPages } from './components/PublicInfoPages';
 
 type AppTab = 'reports' | 'clients' | 'phrasebook' | 'billing' | 'settings' | 'admin';
@@ -56,13 +61,13 @@ type PublicRoute =
   | { mode: 'report' | 'verify'; code?: string }
   | { mode: 'info'; page: PublicInfoPageId };
 
-const PUBLIC_INFO_PAGES: readonly PublicInfoPageId[] = [
+const PUBLIC_INFO_PAGES: readonly PublicInfoPageId[] = ([
   'pricing',
   'terms',
   'refund',
   'privacy',
   'contact',
-];
+] as PublicInfoPageId[]).filter((p) => !SELLING_PAGES.includes(p));
 
 function resolveInitialAppMode(): AppMode {
   const hash = window.location.hash.replace(/^#/, '');
@@ -98,6 +103,8 @@ function parseHashRoute(): PublicRoute | null {
 }
 
 function MudawwinAppShell() {
+  // Redraws the plan's name and the reports left when what is on sale changes
+  useCatalog();
   const [publicRoute, setPublicRoute] = useState<PublicRoute | null>(() => parseHashRoute());
   const [appMode, setAppMode] = useState<AppMode>(() => resolveInitialAppMode());
   const [authReady, setAuthReady] = useState(false);
@@ -127,7 +134,7 @@ function MudawwinAppShell() {
   const [reportsHasPendingWrites, setReportsHasPendingWrites] = useState(false);
   const [pendingReportIds, setPendingReportIds] = useState<Set<string>>(() => new Set());
   const [clients, setClients] = useState<ClientRecord[]>([]);
-  const [customPhrasebook, setCustomPhrasebook] = useState<PhrasebookTemplate[]>([]);
+  const [savedPhrasebook, setSavedPhrasebook] = useState<PhrasebookTemplate[]>([]);
   const [plans, setPlans] = useState<SubscriptionPlan[]>([]);
   const [offers, setOffers] = useState<PromoOffer[]>([]);
   const [billingSettings, setBillingSettings] = useState<PlatformBillingSettings | null>(null);
@@ -143,7 +150,8 @@ function MudawwinAppShell() {
   const [reqReason, setReqReason] = useState('');
   const [submittingIdReq, setSubmittingIdReq] = useState(false);
 
-  const showToast = (msg: string) => {
+  const showToast = (text: string) => {
+    const msg = withoutSelling(text);
     setToast(msg);
     setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), 3200);
   };
@@ -376,9 +384,9 @@ function MudawwinAppShell() {
 
     const phrPath = `workspaces/${activeWorkspaceId}/phrasebook`;
     const unsubPhr = onSnapshot(
-      query(collection(db, phrPath), limit(100)),
+      query(collection(db, phrPath), limit(500)),
       (snap) =>
-        setCustomPhrasebook(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PhrasebookTemplate, 'id'>) }))),
+        setSavedPhrasebook(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PhrasebookTemplate, 'id'>) }))),
       (err) => handleFirestoreError(err, OperationType.LIST, phrPath)
     );
 
@@ -386,8 +394,14 @@ function MudawwinAppShell() {
       unsubRep();
       unsubCli();
       unsubPhr();
+      // Never lay one account's wording over the next one's library
+      setSavedPhrasebook([]);
     };
   }, [authReady, user, activeWorkspaceId]);
+
+  // The engineer's wording of library notes is laid over the library; only notes of his own are listed as such
+  useEffect(() => setMyNotes(savedPhrasebook), [savedPhrasebook]);
+  const customPhrasebook = useMemo(() => savedPhrasebook.filter((t) => !isLibraryEdit(t)), [savedPhrasebook]);
 
   const activeWorkspace = useMemo(
     () => allWorkspaces.find((w) => w.id === activeWorkspaceId) || allWorkspaces[0] || null,
@@ -408,6 +422,14 @@ function MudawwinAppShell() {
       setReportState(r, 'purge', true).catch(() => {});
     }
   }, [deletedReports, canDelete]);
+
+  // What the open account is on decides which features are open, everywhere
+  useEffect(() => {
+    setBillingState(plans, activeWorkspace);
+    // Checked again when a period ends, even if the app stays open
+    const t = window.setInterval(() => setBillingState(plans, activeWorkspace), 60000);
+    return () => window.clearInterval(t);
+  }, [plans, activeWorkspace]);
 
   const activeReport = useMemo(
     () => reports.find((r) => r.id === activeReportId) || null,
@@ -530,6 +552,7 @@ function MudawwinAppShell() {
             {toast}
           </div>
         )}
+        <FeedbackPrompt profile={profile} />
       </>
     );
   }
@@ -539,7 +562,7 @@ function MudawwinAppShell() {
     { id: 'reports', label: 'تقارير الفحص', icon: FileText },
     { id: 'clients', label: 'العملاء والمتابعة', icon: Users },
     { id: 'phrasebook', label: 'قاموس الملاحظات', icon: BookOpen },
-    { id: 'billing', label: 'الاشتراك والرصيد', icon: CreditCard },
+    ...(isIosApp ? [] : [{ id: 'billing' as const, label: 'الاشتراك والرصيد', icon: CreditCard }]),
     { id: 'settings', label: 'الإعدادات', icon: Settings },
   ];
 
@@ -581,7 +604,7 @@ function MudawwinAppShell() {
               <div className="text-[11px] text-[#64748B] mt-0.5 flex items-center justify-between">
                 <span>الرصيد المتبقي</span>
                 <span className="font-mono font-semibold text-[#0F5C4D] tabular-nums">
-                  {activeWorkspace.reportCredits} تقرير
+                  {getAccountPlan(activeWorkspace).usableCredits} تقرير
                 </span>
               </div>
             </div>
@@ -667,7 +690,7 @@ function MudawwinAppShell() {
           <div className="text-xs font-medium text-[#475569] truncate">{breadcrumbLabel[activeTab]}</div>
           <div className="flex items-center gap-3 shrink-0">
             <span className="text-xs text-[#64748B] whitespace-nowrap">
-              {activeWorkspace.planName}
+              {planLabel(activeWorkspace, getAccountPlan(activeWorkspace))}
             </span>
           </div>
         </header>
@@ -715,11 +738,12 @@ function MudawwinAppShell() {
           ) : activeTab === 'phrasebook' ? (
             <PhrasebookView
               workspace={activeWorkspace}
-              customTemplates={customPhrasebook}
+              savedNotes={savedPhrasebook}
               notesLibrary={notesLibrary}
+              onOpenBilling={() => setActiveTab('billing')}
               onToast={showToast}
             />
-          ) : activeTab === 'billing' ? (
+          ) : activeTab === 'billing' && !isIosApp ? (
             <BillingView
               workspace={activeWorkspace}
               profile={profile}
@@ -736,6 +760,8 @@ function MudawwinAppShell() {
               notesLibrary={notesLibrary}
               deletedReports={deletedReports}
               canDelete={canDelete}
+              workspace={activeWorkspace}
+              onOpenBilling={() => setActiveTab('billing')}
             />
           ) : activeTab === 'admin' && isPlatformOwner ? (
             <PlatformAdminConsole
@@ -864,6 +890,7 @@ function MudawwinAppShell() {
         </div>
       )}
 
+      <FeedbackPrompt profile={profile} />
       <OfflineIndicator />
     </div>
   );

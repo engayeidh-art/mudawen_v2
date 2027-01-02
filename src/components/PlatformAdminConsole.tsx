@@ -13,6 +13,7 @@ import {
   Plus,
   RotateCcw,
   Shield,
+  Star,
   Tag,
   Trash2,
   Upload,
@@ -23,6 +24,7 @@ import {
 } from 'lucide-react';
 import { handleFirestoreError, OperationType } from '../lib/firebase';
 import { MediaMoveToR2Panel } from './MediaMoveToR2Panel';
+import { AdminFeedbackPanel } from './AdminFeedbackPanel';
 import {
   InspectionReport,
   NotesLibraryData,
@@ -35,6 +37,9 @@ import {
   Workspace,
 } from '../types/mudawwin';
 import { DEFAULT_BILLING_SETTINGS, PROPERTY_TYPES, SAUDI_CITIES } from '../data/sbcCatalog';
+import { LAUNCH_PLANS } from '../data/launchPlans';
+import { PlanTier, TIER_LABEL, accountPlan, readCatalog } from '../lib/planRules';
+import { formatExpiryDate, planLabel } from '../lib/subscription';
 import { countLibraryFindings } from '../data/notesLibraryV5';
 import {
   exportNotesLibraryToExcel,
@@ -46,7 +51,10 @@ import {
   adminApproveBankTransfer,
   adminDeleteOffer,
   adminDeletePlan,
+  adminEndPlan,
   adminFetchWorkspaceReports,
+  adminGrantPlan,
+  adminLaunchPlans,
   adminRejectBankTransfer,
   adminRejectIdentityChangeRequest,
   adminResetNotesLibrary,
@@ -58,6 +66,20 @@ import {
   adminUpdateLockedReportDetails,
   computeAuthoritativePaymentFromCatalog,
 } from '../lib/mudawwinService';
+
+/** What a plan document sells, as one choice in the editor. */
+type PlanKind = 'basic' | 'pro' | 'report' | 'revisit' | 'monthly' | 'pack';
+const PLAN_KINDS: { id: PlanKind; label: string; set: Pick<SubscriptionPlan, 'billingPeriod' | 'tier' | 'unit'> }[] = [
+  { id: 'basic', label: 'باقة «عادي»', set: { billingPeriod: 'monthly', tier: 'basic', unit: undefined } },
+  { id: 'pro', label: 'باقة «محترف»', set: { billingPeriod: 'monthly', tier: 'pro', unit: undefined } },
+  { id: 'report', label: 'تقرير إضافي', set: { billingPeriod: 'pack', tier: undefined, unit: 'report' } },
+  { id: 'revisit', label: 'زيارة مراجعة', set: { billingPeriod: 'pack', tier: undefined, unit: 'revisit' } },
+  { id: 'monthly', label: 'اشتراك شهري قديم', set: { billingPeriod: 'monthly', tier: undefined, unit: undefined } },
+  { id: 'pack', label: 'حزمة تقارير', set: { billingPeriod: 'pack', tier: undefined, unit: undefined } },
+];
+const planKind = (p: Partial<SubscriptionPlan>): PlanKind =>
+  p.tier || p.unit || (p.billingPeriod === 'pack' ? 'pack' : 'monthly');
+const unitWord = (p: Partial<SubscriptionPlan> | undefined) => (p?.unit === 'revisit' ? 'زيارة مراجعة' : 'تقرير');
 
 interface PlatformAdminConsoleProps {
   adminUid: string;
@@ -76,7 +98,7 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
   notesLibrary,
   onToast,
 }) => {
-  const [tab, setTab] = useState<'payments' | 'plans' | 'offers' | 'users' | 'issued_reports' | 'identity_requests' | 'library' | 'bank' | 'media_move'>('payments');
+  const [tab, setTab] = useState<'payments' | 'plans' | 'offers' | 'users' | 'issued_reports' | 'identity_requests' | 'library' | 'bank' | 'media_move' | 'feedback'>('payments');
   const [payments, setPayments] = useState<PaymentRequest[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
@@ -110,6 +132,44 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
   // Plan form
   const [editingPlan, setEditingPlan] = useState<Partial<SubscriptionPlan> | null>(null);
   const [planFeaturesText, setPlanFeaturesText] = useState('');
+
+  const catalog = readCatalog(plans);
+  const [busy, setBusy] = useState(false);
+  /** One admin action at a time, with its result or its error in words. */
+  const run = async (action: () => Promise<void>, done: string) => {
+    setBusy(true);
+    try {
+      await action();
+      onToast(done);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'تعذر تنفيذ العملية');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const sampleIban = (billingSettings?.iban || DEFAULT_BILLING_SETTINGS.iban).replace(/\s/g, '') === DEFAULT_BILLING_SETTINGS.iban;
+
+  const launchPlans = () => {
+    const stopped = plans.filter((p) => p.active && !LAUNCH_PLANS.some((x) => x.id === p.id)).map((p) => p.name);
+    const ok = window.confirm(
+      [
+        'تفعيل الباقتين على الموقع الآن؟',
+        LAUNCH_PLANS.map((p) => `${p.name}: ${p.priceSar} ريال`).join('\n'),
+        stopped.length ? `تتوقف عن البيع: ${stopped.join('، ')}` : '',
+        'تُقفل مزايا «محترف» على من ليس مشتركًا فيها، ويبدأ الشهر المجاني لكل حساب جديد.',
+      ]
+        .filter(Boolean)
+        .join('\n\n')
+    );
+    if (ok) run(() => adminLaunchPlans(plans), 'تم تفعيل الباقتين');
+  };
+
+  const grantPlan = (ws: Workspace, tier: PlanTier) => {
+    const reports = plans.find((p) => p.tier === tier)?.creditsIncluded ?? 0;
+    if (window.confirm(`منح «${ws.name}» باقة «${TIER_LABEL[tier]}» لمدة 30 يومًا و${reports} تقارير؟`)) {
+      run(() => adminGrantPlan(ws.id, tier, reports, plans), 'تم منح الباقة');
+    }
+  };
 
   // Offer form
   const [editingOffer, setEditingOffer] = useState<Partial<PromoOffer> | null>(null);
@@ -234,6 +294,7 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
             { id: 'library', label: 'قاموس الملاحظات (Excel)', icon: BookOpen },
             { id: 'bank', label: 'إعدادات الحساب البنكي', icon: Landmark },
             { id: 'media_move', label: 'نقل الصور للتخزين الجديد', icon: Upload },
+            { id: 'feedback', label: 'آراء المهندسين', icon: Star },
           ] as const
         ).map((item) => {
           const Icon = item.icon;
@@ -254,6 +315,7 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
       </div>
 
       {tab === 'media_move' && <MediaMoveToR2Panel />}
+      {tab === 'feedback' && <AdminFeedbackPanel onToast={onToast} />}
 
       {/* TAB 1: BANK TRANSFER APPROVALS */}
       {tab === 'payments' && (
@@ -286,7 +348,7 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
                         <span className="font-mono font-bold text-[#0F5C4D]">
                           {authCheck.planFound ? authCheck.authoritativeCredits : p.creditsToAdd}
                         </span>{' '}
-                        تقرير) · المبلغ المطلوب:{' '}
+                        {unitWord(matchedPlan)}) · المبلغ المطلوب:{' '}
                         <strong className="font-mono text-[#0F5C4D]">{p.finalPriceSar} ر.س</strong>
                         {p.offerCode ? ` · كود ${p.offerCode}` : ''}
                       </div>
@@ -382,6 +444,27 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
       {/* TAB 2: PLANS & PRICING */}
       {tab === 'plans' && (
         <div className="space-y-4">
+          {!catalog.live && (
+            <div className="bg-white border border-[#0F5C4D] rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="text-xs text-[#475569] leading-relaxed max-w-2xl">
+                <h2 className="text-sm font-display font-semibold text-[#0F172A]">باقتا «عادي» و«محترف» جاهزتان وغير مفعّلتين</h2>
+                <p>
+                  {LAUNCH_PLANS.map((p) => `${p.name} ${p.priceSar} ريال`).join('، ')}. عند التفعيل تتوقف الباقات الحالية عن البيع ولا تُحذف.
+                </p>
+                {sampleIban && (
+                  <p className="text-[#B91C1C] font-medium">رقم الآيبان المحفوظ رقم مثال. ضع رقمك من «إعدادات البنك» قبل التفعيل.</p>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={busy || sampleIban}
+                onClick={launchPlans}
+                className="px-5 py-2.5 rounded-xl bg-[#0F5C4D] text-white text-xs font-medium hover:bg-[#0B463B] disabled:opacity-50"
+              >
+                تفعيل الباقتين
+              </button>
+            </div>
+          )}
           <div className="flex justify-end">
             <button
               type="button"
@@ -414,12 +497,13 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
                     <span className={p.active ? 'text-[#16A34A] font-medium' : 'text-[#94A3B8]'}>
                       {p.active ? 'مفعّلة' : 'موقوفة'}
                     </span>
-                    <span className="font-mono text-[#64748B]">{p.billingPeriod === 'monthly' ? 'شهري' : 'حزمة'}</span>
+                    <span className="font-mono text-[#64748B]">{PLAN_KINDS.find((k) => k.id === planKind(p))?.label}</span>
                   </div>
                   <h3 className="text-base font-display font-bold text-[#0F172A]">{p.name}</h3>
                   <div className="text-xl font-mono font-bold text-[#0F5C4D]">{p.priceSar} ر.س</div>
                   <div className="text-xs text-[#475569] font-mono">
-                    {p.creditsIncluded} تقرير فحص
+                    {p.creditsIncluded} {unitWord(p)}
+                    {p.priceNote ? ` · ${p.priceNote}` : ''}
                   </div>
                 </div>
                 <div className="flex items-center justify-between pt-3 border-t border-[#E2E8F0]">
@@ -581,14 +665,54 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
               أرصدة المهندسين ({workspaces.length})
             </div>
             <div className="divide-y divide-[#E2E8F0]">
-              {workspaces.map((ws) => (
+              {workspaces.map((ws) => {
+                const account = accountPlan(ws, catalog, Date.now());
+                return (
                 <div key={ws.id} className="p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
                   <div>
                     <div className="text-sm font-semibold text-[#0F172A]">{ws.name}</div>
                     <div className="text-[#64748B] mt-0.5">
-                      {ws.planName} · الرصيد الحالي: <strong className="font-mono text-[#0F5C4D]">{ws.reportCredits}</strong>
+                      {planLabel(ws, account)}
+                      {catalog.live && account.tier ? ` حتى ${formatExpiryDate(account.expiresAtMs)}` : ''} · التقارير:{' '}
+                      <strong className="font-mono text-[#0F5C4D]">{account.usableCredits}</strong>
+                      {catalog.revisitPriceSar > 0 && (
+                        <>
+                          {' '}
+                          · زيارات المراجعة: <strong className="font-mono text-[#0F5C4D]">{account.revisitCredits}</strong>
+                        </>
+                      )}
                     </div>
                   </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                  {catalog.live && (
+                    <>
+                      {(['basic', 'pro'] as PlanTier[]).map((tier) => (
+                        <button
+                          key={tier}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => grantPlan(ws, tier)}
+                          className="px-3.5 py-1.5 rounded-xl border border-[#CBD5E1] bg-white text-xs font-medium text-[#0F172A] hover:bg-[#F1F4F6] disabled:opacity-50"
+                        >
+                          منح «{TIER_LABEL[tier]}» 30 يومًا
+                        </button>
+                      ))}
+                      {account.tier && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            if (window.confirm(`إنهاء باقة «${ws.name}» الآن؟ تنتهي تقارير الباقة غير المستخدمة، وتبقى التقارير الإضافية.`)) {
+                              run(() => adminEndPlan(ws.id), 'تم إنهاء الباقة');
+                            }
+                          }}
+                          className="px-3.5 py-1.5 rounded-xl border border-[#CBD5E1] bg-white text-xs font-medium text-[#B91C1C] hover:bg-[#FEF2F2] disabled:opacity-50"
+                        >
+                          إنهاء الباقة
+                        </button>
+                      )}
+                    </>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
@@ -600,8 +724,10 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
                   >
                     تعديل الرصيد
                   </button>
+                  </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -1040,7 +1166,12 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
                   priceSar: Number(editingPlan.priceSar) || 0,
                   billingPeriod: (editingPlan.billingPeriod as 'monthly' | 'pack') || 'monthly',
                   creditsIncluded: Number(editingPlan.creditsIncluded) || 1,
-                  maxMembers: 1,
+                  maxMembers: editingPlan.maxMembers || 1,
+                  tier: editingPlan.tier,
+                  unit: editingPlan.unit,
+                  priceNote: editingPlan.priceNote,
+                  freeRevisits: editingPlan.freeRevisits,
+                  startsAt: editingPlan.startsAt,
                   features: planFeaturesText
                     .split('\n')
                     .map((s) => s.trim())
@@ -1078,7 +1209,7 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] text-[#64748B]">عدد التقارير</label>
+                  <label className="text-[11px] text-[#64748B]">{editingPlan.unit === 'revisit' ? 'عدد الزيارات' : 'عدد التقارير'}</label>
                   <input
                     type="number"
                     dir="ltr"
@@ -1090,12 +1221,16 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <select
-                  value={editingPlan.billingPeriod || 'monthly'}
-                  onChange={(e) => setEditingPlan({ ...editingPlan, billingPeriod: e.target.value as 'monthly' | 'pack' })}
+                  aria-label="نوع الباقة"
+                  value={planKind(editingPlan)}
+                  onChange={(e) => setEditingPlan({ ...editingPlan, ...PLAN_KINDS.find((k) => k.id === e.target.value)!.set })}
                   className="px-3 py-2 rounded-xl border border-[#CBD5E1] text-xs bg-white"
                 >
-                  <option value="monthly">اشتراك شهري</option>
-                  <option value="pack">حزمة رصيد</option>
+                  {PLAN_KINDS.map((k) => (
+                    <option key={k.id} value={k.id}>
+                      {k.label}
+                    </option>
+                  ))}
                 </select>
                 <label className="flex items-center gap-2 text-xs px-2">
                   <input
@@ -1106,6 +1241,30 @@ export const PlatformAdminConsole: React.FC<PlatformAdminConsoleProps> = ({
                   />
                   <span>باقة نشطة</span>
                 </label>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[11px] text-[#64748B]">عبارة بجانب السعر (اختياري)</label>
+                  <input
+                    value={editingPlan.priceNote || ''}
+                    placeholder="سعر الإطلاق"
+                    onChange={(e) => setEditingPlan({ ...editingPlan, priceNote: e.target.value })}
+                    className="w-full px-2.5 py-2 rounded-xl border border-[#CBD5E1] text-xs"
+                  />
+                </div>
+                {editingPlan.tier === 'pro' && (
+                  <div>
+                    <label className="text-[11px] text-[#64748B]">زيارات مراجعة مجانية لكل تقرير</label>
+                    <input
+                      type="number"
+                      min={0}
+                      dir="ltr"
+                      value={editingPlan.freeRevisits ?? 0}
+                      onChange={(e) => setEditingPlan({ ...editingPlan, freeRevisits: Number(e.target.value) })}
+                      className="w-full px-2.5 py-2 rounded-xl border border-[#CBD5E1] text-xs font-mono"
+                    />
+                  </div>
+                )}
               </div>
               <div>
                 <label className="text-[11px] text-[#64748B]">المزايا (سطر لكل ميزة)</label>

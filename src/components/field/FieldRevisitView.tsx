@@ -41,7 +41,14 @@ import {
   updateDefectItem,
   updateReportFields,
 } from '../../lib/mudawwinService';
-import { saveAndUploadPhoto } from '../../lib/photoVault';
+import { dataUrlToBlob, saveAndUploadPhoto, saveCapturedDataUrlAndUpload } from '../../lib/photoVault';
+import {
+  cancelNativeCamera,
+  hasNativeBridge,
+  shootNativePhoto,
+  startNativeCamera,
+  type NativeCameraSession,
+} from '../../lib/nativeApp';
 import { AnnotatedImage } from '../AnnotatedImage';
 import { LightboxPhotoItem, PhotoLightboxModal } from '../PhotoLightboxModal';
 import { defectLocationLabel } from '../../lib/defectLocations';
@@ -100,6 +107,37 @@ function playRevisitShutter(enabled: boolean) {
   }
 }
 
+/** A 3:4 portrait frame of the live picture. */
+async function grabVideoFrame(video: HTMLVideoElement): Promise<Blob> {
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  const targetAspect = 3 / 4;
+  let sx = 0;
+  let sy = 0;
+  let sw = vw;
+  let sh = vh;
+  if (vw / vh > targetAspect) {
+    sw = Math.round(vh * targetAspect);
+    sx = Math.round((vw - sw) / 2);
+  } else {
+    sh = Math.round(vw / targetAspect);
+    sy = Math.round((vh - sh) / 2);
+  }
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 1200;
+  canvas.height = 1600;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas unavailable');
+  ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+
+  const blob = await new Promise<Blob | null>((resolve) =>
+    canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.85)
+  );
+  if (!blob) throw new Error('تعذر التقاط الصورة');
+  return blob;
+}
+
 export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
   workspace,
   report,
@@ -148,6 +186,9 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
 
   // Live camera refs for both "تم · صوّر" and "لم يتم · صوّر"
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const cameraRootRef = useRef<HTMLDivElement | null>(null);
+  const cameraFrameRef = useRef<HTMLDivElement | null>(null);
+  const nativeCameraRef = useRef<NativeCameraSession | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const fallbackFileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -355,6 +396,10 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
   };
 
   const stopCameraStream = useCallback(() => {
+    if (nativeCameraRef.current) {
+      nativeCameraRef.current.stop();
+      nativeCameraRef.current = null;
+    }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -372,6 +417,36 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
     }
     let cancelled = false;
     setCameraError(null);
+
+    if (hasNativeBridge) {
+      // The phone's own camera, drawn behind this screen; it stops while the app is in the background
+      let starting = false;
+      const start = async () => {
+        if (starting || nativeCameraRef.current || !cameraRootRef.current || !cameraFrameRef.current) return;
+        starting = true;
+        try {
+          const session = await startNativeCamera(cameraRootRef.current, cameraFrameRef.current, 'environment');
+          if (cancelled || document.visibilityState === 'hidden') session.stop();
+          else nativeCameraRef.current = session;
+        } catch {
+          if (!cancelled) setCameraError('تعذر فتح الكاميرا. تأكد من السماح بها في إعدادات الآيفون، أو صوّر بالزر أدناه.');
+        } finally {
+          starting = false;
+        }
+      };
+      const onVisibility = () => {
+        if (document.visibilityState === 'hidden') stopCameraStream();
+        else void start();
+      };
+      void start();
+      document.addEventListener('visibilitychange', onVisibility);
+      return () => {
+        cancelled = true;
+        document.removeEventListener('visibilitychange', onVisibility);
+        if (starting) cancelNativeCamera();
+        stopCameraStream();
+      };
+    }
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setCameraError('استخدم زر التصوير البديل لالتقاط صورة من كاميرا الجوال.');
@@ -413,48 +488,25 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
   // Capture a 3:4 portrait photo from live stream and upload/cache offline
   const handleCaptureDoneFrame = async () => {
     if (!currentDefect || capturingPhoto) return;
+    const native = nativeCameraRef.current;
     const video = videoRef.current;
-    if (!video || !video.videoWidth || !video.videoHeight) {
+    if (!native && (!video || !video.videoWidth || !video.videoHeight)) {
       fallbackFileInputRef.current?.click();
       return;
     }
     setCapturingPhoto(true);
-    playRevisitShutter(shutterSoundEnabled);
+    if (!native?.info.systemSound) playRevisitShutter(shutterSoundEnabled);
     try {
-      const vw = video.videoWidth;
-      const vh = video.videoHeight;
-      const targetAspect = 3 / 4;
-      let sx = 0;
-      let sy = 0;
-      let sw = vw;
-      let sh = vh;
-      if (vw / vh > targetAspect) {
-        sw = Math.round(vh * targetAspect);
-        sx = Math.round((vw - sw) / 2);
-      } else {
-        sh = Math.round(vw / targetAspect);
-        sy = Math.round((vh - sh) / 2);
-      }
-
-      const canvas = document.createElement('canvas');
-      canvas.width = 1200;
-      canvas.height = 1600;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('Canvas unavailable');
-      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-
-      const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.85)
-      );
-      if (!blob) throw new Error('تعذر التقاط الصورة');
+      const nativeShot = native ? await shootNativePhoto() : null;
+      const blob = nativeShot ? dataUrlToBlob(nativeShot) : await grabVideoFrame(video!);
       const file = new File([blob], `after_${currentDefect.id}_${Date.now()}.jpg`, {
         type: 'image/jpeg',
       });
 
-      const uploaded = await saveAndUploadPhoto(workspace.id, report.id, file, undefined, {
-        defectId: currentDefect.id,
-        slot: 'after',
-      });
+      const target = { defectId: currentDefect.id, slot: 'after' as const };
+      const uploaded = nativeShot
+        ? await saveCapturedDataUrlAndUpload(workspace.id, report.id, nativeShot, blob, file.name, undefined, target)
+        : await saveAndUploadPhoto(workspace.id, report.id, file, undefined, target);
       const newPhoto: DefectPhoto = {
         id: uploaded.photoId,
         url: uploaded.downloadUrl,
@@ -730,7 +782,7 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
                   </div>
                 ) : (
                   <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
-                    ستُنشأ زيارة المتابعة الأولى تلقائياً عند البدء، مع حفظ كل حكم وصورة أولاً بأول بدون خصم رصيد.
+                    ستُنشأ زيارة المتابعة الأولى تلقائياً عند البدء، مع حفظ كل حكم وصورة أولاً بأول. التسجيل مجاني.
                   </p>
                 )}
               </div>
@@ -1165,7 +1217,7 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
 
       {/* ==================== UNIFIED CAMERA OVERLAY FOR BOTH "تم · صوّر" & "لم يتم · صوّر" ==================== */}
       {cameraOverlayMode && currentDefect && (
-        <div className="fixed inset-0 z-50 bg-black text-white flex flex-col">
+        <div ref={cameraRootRef} className="fixed inset-0 z-50 bg-black text-white flex flex-col">
           {/* Top Bar */}
           <div className="pt-safe px-4 py-3 flex items-center justify-between gap-2 bg-black/80">
             <button
@@ -1205,7 +1257,7 @@ export const FieldRevisitView: React.FC<FieldRevisitViewProps> = ({
           </div>
 
           {/* Live Camera Viewport */}
-          <div className="relative flex-1 bg-black flex items-center justify-center overflow-hidden">
+          <div ref={cameraFrameRef} className="native-cam-clear relative flex-1 bg-black flex items-center justify-center overflow-hidden">
             {cameraError ? (
               <div className="p-6 text-center space-y-4 max-w-xs">
                 <p className="text-xs text-white/85 leading-relaxed">{cameraError}</p>

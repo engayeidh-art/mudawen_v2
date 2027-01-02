@@ -14,14 +14,17 @@ for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) {
 const ImportApp = lazy(() => import('./importTool/ImportApp'));
 const RescueApp = lazy(() => import('./rescueTool/RescueApp'));
 const ConnectApp = lazy(() => import('./connect/ConnectApp'));
+const AppLogin = lazy(() => import('./appLogin/AppLogin'));
 const isImport = /^\/import(\.html)?\/?$/.test(window.location.pathname);
 const isRescue = /^\/rescue\/?$/.test(window.location.pathname);
 // Claude, ChatGPT… open this to ask for the engineer's permission (worker/aiAuth.js)
 const isConnect = window.location.pathname === '/api/oauth/authorize';
+// Google sign-in for the iPhone app, in the system's browser sheet
+const isAppLogin = /^\/app-login\/?$/.test(window.location.pathname);
 
 createRoot(document.getElementById('root')!).render(
-  isImport || isRescue || isConnect ? (
-    <Suspense fallback={null}>{isConnect ? <ConnectApp /> : isRescue ? <RescueApp /> : <ImportApp />}</Suspense>
+  isImport || isRescue || isConnect || isAppLogin ? (
+    <Suspense fallback={null}>{isAppLogin ? <AppLogin /> : isConnect ? <ConnectApp /> : isRescue ? <RescueApp /> : <ImportApp />}</Suspense>
   ) : (
     <App />
   )

@@ -8,7 +8,9 @@ import {
   sanitizeZipSegment,
 } from '../lib/reportDocumentBuilder';
 import { exportReportPagesToPdf } from '../lib/reportExporters';
+import { pageUrlOfReport } from '../lib/engineerPage';
 import { compressImageFile } from '../lib/photoVault';
+import { askForFeedback } from '../lib/feedback';
 import { ReportA4Document } from './ReportA4Document';
 
 interface ReportPdfPreviewModalProps {
@@ -42,6 +44,8 @@ export const ReportPdfPreviewModal: React.FC<ReportPdfPreviewModalProps> = ({
   const [pdfProgress, setPdfProgress] = useState<{ current: number; total: number } | null>(null);
   const [autoTriggered, setAutoTriggered] = useState(false);
 
+  const [engineerPage, setEngineerPage] = useState('');
+
   const exportContainerRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -53,11 +57,15 @@ export const ReportPdfPreviewModal: React.FC<ReportPdfPreviewModalProps> = ({
   useEffect(() => {
     let active = true;
     setLoadingPhotos(true);
-    resolveAllDocumentPhotos(docModel, photoContext, (done, total) => {
-      if (active) setPhotoProgress({ done, total });
-    })
-      .then((map) => {
+    Promise.all([
+      resolveAllDocumentPhotos(docModel, photoContext, (done, total) => {
+        if (active) setPhotoProgress({ done, total });
+      }),
+      pageUrlOfReport(docModel.meta.verifyCode),
+    ])
+      .then(([map, pageUrl]) => {
         if (active) {
+          setEngineerPage(pageUrl);
           setPhotoDataMap(map);
           setLoadingPhotos(false);
         }
@@ -107,6 +115,9 @@ export const ReportPdfPreviewModal: React.FC<ReportPdfPreviewModalProps> = ({
         (current, total) => setPdfProgress({ current, total })
       );
       onToast?.('تم توليد وتحميل ملف التقرير PDF بنجاح');
+      // The client's public page opens this too, without a workspace: only the engineer is asked
+      const { workspaceId, reportId } = photoContext;
+      if (workspaceId && reportId) askForFeedback({ workspaceId, reportId, source: 'pdf' });
     } catch (err) {
       onToast?.(err instanceof Error ? err.message : 'تعذر إنشاء ملف PDF');
     } finally {
@@ -117,8 +128,9 @@ export const ReportPdfPreviewModal: React.FC<ReportPdfPreviewModalProps> = ({
 
   useEffect(() => {
     if (autoDownloadOnReady && !loadingPhotos && !autoTriggered && exportContainerRef.current) {
-      setAutoTriggered(true);
       const timer = setTimeout(() => {
+        // Marked only now: marking it earlier re-ran this effect, whose cleanup cancelled the download
+        setAutoTriggered(true);
         handleDownloadPdf();
       }, 350);
       return () => clearTimeout(timer);
@@ -257,6 +269,7 @@ export const ReportPdfPreviewModal: React.FC<ReportPdfPreviewModalProps> = ({
               document={docModel}
               photoDataMap={photoDataMap}
               coverPhotoDataUrl={effectiveCoverDataUrl}
+              engineerPageUrl={engineerPage}
               containerRef={exportContainerRef}
             />
           </div>

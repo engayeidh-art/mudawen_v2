@@ -26,6 +26,7 @@ import {
 import { auth } from '../../lib/firebase';
 import { collection, db, getDocs, getDocsFromCache } from '../../lib/db';
 import { subscribeClientProjects } from '../../lib/clientProjects';
+import { askForFeedback } from '../../lib/feedback';
 import {
   ClientProject,
   ClientRecord,
@@ -44,6 +45,7 @@ import {
 import {
   normalizeCustomization,
   setAccountCustomization,
+  PRO_CUSTOM_KEYS,
   useAccountCustomization,
 } from '../../lib/customization';
 import {
@@ -64,6 +66,8 @@ import {
   SyncQueueItem,
 } from '../../lib/photoVault';
 import { useOnlineStatus } from '../../hooks/usePWA';
+import { DeleteAccount } from '../DeleteAccount';
+import { isIosApp } from '../../lib/nativeApp';
 import { OfflineIndicator, PWAInstallButton } from '../PWAControls';
 import { SiteFooter } from '../SiteFooter';
 import { FieldTourView } from './FieldTourView';
@@ -71,10 +75,9 @@ import { FieldRevisitView } from './FieldRevisitView';
 import { reportStage } from '../../lib/reportStage';
 import { StageFilter, StageTabs } from '../StageTabs';
 
-// Loaded on demand: it brings the Excel/ZIP writers, which the tour itself never needs
-const PlatformEntryView = React.lazy(() => import('../PlatformEntryView').then((m) => ({ default: m.PlatformEntryView })));
-
 type FieldTab = 'visits' | 'sync' | 'account';
+import { TrialNotice } from '../TrialNotice';
+import { PRO_ONLY_MSG, getAccountPlan, planLabel, useCatalog, useProOpen } from '../../lib/subscription';
 
 interface QueuePreviewRow {
   item: SyncQueueItem;
@@ -143,7 +146,14 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
 
   // Phone switches for voice mode + big buttons (same account customization as the office)
   const accountCustom = useAccountCustomization();
+  const proOpen = useProOpen();
+  useCatalog();
+  const plan = getAccountPlan(workspace);
   const togglePhoneCustom = (key: 'voiceNotes' | 'bigButtons' | 'fullCoverage') => {
+    if (!proOpen && PRO_CUSTOM_KEYS.includes(key)) {
+      onToast(PRO_ONLY_MSG);
+      return;
+    }
     const next = { ...normalizeCustomization(profile.customization), ...normalizeCustomization(accountCustom) };
     next[key] = !accountCustom[key];
     setAccountCustomization(next);
@@ -359,17 +369,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
     [workspace.id]
   );
 
-  // «تعبئة المنصة»: an issued report's notes under the inspection platform's own items
-  const [platformEntry, setPlatformEntry] = useState<{ report: InspectionReport; defects: DefectItem[] } | null>(null);
-  const openPlatformEntry = async (rep: InspectionReport) => {
-    try {
-      setPlatformEntry({ report: rep, defects: await readReportDefects(rep.id) });
-    } catch {
-      onToast('تعذر فتح ملاحظات التقرير. حاول مرة أخرى.');
-    }
-  };
-
-  // Report data ZIP (photos folder per finding + Excel) for any report, draft or issued.
+  // Report data ZIP (a folder per library item + Excel) for any report, draft or issued.
   // Works offline: findings come from the local Firestore cache and photos from the phone's vault.
   const handleExportReportZip = useCallback(
     async (rep: InspectionReport) => {
@@ -399,6 +399,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
         );
         await exportPlatformZipBundle(docModel, photoMap, (stage) => setReportZipStage(stage));
         onToast(`تم تجهيز ملف ZIP للتقرير (${defects.length} ملاحظة)`);
+        askForFeedback({ workspaceId: workspace.id, reportId: rep.id, source: 'zip' });
       } catch (err) {
         onToast(err instanceof Error ? err.message : 'تعذّر تجهيز ملف ZIP للتقرير');
       } finally {
@@ -475,7 +476,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
         inspectionDate: new Date().toISOString().slice(0, 10),
         withSampleDefects: false,
         noRooms: visitNoRooms,
-        clientProjectId: visitProjectId || undefined,
+        clientProjectId: (proOpen && visitProjectId) || undefined,
         clientProjectName: clientProjects.find((p) => p.id === visitProjectId)?.name,
       });
       setVisitProjectId('');
@@ -610,6 +611,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 pt-4 pb-24">
         {activeTab === 'visits' && (
           <div className="space-y-4">
+            <TrialNotice workspace={workspace} />
             {/* Top Primary CTA + Search */}
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
               <div className="md:col-span-7 relative">
@@ -722,15 +724,6 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                             )}
                             <span>{reportZipBusyId === rep.id ? reportZipStage || 'جاري التجهيز...' : 'ZIP'}</span>
                           </button>
-                          )}
-                          {rep.creditConsumed && (
-                            <button
-                              type="button"
-                              onClick={() => openPlatformEntry(rep)}
-                              className="px-2.5 py-1.5 rounded-xl border border-[#E2E8F0] dark:border-[#243240] text-[#334155] dark:text-[#CBD5E1] text-[11px] font-bold"
-                            >
-                              تعبئة المنصة
-                            </button>
                           )}
                           {rep.creditConsumed && (
                             <button
@@ -887,9 +880,9 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                   الجوال: <span dir="ltr" className="font-mono text-[#0F172A] dark:text-[#F1F5F9]">{profile.phone}</span>
                 </div>
                 <div className="pt-2 mt-2 border-t border-[#E2E8F0] dark:border-[#243240] flex items-center justify-between">
-                  <span>{workspace.planName}</span>
+                  <span>{planLabel(workspace, plan)}</span>
                   <span className="font-mono font-semibold tabular-nums text-[#0F5C4D] dark:text-[#34D399]">
-                    {workspace.reportCredits} رصيد متبقي
+                    {plan.usableCredits} رصيد متبقي
                   </span>
                 </div>
               </div>
@@ -898,7 +891,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
             {/* Install PWA on iPhone / Android + Mode Controls */}
             <div className="bg-white dark:bg-[#131C24] border border-[#E2E8F0] dark:border-[#243240] rounded-2xl p-5 space-y-3">
               <div className="text-xs font-semibold text-[#64748B] dark:text-[#94A3B8]">
-                التثبيت على الجوال ووضع العرض
+                {isIosApp ? 'العرض والحساب' : 'التثبيت على الجوال ووضع العرض'}
               </div>
 
               <PWAInstallButton variant="field" />
@@ -930,7 +923,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                 onClick={() => togglePhoneCustom('voiceNotes')}
                 className="w-full min-h-[46px] px-4 rounded-xl border border-[#E2E8F0] dark:border-[#243240] text-xs font-semibold flex items-center justify-between"
               >
-                <span>{accountCustom.voiceNotes ? 'الوضع الصوتي (مفعّل)' : 'الوضع الصوتي (مطفأ)'}</span>
+                <span>{!proOpen ? 'الوضع الصوتي · في «محترف»' : accountCustom.voiceNotes ? 'الوضع الصوتي (مفعّل)' : 'الوضع الصوتي (مطفأ)'}</span>
                 <Mic className={`w-4 h-4 ${accountCustom.voiceNotes ? 'text-[#0F5C4D] dark:text-[#34D399]' : 'text-[#64748B]'}`} />
               </button>
 
@@ -948,7 +941,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                 onClick={() => togglePhoneCustom('fullCoverage')}
                 className="w-full min-h-[46px] px-4 rounded-xl border border-[#E2E8F0] dark:border-[#243240] text-xs font-semibold flex items-center justify-between"
               >
-                <span>{accountCustom.fullCoverage ? 'التغطية الكاملة (مفعّل)' : 'التغطية الكاملة (مطفأ)'}</span>
+                <span>{!proOpen ? 'التغطية الكاملة · في «محترف»' : accountCustom.fullCoverage ? 'التغطية الكاملة (مفعّل)' : 'التغطية الكاملة (مطفأ)'}</span>
                 <ClipboardCheck className={`w-4 h-4 ${accountCustom.fullCoverage ? 'text-[#0F5C4D] dark:text-[#34D399]' : 'text-[#64748B]'}`} />
               </button>
 
@@ -969,6 +962,8 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
                 <LogOut className="w-4 h-4" />
                 <span>تسجيل الخروج</span>
               </button>
+
+              <DeleteAccount />
             </div>
           </div>
         )}
@@ -1028,7 +1023,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
             }`}
           >
             <UserIcon className="w-5 h-5" />
-            <span>الحساب والتثبيت</span>
+            <span>{isIosApp ? 'الحساب' : 'الحساب والتثبيت'}</span>
           </button>
         </div>
       </nav>
@@ -1100,7 +1095,7 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
               </div>
 
               {/* Client project: its past notes show under «سابقة» while recording */}
-              {clientProjects.length > 0 && (
+              {proOpen && clientProjects.length > 0 && (
                 <div>
                   <label className="block text-xs font-medium text-[#475569] dark:text-[#CBD5E1] mb-1.5">
                     مشروع العميل (اختياري)
@@ -1288,19 +1283,6 @@ export const FieldAppShell: React.FC<FieldAppShellProps> = ({
             </form>
           </div>
         </div>
-      )}
-
-      {platformEntry && (
-        <React.Suspense fallback={null}>
-          <PlatformEntryView
-            workspaceId={workspace.id}
-            profile={profile}
-            report={platformEntry.report}
-            defects={platformEntry.defects}
-            onClose={() => setPlatformEntry(null)}
-            onToast={onToast}
-          />
-        </React.Suspense>
       )}
 
       <OfflineIndicator positionedForMobile />
