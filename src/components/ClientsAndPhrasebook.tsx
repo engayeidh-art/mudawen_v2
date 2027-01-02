@@ -19,7 +19,6 @@ import {
   FINDING_TYPES,
   SECTIONS,
   SPACE_TYPES,
-  flattenLibraryToTemplates,
   getComponentsForSpaceType,
   normalizeActionType,
   normalizeFindingType,
@@ -30,8 +29,17 @@ import {
   deleteClientRecord,
   deleteCustomPhrasebookTemplate,
   saveClientRecord,
+  saveLibraryEdit,
   updateCustomPhrasebookTemplate,
 } from '../lib/mudawwinService';
+
+import { withApprovedLists } from '../data/approvedLists';
+import { withFieldNotes } from '../data/fieldNotes';
+import { withTourNotes } from '../data/tourNotes';
+import { editsByNote, findingToTemplate, isLibraryEdit, noteKey, withMyNotes } from '../lib/myLibrary';
+import { useProOpen } from '../lib/subscription';
+import { LibraryNoteForm, LibraryNoteValues } from './LibraryNoteForm';
+import { ProLock } from './ProLock';
 
 interface ClientsViewProps {
   workspace: Workspace;
@@ -311,19 +319,60 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   );
 };
 
+/** What the engineer can change in a library note. */
+const wordingOf = (t: PhrasebookTemplate) => ({
+  title: t.title,
+  shortTitle: t.shortTitle || '',
+  description: t.description || '',
+  recommendation: t.recommendation || '',
+  sbcCode: t.sbcCode || '',
+  actionType: normalizeActionType(t.actionType, t.severity),
+  findingType: normalizeFindingType(t.findingType),
+});
+function sameWording(a: PhrasebookTemplate, b: PhrasebookTemplate | undefined): boolean {
+  if (!b) return false;
+  const x = wordingOf(a);
+  const y = wordingOf(b);
+  return (Object.keys(x) as (keyof typeof x)[]).every((k) => x[k].trim() === y[k].trim());
+}
+
 interface PhrasebookViewProps {
   workspace: Workspace;
-  customTemplates: PhrasebookTemplate[];
+  /** Everything saved in the account: his own notes, and his edits of library notes. */
+  savedNotes: PhrasebookTemplate[];
   notesLibrary: NotesLibraryData;
+  onOpenBilling: () => void;
   onToast: (msg: string) => void;
 }
 
 export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
   workspace,
-  customTemplates,
-  notesLibrary,
+  savedNotes,
+  notesLibrary: storedLibrary,
+  onOpenBilling,
   onToast,
 }) => {
+  const proOpen = useProOpen();
+  // The same lists the visit and the report show
+  const sharedLibrary = useMemo(() => withApprovedLists(withTourNotes(withFieldNotes(storedLibrary))), [storedLibrary]);
+  const customTemplates = useMemo(() => savedNotes.filter((t) => !isLibraryEdit(t)), [savedNotes]);
+  const edits = useMemo(() => (proOpen ? savedNotes.filter(isLibraryEdit) : []), [savedNotes, proOpen]);
+  const notesLibrary = useMemo(() => withMyNotes(sharedLibrary, edits), [sharedLibrary, edits]);
+  const editOf = useMemo(() => editsByNote(edits), [edits]);
+  /** Library notes as they are shared, to tell what he changed and to bring it back. */
+  const originals = useMemo(
+    () =>
+      new Map(
+        sharedLibrary.components.flatMap((c) =>
+          c.findings.map((f) => [noteKey(c.component, f.title), findingToTemplate(c.component, f)] as const)
+        )
+      ),
+    [sharedLibrary]
+  );
+  const [view, setView] = useState<'all' | 'mine' | 'hidden'>('all');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
   const [spaceFilter, setSpaceFilter] = useState<'all' | SpaceType>('all');
   const [componentFilter, setComponentFilter] = useState<string>('all');
   const [sectionFilter, setSectionFilter] = useState<'all' | SectionName>('all');
@@ -340,17 +389,22 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
     return getComponentsForSpaceType(notesLibrary, spaceFilter);
   }, [notesLibrary, spaceFilter, allComponentNames]);
 
-  // Add custom template form state
-  const [componentName, setComponentName] = useState<string>(allComponentNames[0] || 'الجدران والدهانات');
-  const [section, setSection] = useState<SectionName>('تشطيبات');
-  const [actionType, setActionType] = useState<ActionType>('لازم');
-  const [findingType, setFindingType] = useState<FindingType>('عيب');
-  const [title, setTitle] = useState('');
-  const [sbcCode, setSbcCode] = useState('');
-  const [description, setDescription] = useState('');
-  const [recommendation, setRecommendation] = useState('');
-
-  const libraryTemplates = useMemo(() => flattenLibraryToTemplates(notesLibrary), [notesLibrary]);
+  const libraryTemplates = useMemo(
+    () => notesLibrary.components.flatMap((c) => c.findings.map((f) => findingToTemplate(c.component, f))),
+    [notesLibrary]
+  );
+  const hiddenTemplates = useMemo(
+    () =>
+      [...editOf].flatMap(([title, e]) => {
+        const original = originals.get(title);
+        return e.hidden && original ? [{ ...original, ...wordingOf(e) }] : [];
+      }),
+    [editOf, originals]
+  );
+  const changed = (item: PhrasebookTemplate) => {
+    const title = noteKey(item.component, item.libraryTitle || '');
+    return Boolean(editOf.get(title) && !editOf.get(title)!.hidden);
+  };
 
   // Field-added custom notes waiting for engineer review/completion (isCustom === true)
   const fieldCustomTemplates = useMemo(
@@ -478,7 +532,12 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
         actionType: normalizeActionType(t.actionType, t.severity),
         findingType: normalizeFindingType(t.findingType),
       }));
-    const all = [...normalizedCustom, ...libraryTemplates];
+    const all =
+      view === 'hidden'
+        ? hiddenTemplates
+        : view === 'mine'
+          ? [...normalizedCustom, ...libraryTemplates.filter(changed)]
+          : [...normalizedCustom, ...libraryTemplates];
     const q = search.trim().toLowerCase();
     const allowedComponents = spaceFilter === 'all' ? null : new Set(visibleComponents);
 
@@ -494,28 +553,57 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
         (i.recommendation || '').toLowerCase().includes(q)
       );
     });
-  }, [customTemplates, libraryTemplates, spaceFilter, visibleComponents, componentFilter, sectionFilter, search]);
+  }, [customTemplates, libraryTemplates, hiddenTemplates, editOf, view, spaceFilter, visibleComponents, componentFilter, sectionFilter, search]);
 
-  const handleAdd = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim()) return;
-    await addCustomPhrasebookTemplate(workspace.id, {
-      component: componentName,
-      section,
-      actionType,
-      findingType,
-      title,
-      description,
-      sbcCode,
-      recommendation,
-    });
-    setTitle('');
-    setDescription('');
-    setRecommendation('');
-    setSbcCode('');
+  const handleAdd = async (values: LibraryNoteValues) => {
+    await addCustomPhrasebookTemplate(workspace.id, values);
     setShowAdd(false);
-    onToast('تم حفظ الملاحظة في قاموس المكتب');
+    onToast(proOpen ? 'تمت إضافة الملاحظة إلى مكتبتك' : 'تم حفظ الملاحظة في قاموس المكتب');
   };
+
+  const handleSaveNote = async (item: PhrasebookTemplate, values: LibraryNoteValues) => {
+    if (!item.libraryTitle) {
+      await updateCustomPhrasebookTemplate(workspace.id, item.id, values);
+    } else if (sameWording({ ...item, ...values }, originals.get(noteKey(item.component, item.libraryTitle)))) {
+      await restoreOriginal(item);
+    } else {
+      await saveLibraryEdit(workspace.id, { ...item, ...values });
+    }
+    setEditingId(null);
+    onToast('تم حفظ صياغتك. التقارير السابقة تبقى كما هي');
+  };
+
+  const restoreOriginal = async (item: PhrasebookTemplate) => {
+    const edit = editOf.get(noteKey(item.component, item.libraryTitle || ''));
+    if (edit) await deleteCustomPhrasebookTemplate(workspace.id, edit.id);
+  };
+
+  const run = async (item: PhrasebookTemplate, action: () => Promise<void>, done: string) => {
+    setBusyId(item.id);
+    try {
+      await action();
+      onToast(done);
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'تعذر الحفظ');
+    } finally {
+      setBusyId(null);
+    }
+  };
+  const hide = (item: PhrasebookTemplate) =>
+    run(
+      item,
+      () => saveLibraryEdit(workspace.id, item, true),
+      'أُخفيت الملاحظة من قوائمك. تجدها في «المخفية»'
+    );
+  const unhide = (item: PhrasebookTemplate) =>
+    run(
+      item,
+      () =>
+        sameWording(item, originals.get(noteKey(item.component, item.libraryTitle || '')))
+          ? restoreOriginal(item)
+          : saveLibraryEdit(workspace.id, item),
+      'عادت الملاحظة إلى قوائمك'
+    );
 
   return (
     <div className="space-y-5">
@@ -537,113 +625,13 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
       </div>
 
       {showAdd && (
-        <form onSubmit={handleAdd} className="bg-white border border-[#0F5C4D]/30 rounded-2xl p-6 space-y-4">
-          <div className="text-sm font-display font-semibold text-[#0F172A]">إضافة ملاحظة خاصة بمساحة العمل</div>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[#334155] mb-1">المكوّن</label>
-              <select
-                value={componentName}
-                onChange={(e) => setComponentName(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-[#CBD5E1] text-xs bg-white"
-              >
-                {allComponentNames.map((c) => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#334155] mb-1">القسم</label>
-              <select
-                value={section}
-                onChange={(e) => setSection(e.target.value as SectionName)}
-                className="w-full px-3 py-2 rounded-xl border border-[#CBD5E1] text-xs bg-white"
-              >
-                {SECTIONS.map((s) => (
-                  <option key={s} value={s}>{sectionLabel(s)}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#334155] mb-1">نوع الإجراء</label>
-              <select
-                value={actionType}
-                onChange={(e) => setActionType(e.target.value as ActionType)}
-                className="w-full px-3 py-2 rounded-xl border border-[#CBD5E1] text-xs bg-white"
-              >
-                {ACTION_TYPES.map((a) => (
-                  <option key={a} value={a}>{a}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#334155] mb-1">نوع الملاحظة</label>
-              <select
-                value={findingType}
-                onChange={(e) => setFindingType(e.target.value as FindingType)}
-                className="w-full px-3 py-2 rounded-xl border border-[#CBD5E1] text-xs bg-white"
-              >
-                {FINDING_TYPES.map((f) => (
-                  <option key={f} value={f}>{f}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div className="md:col-span-2">
-              <label className="block text-xs font-medium text-[#334155] mb-1">عنوان الملاحظة *</label>
-              <input
-                required
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl border border-[#CBD5E1] text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#334155] mb-1">المرجع (اختياري)</label>
-              <input
-                type="text"
-                dir="ltr"
-                placeholder="مثال: SBC 1101"
-                value={sbcCode}
-                onChange={(e) => setSbcCode(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-[#CBD5E1] text-xs font-mono text-left"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-medium text-[#334155] mb-1">الوصف الهندسي</label>
-              <textarea
-                rows={3}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-[#CBD5E1] text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-[#334155] mb-1">التوصية</label>
-              <textarea
-                rows={3}
-                value={recommendation}
-                onChange={(e) => setRecommendation(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-[#CBD5E1] text-xs"
-              />
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setShowAdd(false)} className="px-4 py-2 rounded-xl border border-[#E2E8F0] text-xs">
-              إلغاء
-            </button>
-            <button type="submit" className="px-5 py-2 rounded-xl bg-[#0F5C4D] text-white text-xs font-medium">
-              حفظ في القاموس
-            </button>
-          </div>
-        </form>
+        <LibraryNoteForm
+          heading="إضافة ملاحظة خاصة بك"
+          components={allComponentNames}
+          saveLabel="حفظ في القاموس"
+          onSave={handleAdd}
+          onCancel={() => setShowAdd(false)}
+        />
       )}
 
       {/* Section: Field-Added Custom Notes (إضافاتي من الميدان) */}
@@ -809,6 +797,41 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
         </section>
       )}
 
+      {proOpen ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-[#475569]">
+            تعديلاتك وملاحظاتك تظهر في مكتبتك وحدك، في المكتب والجوال. التقارير السابقة لا تتغير.
+          </p>
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F1F4F6]" role="group" aria-label="عرض المكتبة">
+            {(
+              [
+                ['all', 'الكل', null],
+                ['mine', 'ملاحظاتي وتعديلاتي', regularCustomCount + libraryTemplates.filter(changed).length],
+                ['hidden', 'المخفية', hiddenTemplates.length],
+              ] as const
+            ).map(([id, label, n]) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={view === id}
+                onClick={() => setView(id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap ${
+                  view === id ? 'bg-white text-[#0F172A] shadow-xs' : 'text-[#475569] hover:text-[#0F172A]'
+                }`}
+              >
+                {label}
+                {n !== null && <span className="font-mono"> ({n})</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <ProLock
+          text="تعديل صياغة المكتبة وإخفاء ما لا تحتاجه وظهور ملاحظاتك بين أزرار الزيارة في باقة «محترف». تعديلاتك السابقة محفوظة وتعود مع الاشتراك."
+          onOpenBilling={onOpenBilling}
+        />
+      )}
+
       {/* Hierarchy Filter Bar: Space Type -> Component -> Section + Search */}
       <div className="bg-white border border-[#E2E8F0] rounded-2xl p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -917,6 +940,21 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
           const act = normalizeActionType(item.actionType, item.severity);
           const findType = normalizeFindingType(item.findingType);
           const actMeta = ACTION_TYPE_META[act];
+          const reworded = Boolean(item.libraryTitle) && view !== 'hidden' && changed(item);
+          if (editingId === item.id) {
+            return (
+              <LibraryNoteForm
+                key={item.id}
+                note={item}
+                heading={item.libraryTitle ? `تعديل الصياغة · ${item.component}` : 'تعديل ملاحظتك'}
+                components={allComponentNames}
+                fixedPlace={Boolean(item.libraryTitle)}
+                saveLabel="حفظ"
+                onSave={(values) => handleSaveNote(item, values)}
+                onCancel={() => setEditingId(null)}
+              />
+            );
+          }
           return (
             <div key={item.id} className="bg-white border border-[#E2E8F0] rounded-2xl p-5 flex flex-col justify-between gap-3">
               <div className="space-y-2">
@@ -956,19 +994,49 @@ export const PhrasebookView: React.FC<PhrasebookViewProps> = ({
                 )}
               </div>
               <div className="flex items-center justify-between text-[11px] text-[#64748B] pt-1">
-                <span>{item.isBuiltIn ? 'قاموس الملاحظات الأساسي' : 'ملاحظة مخصصة'}</span>
-                {!item.isBuiltIn && (
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await deleteCustomPhrasebookTemplate(workspace.id, item.id);
-                      onToast('تم حذف الملاحظة المخصصة');
-                    }}
-                    className="text-[#DC2626] hover:underline"
-                  >
-                    حذف
-                  </button>
-                )}
+                <span className={reworded || !item.isBuiltIn ? 'text-[#0F5C4D] font-medium' : ''}>
+                  {!item.isBuiltIn ? 'ملاحظتك' : reworded ? 'بصياغتك' : 'قاموس الملاحظات الأساسي'}
+                </span>
+                <div className="flex items-center gap-3">
+                  {view === 'hidden' ? (
+                    <button type="button" disabled={busyId === item.id} onClick={() => unhide(item)} className="text-[#0F5C4D] font-medium hover:underline disabled:opacity-50">
+                      إظهار
+                    </button>
+                  ) : (
+                    <>
+                      {(proOpen || !item.isBuiltIn) && (
+                        <button type="button" onClick={() => setEditingId(item.id)} className="text-[#0F5C4D] font-medium hover:underline">
+                          تعديل
+                        </button>
+                      )}
+                      {reworded && (
+                        <button
+                          type="button"
+                          disabled={busyId === item.id}
+                          onClick={() => run(item, () => restoreOriginal(item), 'عادت الصياغة الأصلية')}
+                          className="text-[#475569] hover:underline disabled:opacity-50"
+                        >
+                          الصياغة الأصلية
+                        </button>
+                      )}
+                      {proOpen && item.isBuiltIn && (
+                        <button type="button" disabled={busyId === item.id} onClick={() => hide(item)} className="text-[#475569] hover:underline disabled:opacity-50">
+                          إخفاء
+                        </button>
+                      )}
+                      {!item.isBuiltIn && (
+                        <button
+                          type="button"
+                          disabled={busyId === item.id}
+                          onClick={() => run(item, () => deleteCustomPhrasebookTemplate(workspace.id, item.id), 'تم حذف ملاحظتك')}
+                          className="text-[#DC2626] hover:underline disabled:opacity-50"
+                        >
+                          حذف
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
               </div>
             </div>
           );

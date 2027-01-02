@@ -32,6 +32,7 @@ import {
   InspectionReport,
   NotesLibraryData,
   PaymentRequest,
+  PhrasebookTemplate,
   PlatformBillingSettings,
   PromoOffer,
   PublicReport,
@@ -66,6 +67,7 @@ import { cloudMediaExists, uploadMediaToCloud } from './mediaStore';
 import { MAX_DEFECT_PHOTOS, getDefectPhotos, makeId } from './defectPhotos';
 
 export { MAX_DEFECT_PHOTOS, getDefectPhotos, makeId };
+import { libraryEditId } from './myLibrary';
 import { getAccountPlan, getCatalog } from './subscription';
 import { MAX_QUANTITY, PlanTier, TIER_LABEL, unissuedVisit } from './planRules';
 import { LAUNCH_PLANS } from '../data/launchPlans';
@@ -1118,6 +1120,7 @@ export async function addCustomPhrasebookTemplate(
     sbcCode?: string;
     severity?: 'critical' | 'medium' | 'note';
     recommendation: string;
+    shortTitle?: string;
     isCustom?: boolean;
   }
 ): Promise<string> {
@@ -1138,6 +1141,7 @@ export async function addCustomPhrasebookTemplate(
       sbcCode: (template.sbcCode || '').trim().slice(0, 60),
       severity: actionTypeToLegacySeverity(actionType),
       recommendation: template.recommendation.trim().slice(0, 1500),
+      ...(template.shortTitle?.trim() ? { shortTitle: template.shortTitle.trim().slice(0, 40) } : {}),
       ...(template.isCustom ? { isCustom: true } : {}),
       createdAt: serverTimestamp(),
     });
@@ -1159,6 +1163,7 @@ export async function updateCustomPhrasebookTemplate(
     description?: string;
     sbcCode?: string;
     recommendation?: string;
+    shortTitle?: string;
     isCustom?: boolean;
   }
 ): Promise<void> {
@@ -1177,6 +1182,7 @@ export async function updateCustomPhrasebookTemplate(
   if (updates.findingType !== undefined) {
     payload.findingType = normalizeFindingType(updates.findingType);
   }
+  if (updates.shortTitle !== undefined) payload.shortTitle = updates.shortTitle.trim().slice(0, 40);
   if (updates.title !== undefined) payload.title = updates.title.trim().slice(0, 180);
   if (updates.description !== undefined) payload.description = updates.description.trim().slice(0, 1500);
   if (updates.sbcCode !== undefined) payload.sbcCode = updates.sbcCode.trim().slice(0, 60);
@@ -1189,6 +1195,35 @@ export async function updateCustomPhrasebookTemplate(
     await updateDoc(doc(db, 'workspaces', workspaceId, 'phrasebook', templateId), payload);
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `workspaces/${workspaceId}/phrasebook/${templateId}`);
+  }
+}
+
+/** The engineer's version of a library note, or hides it from his lists. Deleting the document brings the original back. */
+export async function saveLibraryEdit(workspaceId: string, note: PhrasebookTemplate, hidden = false): Promise<void> {
+  const libraryTitle = note.libraryTitle || note.title;
+  const id = libraryEditId(note.component, libraryTitle);
+  const section = normalizeSection(note.section || note.category);
+  const actionType = normalizeActionType(note.actionType, note.severity);
+  try {
+    await setDoc(doc(db, 'workspaces', workspaceId, 'phrasebook', id), {
+      workspaceId,
+      libraryTitle,
+      hidden,
+      component: (note.component || '').trim().slice(0, 80),
+      category: section,
+      section,
+      actionType,
+      severity: actionTypeToLegacySeverity(actionType),
+      findingType: normalizeFindingType(note.findingType),
+      title: note.title.trim().slice(0, 180),
+      shortTitle: (note.shortTitle || '').trim().slice(0, 40),
+      description: note.description.trim().slice(0, 1500),
+      recommendation: note.recommendation.trim().slice(0, 1500),
+      sbcCode: (note.sbcCode || '').trim().slice(0, 60),
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `workspaces/${workspaceId}/phrasebook/${id}`);
   }
 }
 

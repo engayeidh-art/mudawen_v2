@@ -90,6 +90,7 @@ import { bindQueuedPhotoToDefect } from '../../lib/photoVault';
 import { withFieldNotes } from '../../data/fieldNotes';
 import { withTourNotes } from '../../data/tourNotes';
 import { withApprovedLists } from '../../data/approvedLists';
+import { useMyLibrary } from '../../lib/useMyLibrary';
 import { FieldRoomSheet } from './FieldRoomSheet';
 import { defectLocations, photoLocationLabel } from '../../lib/defectLocations';
 import { GuideProgress, buildGuideSteps, libraryForPlace, nextOpenStop, readGuide, roomOptionsOf, writeGuide } from '../../lib/fieldGuide';
@@ -270,10 +271,12 @@ export const FieldTourView: React.FC<FieldTourViewProps> = ({
     () => clientProjects.find((p) => p.id === report.clientProjectId) || null,
     [clientProjects, report.clientProjectId]
   );
+  const sharedLibrary = useMemo(() => withApprovedLists(withTourNotes(withFieldNotes(baseLibrary))), [baseLibrary]);
+  const myLibrary = useMyLibrary(sharedLibrary);
   // The linked project's notes show among the library's own, under the same items
   const { library: notesLibrary, rest: pastNotes } = useMemo(
-    () => mergeProjectNotes(withApprovedLists(withTourNotes(withFieldNotes(baseLibrary))), linkedProject),
-    [baseLibrary, linkedProject]
+    () => mergeProjectNotes(myLibrary, linkedProject),
+    [myLibrary, linkedProject]
   );
 
   // Lightbox state

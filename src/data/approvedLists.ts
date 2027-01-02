@@ -443,6 +443,19 @@ const RENAMED = new Set(
     .split('\n')
     .map((line) => key(line.split('=')[0]))
 );
+const NEW_TITLE = new Map(
+  OLD_TITLES.trim()
+    .split('\n')
+    .map((line) => line.split('='))
+    // A note split into several goes on as the first of them
+    .map(([old, now]) => [key(old), now.split('؛')[0].trim()] as const)
+);
+/** The title this note has now, after every change made to it. */
+export function currentTitle(title: string): string {
+  let now = title;
+  for (let i = 0; i < 5 && !TITLES.has(key(now)) && NEW_TITLE.has(key(now)); i++) now = NEW_TITLE.get(key(now))!;
+  return now;
+}
 const OFF = new Set(REMOVED.trim().split('\n').map(key));
 
 /** The approved lists already hold this title, as it is or under its newer name. */

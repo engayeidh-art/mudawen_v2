@@ -90,6 +90,7 @@ import {
 import { withFieldNotes } from '../data/fieldNotes';
 import { withTourNotes } from '../data/tourNotes';
 import { withApprovedLists } from '../data/approvedLists';
+import { useMyLibrary } from '../lib/useMyLibrary';
 import { useShowAllLibrary } from '../lib/customization';
 import { getAccountPlan, getCatalog, useCatalog } from '../lib/subscription';
 import { revisitCost } from '../lib/planRules';
@@ -169,7 +170,8 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
   onToast,
 }) => {
   // The same titles and texts the tour offers; the stored library itself is only edited in its own page
-  const notesLibrary = useMemo(() => withApprovedLists(withTourNotes(withFieldNotes(storedLibrary))), [storedLibrary]);
+  const sharedLibrary = useMemo(() => withApprovedLists(withTourNotes(withFieldNotes(storedLibrary))), [storedLibrary]);
+  const notesLibrary = useMyLibrary(sharedLibrary);
   const isOnline = useOnlineStatus();
   const [defects, setDefects] = useState<DefectItem[]>([]);
   const [groupingMode, setGroupingMode] = useState<GroupingMode>(report.groupingMode || 'room');
