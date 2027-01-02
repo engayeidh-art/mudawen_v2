@@ -4,6 +4,8 @@ import { Check, Lock, Search, ShieldCheck } from 'lucide-react';
 import { hasAppleSignIn, isIosApp } from '../lib/nativeApp';
 import { signIn, type SignInProvider } from '../lib/signIn';
 import { completeEngineerOnboarding } from '../lib/mudawwinService';
+import { TRIAL } from '../lib/planRules';
+import { useCatalog } from '../lib/subscription';
 import { SAMPLE_IMAGES } from '../data/sbcCatalog';
 import { UserProfile, Workspace } from '../types/mudawwin';
 import { PWAInstallButton } from './PWAControls';
@@ -86,7 +88,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenVerify }) => {
             {!isIosApp && (
               <div className="flex items-start gap-3">
                 <Check className="w-4 h-4 text-[#0F5C4D] mt-1 shrink-0" />
-                <span>خصم رصيد لمرة واحدة عند أول إصدار، وإعادة إصدار مجانية بعد التعديل أو المتابعة.</span>
+                <span>خصم رصيد لمرة واحدة عند أول إصدار، وتعديل التقرير وإعادة إصداره مجانًا.</span>
               </div>
             )}
           </div>
@@ -167,6 +169,7 @@ interface OnboardingScreenProps {
 }
 
 export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ user, onComplete }) => {
+  const catalog = useCatalog();
   const [fullName, setFullName] = useState(user.displayName || '');
   const [sceNumber, setSceNumber] = useState('');
   const [phone, setPhone] = useState('05');
@@ -295,7 +298,13 @@ export const OnboardingScreen: React.FC<OnboardingScreenProps> = ({ user, onComp
 
           <div className="flex items-center justify-between pt-3">
             <span className="text-xs text-[#475569]">
-              يحصل حسابك الجديد تلقائياً على <strong className="font-mono tabular-nums text-[#0F172A]">2</strong> رصيد تقارير تجريبي
+              {catalog.live ? (
+                `كل مهندس جديد يبدأ بشهر «محترف» مجاني فيه ${TRIAL.reports} تقارير`
+              ) : (
+                <>
+                  يحصل حسابك الجديد تلقائياً على <strong className="font-mono tabular-nums text-[#0F172A]">2</strong> رصيد تقارير تجريبي
+                </>
+              )}
             </span>
             <button
               type="submit"

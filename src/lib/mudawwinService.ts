@@ -46,7 +46,6 @@ import {
 } from '../types/mudawwin';
 import {
   DEFAULT_BILLING_SETTINGS,
-  DEFAULT_PLANS_SEED,
   DEFAULT_REPORT_TEXT_DEFAULTS,
   SAMPLE_IMAGES,
 } from '../data/sbcCatalog';
@@ -67,6 +66,9 @@ import { cloudMediaExists, uploadMediaToCloud } from './mediaStore';
 import { MAX_DEFECT_PHOTOS, getDefectPhotos, makeId } from './defectPhotos';
 
 export { MAX_DEFECT_PHOTOS, getDefectPhotos, makeId };
+import { getAccountPlan, getCatalog } from './subscription';
+import { MAX_QUANTITY, PlanTier, TIER_LABEL, unissuedVisit } from './planRules';
+import { LAUNCH_PLANS } from '../data/launchPlans';
 
 
 const OPTIMISTIC_OFFLINE_WAIT_MS = 900;
@@ -777,7 +779,8 @@ export function runDeterministicQACheck(
   });
 
   const needsCredit = !report.creditConsumed;
-  const hasCredit = !needsCredit || workspace.reportCredits >= 1;
+  const { usableCredits } = getAccountPlan(workspace);
+  const hasCredit = !needsCredit || usableCredits >= 1;
   checks.push({
     id: 'credit_balance',
     label: needsCredit ? 'توفر رصيد للإصدار الأول (1 رصيد)' : 'إعادة إصدار مجانية (تم الخصم مسبقاً)',
@@ -785,7 +788,7 @@ export function runDeterministicQACheck(
     severity: 'blocker',
     detail: needsCredit
       ? hasCredit
-        ? `سيُخصم 1 رصيد عند أول إصدار (المتوفر حالياً: ${workspace.reportCredits})`
+        ? `سيُخصم 1 رصيد عند أول إصدار (المتوفر حالياً: ${usableCredits})`
         : 'رصيد التقارير 0 — يرجى شحن الرصيد عبر الباقات قبل أول إصدار.'
       : `الإصدار رقم ${(report.revisionNumber || 1) + 1} — إعادة الإصدار والتحديث مجانية (0 رصيد).`,
   });
@@ -810,8 +813,17 @@ export async function issueOrReissueReport(params: {
   const { workspace, report, defects, profile } = params;
   const isFirstIssue = !report.creditConsumed;
 
-  if (isFirstIssue && workspace.reportCredits < 1) {
-    throw new Error('لا يوجد رصيد تقارير كافٍ للإصدار الأول. يرجى شحن الرصيد من صفحة الاشتراكات.');
+  const plan = getAccountPlan(workspace);
+  if (isFirstIssue && plan.usableCredits < 1) {
+    throw new Error(
+      plan.expiredMonthlyCredits > 0
+        ? 'انتهت مدة تقارير باقتك. جدد الاشتراك أو اشترِ تقريرًا إضافيًا من «الاشتراك والرصيد».'
+        : 'لا يوجد رصيد تقارير كافٍ للإصدار الأول. يرجى شحن الرصيد من صفحة الاشتراكات.'
+    );
+  }
+  const waiting = isFirstIssue ? undefined : unissuedVisit(workspace, report, getCatalog(), Date.now());
+  if (waiting) {
+    throw new Error(`زيارة المراجعة رقم ${waiting.visitNumber} لم تصدر بعد. أصدرها من «المتابعة» أولاً، ثم أعد إصدار التقرير.`);
   }
 
   const nowIso = new Date().toISOString();
@@ -1190,10 +1202,16 @@ export async function deleteCustomPhrasebookTemplate(workspaceId: string, templa
 
 // ==================== BILLING & BANK TRANSFER REQUESTS ====================
 
+/** Only what is sold one by one can be bought several at a time. */
+export function planQuantity(plan: SubscriptionPlan, quantity: unknown): number {
+  return plan.unit ? Math.min(MAX_QUANTITY, Math.max(1, Math.round(Number(quantity) || 1))) : 1;
+}
+
 export async function submitBankTransferRequest(params: {
   workspace: Workspace;
   profile: UserProfile;
   plan: SubscriptionPlan;
+  quantity: number;
   appliedOffer: PromoOffer | null;
   transferReference: string;
   senderBank: string;
@@ -1201,7 +1219,8 @@ export async function submitBankTransferRequest(params: {
   receiptNote: string;
 }): Promise<string> {
   const reqId = makeId('pay');
-  const basePrice = params.plan.priceSar;
+  const quantity = planQuantity(params.plan, params.quantity);
+  const basePrice = params.plan.priceSar * quantity;
   let discountSar = 0;
   let bonusCredits = 0;
   if (params.appliedOffer) {
@@ -1223,7 +1242,8 @@ export async function submitBankTransferRequest(params: {
       userName: params.profile.fullName,
       planId: params.plan.id,
       planName: params.plan.name,
-      creditsToAdd: params.plan.creditsIncluded + bonusCredits,
+      creditsToAdd: params.plan.creditsIncluded * quantity + bonusCredits,
+      quantity,
       maxMembersToSet: Math.max(params.workspace.maxMembers, params.plan.maxMembers),
       basePriceSar: basePrice,
       discountSar,
@@ -1267,17 +1287,10 @@ export async function ensurePlatformDefaultsSeeded(): Promise<void> {
   const plansSnap = await getDocs(query(collection(db, 'plans'), limit(5)));
   if (plansSnap.empty) {
     const batch = writeBatch(db);
-    for (const p of DEFAULT_PLANS_SEED) {
-      batch.set(doc(db, 'plans', p.id), {
-        name: p.name,
-        audience: p.audience || '',
-        priceSar: p.priceSar,
-        billingPeriod: p.billingPeriod,
-        creditsIncluded: p.creditsIncluded,
-        maxMembers: p.maxMembers,
-        features: p.features || [],
-        active: p.active,
-        sortOrder: p.sortOrder,
+    for (const { id, ...p } of LAUNCH_PLANS) {
+      batch.set(doc(db, 'plans', id), {
+        ...p,
+        startsAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     }
@@ -1318,6 +1331,8 @@ export function computeAuthoritativePaymentFromCatalog(
     };
   }
 
+  const quantity = planQuantity(plan, request.quantity);
+  const basePrice = plan.priceSar * quantity;
   let discountSar = 0;
   let bonusCredits = 0;
   let offerNote = '';
@@ -1327,10 +1342,10 @@ export function computeAuthoritativePaymentFromCatalog(
     const isExhausted = offer ? offer.usedCount >= offer.maxUses : false;
     if (offer && offer.active && !isExpired && !isExhausted) {
       if (offer.discountType === 'percent') {
-        discountSar = Math.round((plan.priceSar * offer.value) / 100);
+        discountSar = Math.round((basePrice * offer.value) / 100);
         offerNote = `كود خصم ${offer.code} (-${offer.value}%)`;
       } else if (offer.discountType === 'fixed') {
-        discountSar = Math.min(plan.priceSar, offer.value);
+        discountSar = Math.min(basePrice, offer.value);
         offerNote = `كود خصم ${offer.code} (-${discountSar} ر.س)`;
       } else if (offer.discountType === 'bonus_credits') {
         bonusCredits = Math.max(0, Math.round(offer.value));
@@ -1341,11 +1356,11 @@ export function computeAuthoritativePaymentFromCatalog(
     }
   }
 
-  const authoritativeCredits = Math.max(1, Math.round(plan.creditsIncluded) + bonusCredits);
-  const expectedFinalPriceSar = Math.max(0, plan.priceSar - discountSar);
+  const authoritativeCredits = Math.max(1, Math.round(plan.creditsIncluded) * quantity + bonusCredits);
+  const expectedFinalPriceSar = Math.max(0, basePrice - discountSar);
 
   return {
-    planName: plan.name,
+    planName: quantity > 1 ? `${plan.name} × ${quantity}` : plan.name,
     authoritativeCredits,
     authoritativeMaxMembers: Math.max(1, Math.round(plan.maxMembers || 1)),
     expectedFinalPriceSar,
@@ -1388,8 +1403,7 @@ export async function adminApproveBankTransfer(
   const grantedCredits = resolved.authoritativeCredits;
   const mismatch = resolved.creditsMismatch || resolved.priceMismatch;
 
-  const expiresDate = new Date();
-  expiresDate.setDate(expiresDate.getDate() + 30);
+  // What the payment adds is worked out on the server from the saved plan (lib/planRules.ts)
 
   const finalAdminNote = mismatch
     ? `${adminNote.trim() ? `${adminNote.trim()} | ` : ''}تم الاعتماد بالرصيد المعتمد من الباقة (${grantedCredits} بدلاً من ${request.creditsToAdd} في الطلب)`.slice(0, 500)
@@ -1407,7 +1421,6 @@ export async function adminApproveBankTransfer(
       planName: plan.name,
       grantedCredits,
       maxMembers: Math.max(ws.maxMembers || 1, resolved.authoritativeMaxMembers),
-      subscriptionExpiresAt: expiresDate.toISOString().slice(0, 10),
       adminNote: finalAdminNote,
       ledgerId,
       ledgerDescription,
@@ -1453,6 +1466,11 @@ export async function adminSavePlan(plan: Omit<SubscriptionPlan, 'updatedAt'>): 
       features: (plan.features || []).slice(0, 12),
       active: plan.active,
       sortOrder: Number(plan.sortOrder) || 1,
+      ...(plan.tier ? { tier: plan.tier } : {}),
+      ...(plan.tier === 'pro' ? { freeRevisits: Math.max(0, Math.round(Number(plan.freeRevisits) || 0)) } : {}),
+      ...(plan.unit ? { unit: plan.unit } : {}),
+      priceNote: (plan.priceNote || '').trim().slice(0, 40),
+      startsAt: plan.startsAt || serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -1599,6 +1617,68 @@ export async function adminAdjustWorkspaceCredits(
     ]);
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `workspaces/${workspace.id}`);
+  }
+}
+
+/** Admin: give 30 days of a plan by hand, on top of what the account has. */
+export async function adminGrantPlan(workspaceId: string, tier: PlanTier, reports: number, plans: SubscriptionPlan[]): Promise<void> {
+  const sold = plans.find((p) => p.tier === tier);
+  await callWorkerApi('/api/admin/credits', {
+    action: 'grant_plan',
+    workspaceId,
+    tier,
+    reports,
+    planId: sold?.id || '',
+    planName: sold?.name || TIER_LABEL[tier],
+  });
+  notifyWriteRefresh([`workspaces/${workspaceId}`]);
+}
+
+/** Admin: end the subscription now. Its unused reports go; extra reports and paid visits stay. */
+export async function adminEndPlan(workspaceId: string): Promise<void> {
+  await callWorkerApi('/api/admin/credits', { action: 'end_plan', workspaceId });
+  notifyWriteRefresh([`workspaces/${workspaceId}`]);
+}
+
+/**
+ * Admin: puts «عادي» و«محترف» with the extra report and the review visit on sale, and takes every older plan off sale.
+ * Nothing about the two levels applies to anyone before this.
+ */
+export async function adminLaunchPlans(plans: SubscriptionPlan[]): Promise<void> {
+  const batch = writeBatch(db);
+  for (const { id, ...p } of LAUNCH_PLANS) {
+    const saved = plans.find((x) => x.id === id);
+    if (saved) batch.update(doc(db, 'plans', id), { active: true, updatedAt: serverTimestamp() });
+    else batch.set(doc(db, 'plans', id), { ...p, startsAt: serverTimestamp(), updatedAt: serverTimestamp() });
+  }
+  for (const p of plans) {
+    if (p.active && !LAUNCH_PLANS.some((x) => x.id === p.id)) {
+      batch.update(doc(db, 'plans', p.id), { active: false, updatedAt: serverTimestamp() });
+    }
+  }
+  await batch.commit();
+}
+
+/** Hands a review visit over for the first time; resolves to what it cost. */
+export async function issueRevisit(workspaceId: string, reportId: string, visitId: string): Promise<'issued' | 'free' | 'paid'> {
+  if (!(await waitForServerSync())) throw new Error('إصدار الزيارة يحتاج اتصالاً بالإنترنت ومزامنة كاملة. أعد المحاولة بعد الاتصال.');
+  const res = await callWorkerApi<{ cost: 'issued' | 'free' | 'paid' }>('/api/reports/revisit', { workspaceId, reportId, visitId });
+  notifyWriteRefresh([`workspaces/${workspaceId}`, `workspaces/${workspaceId}/reports/${reportId}`]);
+  return res.cost;
+}
+
+/** Owner: company logo + name shown on the report cover while subscribed. */
+export async function saveWorkspaceBranding(
+  workspaceId: string,
+  branding: { companyLogoDataUrl?: string; companyName?: string }
+): Promise<void> {
+  const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (branding.companyLogoDataUrl !== undefined) payload.companyLogoDataUrl = branding.companyLogoDataUrl.slice(0, 300000);
+  if (branding.companyName !== undefined) payload.companyName = branding.companyName.trim().slice(0, 80);
+  try {
+    await updateDoc(doc(db, 'workspaces', workspaceId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `workspaces/${workspaceId}`);
   }
 }
 

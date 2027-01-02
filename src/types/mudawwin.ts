@@ -211,6 +211,18 @@ export interface Workspace {
   reportCredits: number;
   maxMembers: number;
   subscriptionExpiresAt?: string;
+  /** Reports from the monthly plan (part of reportCredits); they expire at monthlyCreditsExpireAt. */
+  monthlyCredits?: number;
+  /** End of the current 30-day period. */
+  monthlyCreditsExpireAt?: Timestamp | null;
+  /** «محترف» until then; the rest of the period, if any, is «عادي». */
+  proUntil?: Timestamp | null;
+  /** Paid review visits left (they never end). */
+  revisitCredits?: number;
+  /** Company logo on the report cover («محترف»), small PNG/JPEG data URL. */
+  companyLogoDataUrl?: string;
+  /** Name shown next to the logo on the report cover. */
+  companyName?: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
@@ -279,6 +291,8 @@ export interface InspectionReport {
   engineerSnapshot?: EngineerSnapshot;
   reportTextDefaults?: ReportTextDefaults;
   followUpVisits?: FollowUpVisit[];
+  /** Review visits issued to the client (set by the server only), by visit id. */
+  issuedVisits?: Record<string, { at?: string; free?: boolean }>;
   platformEntry?: PlatformEntryState; // «تعبئة المنصة»: form, finished items, notes moved by hand
   photoTrash?: PhotoTrashEntry[];
   aiReview?: AiReview | null; // The connected AI assistant left the report ready, with what it wants confirmed
@@ -415,6 +429,8 @@ export interface PublicReport {
   engineerPhone?: string;
   engineerSpecialty?: string;
   officeName?: string;
+  companyLogoDataUrl?: string;
+  companyName?: string;
   defectCount?: number;
   criticalCount?: number;
   resolvedCount?: number;
@@ -474,6 +490,16 @@ export interface SubscriptionPlan {
   creditsIncluded: number;
   maxMembers: number;
   features?: string[];
+  /** Level of a monthly plan. Older plans have none. */
+  tier?: 'basic' | 'pro';
+  /** Sold one by one: an extra report or a review visit. */
+  unit?: 'report' | 'revisit';
+  /** Small words next to the price, e.g. «سعر الإطلاق». */
+  priceNote?: string;
+  /** «محترف»: free review visits for each report. */
+  freeRevisits?: number;
+  /** When it first went on sale. */
+  startsAt?: Timestamp | null;
   active: boolean;
   sortOrder: number;
   updatedAt?: Timestamp | null;
@@ -502,6 +528,7 @@ export interface PaymentRequest {
   planId: string;
   planName: string;
   creditsToAdd: number;
+  quantity?: number;
   maxMembersToSet?: number;
   basePriceSar?: number;
   discountSar?: number;
@@ -522,8 +549,10 @@ export interface CreditLedgerEntry {
   id: string;
   workspaceId: string;
   reportId?: string;
-  type: 'initial_publish' | 'reissue_free' | 'purchase_approved' | 'admin_adjustment' | 'trial_grant';
+  type: 'initial_publish' | 'reissue_free' | 'purchase_approved' | 'admin_adjustment' | 'trial_grant' | 'monthly_expired' | 'revisit_issue';
   delta: number;
+  /** What delta counts; missing = reports. */
+  unit?: 'revisit';
   description: string;
   actorUid: string;
   createdAt?: Timestamp | null;

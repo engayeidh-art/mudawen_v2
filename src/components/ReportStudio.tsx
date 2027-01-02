@@ -91,12 +91,15 @@ import { withFieldNotes } from '../data/fieldNotes';
 import { withTourNotes } from '../data/tourNotes';
 import { withApprovedLists } from '../data/approvedLists';
 import { useShowAllLibrary } from '../lib/customization';
+import { getAccountPlan, getCatalog, useCatalog } from '../lib/subscription';
+import { revisitCost } from '../lib/planRules';
 import {
   MAX_DEFECT_PHOTOS,
   addDefectToReport,
   getDefectPhotos,
   groupCleanRoomsByFloor,
   issueOrReissueReport,
+  issueRevisit,
   runDeterministicQACheck,
   toggleInspectedCleanRoom,
   updateDefectItem,
@@ -1412,6 +1415,28 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     }
   };
 
+  /** A review visit is charged once, when its report is first handed over. */
+  const openFollowUpPdf = async (visit: FollowUpVisit) => {
+    const cost = revisitCost(workspace, report, visit.id, getCatalog(), Date.now());
+    if (cost === 'none') {
+      if (window.confirm(`تقرير زيارة المراجعة بسعر ${getCatalog().revisitPriceSar} ريال، ولا يوجد لديك رصيد زيارات. فتح صفحة الشراء؟`)) onNavigateBilling();
+      return;
+    }
+    if (cost !== 'issued') {
+      const price = cost === 'free' ? 'مجانًا ضمن باقة «محترف»' : 'بخصم زيارة واحدة من رصيدك';
+      if (!window.confirm(`إصدار تقرير زيارة المراجعة رقم ${visit.visitNumber} ${price}؟ تعديله وتحميله بعد ذلك مجاني.`)) return;
+      try {
+        await issueRevisit(workspace.id, report.id, visit.id);
+      } catch (err) {
+        onToast(err instanceof Error ? err.message : 'تعذر إصدار تقرير الزيارة');
+        return;
+      }
+    }
+    setFollowUpPdfVisit(visit);
+    setPdfAutoDownload(false);
+    setShowPdfPreview(true);
+  };
+
   const handlePublishReport = async () => {
     if (hasQaBlockers) {
       setCenterMode('publish');
@@ -1482,6 +1507,9 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
     }
   }, [report.creditConsumed, report.id, report.reportTextDefaults, profile.reportTextDefaults, workspace.id]);
 
+  // The engineer's own logo on the cover comes with «محترف»; an issued report keeps the one it went out with
+  useCatalog();
+  const ownBrand = getAccountPlan(workspace).tier === 'pro';
   const normalizedReportMeta = useMemo(
     () =>
       normalizeInspectionReportMeta(
@@ -1494,9 +1522,21 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
             ? profile.reportTextDefaults || report.reportTextDefaults
             : report.reportTextDefaults,
         },
-        profile
+        profile,
+        ownBrand
+          ? { companyLogoUrl: workspace.companyLogoDataUrl, companyName: workspace.companyName }
+          : undefined
       ),
-    [report, groupingMode, propDraft.followUpDate, propDraft.summaryNote, profile]
+    [
+      report,
+      groupingMode,
+      propDraft.followUpDate,
+      propDraft.summaryNote,
+      profile,
+      ownBrand,
+      workspace.companyLogoDataUrl,
+      workspace.companyName,
+    ]
   );
 
   const handleDownloadPlatformZip = async () => {
@@ -2206,11 +2246,7 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
               workspaceId={workspace.id}
               report={report}
               defects={defects}
-              onOpenFollowUpPdf={(visit) => {
-                setFollowUpPdfVisit(visit);
-                setPdfAutoDownload(false);
-                setShowPdfPreview(true);
-              }}
+              onOpenFollowUpPdf={openFollowUpPdf}
               onToast={onToast}
             />
           ) : centerMode === 'publish' ? (
@@ -2255,9 +2291,9 @@ export const ReportStudio: React.FC<ReportStudioProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  {!report.creditConsumed && workspace.reportCredits < 1 && isIosApp ? (
+                  {!report.creditConsumed && getAccountPlan(workspace).usableCredits < 1 && isIosApp ? (
                     <p className="text-sm font-semibold text-[#B45309]">لا يوجد رصيد كافٍ لإصدار هذا التقرير.</p>
-                  ) : !report.creditConsumed && workspace.reportCredits < 1 ? (
+                  ) : !report.creditConsumed && getAccountPlan(workspace).usableCredits < 1 ? (
                     <button
                       type="button"
                       onClick={onNavigateBilling}

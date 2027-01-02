@@ -11,8 +11,11 @@ import {
   UserProfile,
   Workspace,
 } from '../types/mudawwin';
-import { DEFAULT_BILLING_SETTINGS, DEFAULT_PLANS_SEED } from '../data/sbcCatalog';
-import { submitBankTransferRequest } from '../lib/mudawwinService';
+import { DEFAULT_BILLING_SETTINGS } from '../data/sbcCatalog';
+import { planQuantity, submitBankTransferRequest } from '../lib/mudawwinService';
+import { formatExpiryDate, getAccountPlan, planLabel, useCatalog } from '../lib/subscription';
+import { MAX_QUANTITY } from '../lib/planRules';
+import { PlanCards } from './PlanCards';
 
 interface BillingViewProps {
   workspace: Workspace;
@@ -46,12 +49,14 @@ export const BillingView: React.FC<BillingViewProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [copiedIban, setCopiedIban] = useState(false);
 
-  const activePlans =
-    plans.filter((p) => p.active).length > 0
-      ? plans.filter((p) => p.active).sort((a, b) => a.sortOrder - b.sortOrder)
-      : (DEFAULT_PLANS_SEED as SubscriptionPlan[]);
+  const [quantity, setQuantity] = useState(1);
+  const catalog = useCatalog();
+  const account = getAccountPlan(workspace);
+  const activePlans = plans.filter((p) => p.active).sort((a, b) => a.sortOrder - b.sortOrder);
 
   const bank = billingSettings || (DEFAULT_BILLING_SETTINGS as PlatformBillingSettings);
+  // The number the platform was built with is an example: nobody may transfer to it
+  const bankReady = bank.iban.replace(/\s/g, '') !== DEFAULT_BILLING_SETTINGS.iban;
 
   useEffect(() => {
     const path = `workspaces/${workspace.id}/creditLedger`;
@@ -95,7 +100,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
     }
     if (selectedPlan && (!Array.isArray(found.planIds) || !found.planIds.includes(selectedPlan.id))) {
       setAppliedOffer(null);
-      setOfferMsg('هذا الكود للاشتراك الشهري فقط');
+      setOfferMsg('هذا الكود لا ينطبق على هذه الباقة');
       return;
     }
     setAppliedOffer(found);
@@ -103,13 +108,15 @@ export const BillingView: React.FC<BillingViewProps> = ({
   };
 
   const calcTotals = (plan: SubscriptionPlan) => {
+    const count = planQuantity(plan, quantity);
+    const price = plan.priceSar * count;
     let discountSar = 0;
     let bonusCredits = 0;
     if (appliedOffer) {
       if (appliedOffer.discountType === 'percent') {
-        discountSar = Math.round((plan.priceSar * appliedOffer.value) / 100);
+        discountSar = Math.round((price * appliedOffer.value) / 100);
       } else if (appliedOffer.discountType === 'fixed') {
-        discountSar = Math.min(plan.priceSar, appliedOffer.value);
+        discountSar = Math.min(price, appliedOffer.value);
       } else if (appliedOffer.discountType === 'bonus_credits') {
         bonusCredits = Math.round(appliedOffer.value);
       }
@@ -117,8 +124,9 @@ export const BillingView: React.FC<BillingViewProps> = ({
     return {
       discountSar,
       bonusCredits,
-      finalPriceSar: Math.max(0, plan.priceSar - discountSar),
-      totalCredits: plan.creditsIncluded + bonusCredits,
+      price,
+      finalPriceSar: Math.max(0, price - discountSar),
+      totalCredits: plan.creditsIncluded * count + bonusCredits,
     };
   };
 
@@ -127,7 +135,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
     if (!selectedPlan || !transferReference.trim()) return;
     if (appliedOffer && (!Array.isArray(appliedOffer.planIds) || !appliedOffer.planIds.includes(selectedPlan.id))) {
       setAppliedOffer(null);
-      setOfferMsg('هذا الكود للاشتراك الشهري فقط');
+      setOfferMsg('هذا الكود لا ينطبق على هذه الباقة');
       return;
     }
     setSubmitting(true);
@@ -136,6 +144,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
         workspace,
         profile,
         plan: selectedPlan,
+        quantity,
         appliedOffer,
         transferReference,
         senderBank,
@@ -148,7 +157,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
       setAppliedOffer(null);
       setOfferInput('');
       setOfferMsg('');
-      onToast('تم إرسال تأكيد الحوالة البنكية — سيتم تفعيل الرصيد فور اعتماد الإدارة');
+      onToast('تم إرسال تأكيد الحوالة البنكية — يُفعّل بعد تأكد الإدارة من وصول المبلغ');
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'تعذر إرسال طلب الحوالة');
     } finally {
@@ -161,7 +170,8 @@ export const BillingView: React.FC<BillingViewProps> = ({
       <div>
         <h1 className="text-2xl font-display font-bold text-[#0F172A]">الاشتراكات والباقات ورصيد التقارير</h1>
         <p className="text-sm text-[#475569] mt-1">
-          يُخصم رصيد التقرير مرة واحدة فقط عند أول إصدار، وإعادة الإصدار بعد التعديل أو المتابعة مجانية دائماً.
+          يُخصم رصيد التقرير مرة واحدة عند أول إصدار، وتعديله وإعادة إصداره مجانًا.
+          {catalog.live && ' تقارير الباقة تستخدمها خلال 30 يومًا، والتقارير الإضافية وزيارات المراجعة لا تنتهي.'}
         </p>
       </div>
 
@@ -169,7 +179,17 @@ export const BillingView: React.FC<BillingViewProps> = ({
       <div className="bg-white border border-[#E2E8F0] rounded-2xl p-6 grid grid-cols-1 md:grid-cols-3 gap-6">
         <div>
           <div className="text-xs text-[#64748B]">الباقة الحالية</div>
-          <div className="text-lg font-display font-bold text-[#0F172A] mt-1">{workspace.planName}</div>
+          <div className="text-lg font-display font-bold text-[#0F172A] mt-1">{planLabel(workspace, account)}</div>
+          {catalog.live && account.expiresAtMs > 0 && (
+            <div className="text-xs text-[#475569] mt-1">
+              {account.tier
+                ? `حتى ${formatExpiryDate(account.expiresAtMs)}`
+                : `انتهى اشتراكك في ${formatExpiryDate(account.expiresAtMs)}`}
+              {account.tier === 'pro' &&
+                account.proUntilMs < account.expiresAtMs &&
+                `، منها «محترف» حتى ${formatExpiryDate(account.proUntilMs)} ثم «عادي»`}
+            </div>
+          )}
           <div className="text-xs text-[#64748B] mt-1">
             م. {profile.fullName} · عضوية <span className="font-mono text-[#0F172A]">{profile.sceNumber}</span>
           </div>
@@ -177,15 +197,23 @@ export const BillingView: React.FC<BillingViewProps> = ({
         <div>
           <div className="text-xs text-[#64748B]">رصيد التقارير المتاح</div>
           <div className="text-3xl font-mono font-bold tabular-nums text-[#0F5C4D] mt-1">
-            {workspace.reportCredits}
+            {account.usableCredits}
           </div>
-          <div className="text-xs text-[#64748B] mt-1">محمي خادمياً ولا يتأثر بإعادة الإصدار</div>
+          <div className="text-xs text-[#475569] mt-1 space-y-0.5">
+            {account.monthlyCredits > 0 && (
+              <div>
+                {account.monthlyCredits} من الباقة، و{account.packCredits} لا تنتهي
+              </div>
+            )}
+            {account.expiredMonthlyCredits > 0 && <div>انتهت مدة {account.expiredMonthlyCredits} من تقارير باقتك السابقة</div>}
+            {catalog.revisitPriceSar > 0 && <div>زيارات المراجعة المدفوعة: {account.revisitCredits}</div>}
+          </div>
         </div>
         <div>
           <div className="text-xs text-[#64748B]">وسائل الدفع المتاحة</div>
           <div className="text-sm font-semibold text-[#0F172A] mt-1 flex items-center gap-1.5">
             <Landmark className="w-4 h-4 text-[#0F5C4D]" />
-            <span>حوالة بنكية (تأكيد فوري من الإدارة)</span>
+            <span>حوالة بنكية، وتُفعّل بعد تأكيد الإدارة</span>
           </div>
           <div className="text-xs text-[#64748B] mt-1 flex items-center gap-1.5">
             <CreditCard className="w-3.5 h-3.5" />
@@ -196,57 +224,25 @@ export const BillingView: React.FC<BillingViewProps> = ({
         </div>
       </div>
 
-      {/* Plans Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        {activePlans.map((plan) => (
-          <div
-            key={plan.id}
-            className="bg-white border border-[#E2E8F0] rounded-2xl p-6 flex flex-col justify-between gap-6"
-          >
-            <div className="space-y-4">
-              <div>
-                <div className="text-xs text-[#0F5C4D] font-medium mb-1">
-                  {plan.billingPeriod === 'monthly' ? 'اشتراك شهري' : 'حزمة رصيد إضافي'}
-                </div>
-                <h2 className="text-lg font-display font-bold text-[#0F172A]">{plan.name}</h2>
-                {plan.audience && <p className="text-xs text-[#64748B] mt-1">{plan.audience}</p>}
-              </div>
-
-              <div className="pb-4 border-b border-[#E2E8F0]">
-                <span className="text-3xl font-mono font-bold tabular-nums text-[#0F172A]">{plan.priceSar}</span>
-                <span className="text-xs text-[#64748B] mr-1.5">
-                  ريال سعودي {plan.billingPeriod === 'monthly' ? '/ شهرياً' : '/ دفعة واحدة'}
-                </span>
-                <div className="text-xs font-medium text-[#0F5C4D] mt-2 font-mono">
-                  +{plan.creditsIncluded} تقرير فحص
-                </div>
-              </div>
-
-              <ul className="space-y-2 text-xs text-[#334155]">
-                {(plan.features || []).map((feat, i) => (
-                  <li key={i} className="flex items-start gap-2">
-                    <Check className="w-3.5 h-3.5 text-[#0F5C4D] mt-0.5 shrink-0" />
-                    <span>{feat}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedPlan(plan);
-                setAppliedOffer(null);
-                setOfferInput('');
-                setOfferMsg('');
-              }}
-              className="w-full py-2.5 rounded-xl bg-[#0F5C4D] text-white text-xs font-medium hover:bg-[#0B463B] transition-colors"
-            >
-              اختيار الباقة والدفع بحوالة بنكية
-            </button>
-          </div>
-        ))}
-      </div>
+      {!bankReady && (
+        <p className="p-4 rounded-xl bg-white border border-[#E2E8F0] text-xs text-[#475569]">
+          الشراء متوقف مؤقتًا حتى يُحدَّث حساب التحويل البنكي.
+        </p>
+      )}
+      <PlanCards
+        plans={activePlans}
+        disabled={!bankReady}
+        action={(plan) =>
+          plan.unit ? 'شراء' : plan.tier && plan.tier === account.tier && workspace.planId !== 'starter_trial' ? 'تجديد 30 يومًا' : 'اختيار الباقة والدفع بحوالة بنكية'
+        }
+        onChoose={(plan) => {
+          setSelectedPlan(plan);
+          setQuantity(1);
+          setAppliedOffer(null);
+          setOfferInput('');
+          setOfferMsg('');
+        }}
+      />
 
       {/* Transfer Requests & Credit Ledger */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -264,7 +260,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
                   <div>
                     <div className="font-semibold text-[#0F172A]">{p.planName}</div>
                     <div className="text-[#64748B] mt-0.5 font-mono">
-                      {p.finalPriceSar} ر.س · +{p.creditsToAdd} تقرير · مرجع {p.transferReference}
+                      {p.finalPriceSar} ر.س · +{p.creditsToAdd} {plans.find((x) => x.id === p.planId)?.unit === 'revisit' ? 'زيارة' : 'تقرير'} · مرجع {p.transferReference}
                     </div>
                     {p.adminNote && <div className="text-[#475569] mt-1">ملاحظة الإدارة: {p.adminNote}</div>}
                   </div>
@@ -304,6 +300,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
                     }`}
                   >
                     {item.delta > 0 ? `+${item.delta}` : item.delta}
+                    {item.unit === 'revisit' ? ' زيارة' : ''}
                   </span>
                 </div>
               ))}
@@ -318,7 +315,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
           <div className="bg-white border border-[#E2E8F0] rounded-2xl w-full max-w-xl max-h-[92vh] overflow-y-auto p-6 space-y-5">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-base font-display font-bold text-[#0F172A]">إتمام الاشتراك عبر الحوالة البنكية</h3>
+                <h3 className="text-base font-display font-bold text-[#0F172A]">الدفع بحوالة بنكية</h3>
                 <p className="text-xs text-[#64748B] mt-0.5">{selectedPlan.name}</p>
               </div>
               <button type="button" onClick={() => setSelectedPlan(null)} className="p-1.5 rounded-lg hover:bg-[#F1F4F6]">
@@ -350,6 +347,22 @@ export const BillingView: React.FC<BillingViewProps> = ({
               </div>
               {bank.transferInstructions && <p className="text-[11px] text-[#64748B] pt-1">{bank.transferInstructions}</p>}
             </div>
+
+            {selectedPlan.unit && (
+              <label className="flex items-center justify-between gap-3 text-xs font-medium text-[#334155]">
+                <span>العدد</span>
+                <input
+                  type="number"
+                  dir="ltr"
+                  min={1}
+                  max={MAX_QUANTITY}
+                  value={quantity}
+                  onChange={(e) => setQuantity(Number(e.target.value))}
+                  onBlur={() => setQuantity(planQuantity(selectedPlan, quantity))}
+                  className="w-24 px-3 py-2 rounded-xl border border-[#CBD5E1] text-sm font-mono text-center"
+                />
+              </label>
+            )}
 
             {/* Promo Code Box */}
             <div className="space-y-2">
@@ -384,8 +397,8 @@ export const BillingView: React.FC<BillingViewProps> = ({
               return (
                 <div className="p-4 rounded-xl border border-[#E2E8F0] space-y-1.5 text-xs">
                   <div className="flex justify-between">
-                    <span className="text-[#64748B]">سعر الباقة</span>
-                    <span className="font-mono">{selectedPlan.priceSar} ر.س</span>
+                    <span className="text-[#64748B]">السعر</span>
+                    <span className="font-mono">{totals.price} ر.س</span>
                   </div>
                   {totals.discountSar > 0 && (
                     <div className="flex justify-between text-[#16A34A]">
@@ -398,7 +411,7 @@ export const BillingView: React.FC<BillingViewProps> = ({
                     <span className="font-mono text-[#0F5C4D]">{totals.finalPriceSar} ر.س</span>
                   </div>
                   <div className="text-[11px] text-[#64748B]">
-                    الرصيد الذي سيُضاف عند التأكيد: <strong className="font-mono text-[#0F172A]">{totals.totalCredits} تقرير</strong>
+                    الرصيد الذي سيُضاف عند التأكيد: <strong className="text-[#0F172A]">{totals.totalCredits} {selectedPlan.unit === 'revisit' ? 'زيارة مراجعة' : 'تقرير'}</strong>
                   </div>
                 </div>
               );

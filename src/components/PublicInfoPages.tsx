@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { PromoOffer, SubscriptionPlan } from '../types/mudawwin';
 import { CONTACT_EMAIL, SELLING_PAGES, SiteFooter } from './SiteFooter';
+import { TRIAL, readCatalog } from '../lib/planRules';
+import { PlanCards } from './PlanCards';
 
 export type PublicInfoPageId = 'pricing' | 'terms' | 'refund' | 'privacy' | 'contact';
 
@@ -47,7 +49,7 @@ export const PublicInfoPages: React.FC<PublicInfoPagesProps> = ({
 
   // Read live plans & offers directly from Firestore collections
   useEffect(() => {
-    if (page !== 'pricing') return;
+    if (page !== 'pricing' && page !== 'terms' && page !== 'privacy') return;
     if (propPlans.length > 0 && propOffers.length > 0) return;
 
     let active = true;
@@ -82,6 +84,8 @@ export const PublicInfoPages: React.FC<PublicInfoPagesProps> = ({
       .sort((a, b) => (a.sortOrder ?? 99) - (b.sortOrder ?? 99));
   }, [propPlans, fetchedPlans]);
 
+  const catalog = useMemo(() => readCatalog(activePlans), [activePlans]);
+
   const activeOffers = useMemo(() => {
     const source = propOffers.length > 0 ? propOffers : fetchedOffers;
     const today = new Date().toISOString().slice(0, 10);
@@ -89,9 +93,11 @@ export const PublicInfoPages: React.FC<PublicInfoPagesProps> = ({
       if (o.active === false) return false;
       if (o.expiresAt && o.expiresAt < today) return false;
       if (o.maxUses > 0 && o.usedCount >= o.maxUses) return false;
+      // A code for plans no longer on sale has nothing to apply to
+      if (o.planIds?.length && !activePlans.some((p) => o.planIds!.includes(p.id))) return false;
       return true;
     });
-  }, [propOffers, fetchedOffers]);
+  }, [propOffers, fetchedOffers, activePlans]);
 
   const handleCopyEmail = () => {
     navigator.clipboard?.writeText(CONTACT_EMAIL).catch(() => {});
@@ -171,7 +177,9 @@ export const PublicInfoPages: React.FC<PublicInfoPagesProps> = ({
                 أسعار واضحة لرصيد تقارير فحص المباني
               </h1>
               <p className="text-sm text-[#475569] leading-relaxed">
-                يحصل كل حساب مهندس جديد على رصيدين تجريبيين مجانيين. يُخصم رصيد واحد عند أول إصدار للتقرير فقط، وتبقى إعادة الإصدار بعد التعديل أو زيارات المتابعة مجانية بالكامل.
+                {catalog.live
+                  ? `كل مهندس جديد يبدأ بشهر «محترف» مجاني فيه ${TRIAL.reports} تقارير. يُخصم رصيد التقرير مرة واحدة عند أول إصدار، وتعديله وإعادة إصداره مجانًا.`
+                  : 'يحصل كل حساب مهندس جديد على رصيدين تجريبيين مجانيين. يُخصم رصيد واحد عند أول إصدار للتقرير فقط، وتبقى إعادة الإصدار بعد التعديل أو زيارات المتابعة مجانية بالكامل.'}
               </p>
             </div>
 
@@ -184,70 +192,11 @@ export const PublicInfoPages: React.FC<PublicInfoPagesProps> = ({
                 لا توجد باقات متاحة حالياً.
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                {activePlans.map((plan) => (
-                  <div
-                    key={plan.id}
-                    className="bg-white border border-[#E2E8F0] rounded-2xl p-6 flex flex-col justify-between gap-5"
-                  >
-                    <div className="space-y-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <h2 className="text-lg font-display font-bold text-[#0F172A]">
-                            {plan.name}
-                          </h2>
-                          {plan.audience && (
-                            <p className="text-xs text-[#64748B] mt-0.5">{plan.audience}</p>
-                          )}
-                        </div>
-                        <span className="px-2.5 py-1 rounded-lg bg-[#ECFDF5] text-[#0F5C4D] text-[11px] font-semibold whitespace-nowrap">
-                          {plan.billingPeriod === 'monthly' ? 'اشتراك شهري' : 'حزمة رصيد'}
-                        </span>
-                      </div>
-
-                      <div className="flex items-baseline gap-1.5 pt-1">
-                        <span className="text-3xl font-mono font-bold tabular-nums text-[#0F172A]">
-                          {plan.priceSar}
-                        </span>
-                        <span className="text-xs font-medium text-[#475569]">
-                          ريال سعودي {plan.billingPeriod === 'monthly' ? '/ شهرياً' : '/ دفعة واحدة'}
-                        </span>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-3 text-xs text-[#334155] pt-2 border-t border-[#E2E8F0]">
-                        <span>
-                          الرصيد المشمول:{' '}
-                          <strong className="font-mono text-[#0F5C4D]">{plan.creditsIncluded}</strong> تقرير
-                        </span>
-                        <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
-                        <span>
-                          الأعضاء:{' '}
-                          <strong className="font-mono">{plan.maxMembers}</strong>
-                        </span>
-                      </div>
-
-                      {plan.features && plan.features.length > 0 && (
-                        <ul className="space-y-2 pt-2 text-xs text-[#334155]">
-                          {plan.features.map((feat, i) => (
-                            <li key={i} className="flex items-start gap-2">
-                              <Check className="w-4 h-4 text-[#0F5C4D] shrink-0 mt-0.5" />
-                              <span className="leading-relaxed">{feat}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={onBack}
-                      className="w-full py-2.5 rounded-xl bg-[#0F5C4D] text-white text-xs font-semibold hover:bg-[#0B463B] transition-colors"
-                    >
-                      {isAuthenticated ? 'الانتقال للاشتراك والشحن' : 'ابدأ الآن بتسجيل الدخول'}
-                    </button>
-                  </div>
-                ))}
-              </div>
+              <PlanCards
+                plans={activePlans}
+                action={(plan) => (isAuthenticated ? (plan.unit ? 'شراء' : 'الانتقال للاشتراك') : plan.unit ? 'ابدأ' : 'ابدأ بتسجيل الدخول')}
+                onChoose={onBack}
+              />
             )}
 
             {/* Active Promo Offers from offers collection (when available) */}
@@ -332,7 +281,18 @@ export const PublicInfoPages: React.FC<PublicInfoPagesProps> = ({
               <h2 className="text-base font-display font-bold text-[#0F172A]">3. الرصيد والتقارير</h2>
               <ul className="list-disc pr-5 space-y-1.5 text-sm text-[#334155] leading-relaxed">
                 <li>يعتمد إصدار التقارير على نظام الرصيد؛ حيث يُخصم رصيد واحد فقط عند أول إصدار للتقرير للعميل وتوليد رمز التحقق.</li>
-                <li>بعد أول إصدار، تُقفل بيانات العقار والعميل الأساسية في التقرير، وتبقى إعادة الإصدار بعد التعديل أو إضافة زيارات المتابعة مجانية (0 رصيد).</li>
+                <li>بعد أول إصدار، تُقفل بيانات العقار والعميل الأساسية في التقرير، وتبقى إعادة الإصدار بعد التعديل{catalog.revisitPriceSar ? '' : ' أو إضافة زيارات المتابعة'} مجانية (0 رصيد).</li>
+                {catalog.live && (
+                  <>
+                    <li>مدة الباقة 30 يومًا من تفعيلها، وتقاريرها غير المستخدمة تنتهي معها. التجديد قبل النهاية يضيف 30 يومًا ويُبقي ما تبقى من التقارير. لا يوجد تجديد تلقائي ولا خصم تلقائي.</li>
+                    <li>التقارير الإضافية وزيارات المراجعة المشتراة لا تنتهي مدتها.</li>
+                    <li>الشهر المجاني مرة واحدة لكل مهندس، حسب البريد ورقم العضوية. وبعد انتهائه بدون اشتراك تبقى التقارير الصادرة وبيانات الحساب، وتتوقف مزايا «محترف».</li>
+                    <li>شعار المهندس يظهر على ما يصدره من تقارير خلال «محترف»، ويبقى عليها بعد انتهاء الباقة.</li>
+                  </>
+                )}
+                {catalog.revisitPriceSar > 0 && (
+                  <li>يُحتسب رصيد زيارة المراجعة مرة واحدة عند أول إصدار لتقريرها، وتعديله بعد ذلك مجاني. التقارير الصادرة قبل {new Date(catalog.revisitFromMs).toISOString().slice(0, 10)} تبقى زياراتها مجانية.</li>
+                )}
                 {!SELLING_PAGES.includes('refund') && <li>تُحكم عمليات الشراء والاسترجاع بما ورد في{' '}
                   <button
                     type="button"
@@ -454,6 +414,7 @@ export const PublicInfoPages: React.FC<PublicInfoPagesProps> = ({
                   {CONTACT_EMAIL}
                 </a>
                 ، وسنقوم بتنفيذ الطلب وتأكيده لك.
+                {catalog.live && ' نحتفظ بعد الحذف ببصمة مشفّرة من البريد ورقم العضوية فقط، لمنع تكرار الشهر المجاني.'}
               </p>
             </section>
           </article>

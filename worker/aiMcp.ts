@@ -6,6 +6,7 @@
 import { publicOrigin, readConnection } from './aiAuth.js';
 import { AiError } from './aiStore.js';
 import { TOOLS, checkArgs } from './aiTools';
+import { aiOpen } from './plans.js';
 
 const STATELESS = '2026-07-28';
 const EARLIER = ['2025-11-25', '2025-06-18', '2025-03-26'];
@@ -147,6 +148,9 @@ export async function handleMcp(req: Request, env: any): Promise<Response> {
       case 'tools/call': {
         const tool = tools.find((t) => t.name === params.name);
         if (!tool) return fail(200, id, -32602, 'Unknown tool');
+        if (!(await aiOpen(env.DB, who.uid))) {
+          return ok({ content: [{ type: 'text', text: 'ربط الذكاء الاصطناعي في باقة «محترف». اشترك من «الاشتراك والرصيد» في مدوّن، ثم أعد الطلب.' }], isError: true });
+        }
         const args = params.arguments || {};
         const wrong = checkArgs(tool.inputSchema, args);
         if (wrong) return ok({ content: [{ type: 'text', text: wrong }], isError: true });

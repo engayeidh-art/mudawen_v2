@@ -36,6 +36,8 @@ import {
 import { STAGES, reportStage } from '../lib/reportStage';
 import { ConfirmDialog } from './ConfirmDialog';
 import { StageFilter, StageTabs } from './StageTabs';
+import { getAccountPlan, planLabel, useCatalog } from '../lib/subscription';
+import { TrialNotice } from './TrialNotice';
 
 interface ReportsDashboardProps {
   workspace: Workspace;
@@ -84,6 +86,8 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
     setNoRooms(Boolean(profile.customization?.newProjectsWithoutRooms));
   }, [profile.customization?.newProjectsWithoutRooms]);
   const [creating, setCreating] = useState(false);
+  useCatalog();
+  const plan = getAccountPlan(workspace);
 
   // Legacy ZIP import state
   const zipInputRef = useRef<HTMLInputElement | null>(null);
@@ -267,6 +271,8 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
         className="hidden"
       />
 
+      <TrialNotice workspace={workspace} onOpenBilling={onNavigateBilling} />
+
       {/* Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
@@ -317,17 +323,17 @@ export const ReportsDashboard: React.FC<ReportsDashboardProps> = ({
         <div className="bg-white border border-[#E2E8F0] rounded-xl p-5 flex flex-col justify-between">
           <div>
             <div className="text-xs text-[#64748B] mb-2">رصيد التقارير المتبقي</div>
-            <div className="text-2xl font-mono font-semibold tabular-nums text-[#0F5C4D]">{workspace.reportCredits}</div>
+            <div className="text-2xl font-mono font-semibold tabular-nums text-[#0F5C4D]">{plan.usableCredits}</div>
           </div>
           {isIosApp ? (
-            <div className="text-xs text-[#64748B] mt-1">{workspace.planName}</div>
+            <div className="text-xs text-[#64748B] mt-1">{planLabel(workspace, plan)}</div>
           ) : (
             <button
               type="button"
               onClick={onNavigateBilling}
               className="text-xs font-medium text-[#0F5C4D] hover:underline text-right mt-1"
             >
-              {workspace.planName} · شحن أو ترقية
+              {planLabel(workspace, plan)} · شحن أو ترقية
             </button>
           )}
         </div>
