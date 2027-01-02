@@ -51,6 +51,10 @@ before(async () => {
   await put('users/eng', { fullName: 'eng' });
   await put('users/eng/clientProjects/c1', { n: 1 });
   await put('users/engineer2', { fullName: 'other' });
+  await put('users/eng/page/main', { slug: 'eng-new', published: true });
+  for (const [name, uid] of [['eng-old', 'eng'], ['eng-new', 'eng'], ['other', 'engineer2']]) await put(`engineerSlugs/${name}`, { uid });
+  await put('workspaces/ws1/phrasebook/lib_1', { libraryTitle: 'x', title: 'y' });
+  await put('workspaces/ws1/phrasebook/own', { title: 'z' });
   await put('workspaces/ws1', { ownerId: 'eng', memberIds: ['eng'] });
   await put('workspaces/ws1/reports/r1', { verifyCode: 'CODE1' });
   await put('workspaces/ws1/reports/r1/defects/d1', { title: 'x' });
@@ -90,7 +94,7 @@ test('refused, with nothing deleted', async () => {
 test('only what belongs to the engineer goes', async () => {
   assert.equal((await del(idToken('eng'))).status, 200);
   assert.deepEqual(await paths(), [
-    'admins/boss', 'feedback/engineer2_r2', 'paymentRequests/pay1', 'publicReports/CODE2', 'users/engineer2', 'workspaces/team', 'workspaces/ws10', 'workspaces/ws10/reports/r2',
+    'admins/boss', 'engineerSlugs/other', 'feedback/engineer2_r2', 'paymentRequests/pay1', 'publicReports/CODE2', 'users/engineer2', 'workspaces/team', 'workspaces/ws10', 'workspaces/ws10/reports/r2',
   ]);
   const ws10 = JSON.parse((await db.prepare("SELECT data FROM docs WHERE path = 'workspaces/ws10'").first()).data);
   assert.deepEqual([ws10.memberIds, ws10.memberRoles], [['engineer2'], { engineer2: 'owner' }]);
